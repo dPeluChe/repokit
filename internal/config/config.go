@@ -22,9 +22,9 @@ const (
 	DefaultFileLines = 500
 )
 
-// Optional are the rules a project may turn off. Secrets is not one of them: a false
+// optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var Optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks"}
 
 type Check struct {
 	Name string
@@ -122,7 +122,7 @@ func Parse(b []byte, version string) (*Config, error) {
 	if err := yaml.Unmarshal(b, &min); err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
-	if Older(version, min.MinVersion) {
+	if older(version, min.MinVersion) {
 		return nil, fmt.Errorf("this repo needs repokit %s or newer and this is %s: run `repokit update`", min.MinVersion, version)
 	}
 	c := &Config{}
@@ -158,8 +158,8 @@ func (c *Config) validate() error {
 		}
 	}
 	for _, rule := range c.Off {
-		if !slices.Contains(Optional, rule) {
-			return fmt.Errorf("%q cannot be turned off; off accepts: %s", rule, strings.Join(Optional, ", "))
+		if !slices.Contains(optional, rule) {
+			return fmt.Errorf("%q cannot be turned off; off accepts: %s", rule, strings.Join(optional, ", "))
 		}
 	}
 	for _, a := range c.Allow {
@@ -221,8 +221,8 @@ func Match(pattern, file string) bool {
 	return ok
 }
 
-// Older compares versions; a dev build is never old.
-func Older(have, need string) bool {
+// older compares versions; a dev build is never old.
+func older(have, need string) bool {
 	h, okH := parts(have)
 	n, okN := parts(need)
 	return okH && okN && slices.Compare(h, n) < 0

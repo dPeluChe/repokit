@@ -20,7 +20,7 @@ func TestCodeLines(t *testing.T) {
 		"Dockerfile": {"# c\nFROM x\n", 1},
 		"a.html":     {"<!-- a\n b -->\n<p></p>\n", 1},
 	} {
-		if got := CodeLines(file, c.text); got != c.want {
+		if got := codeLines(file, c.text); got != c.want {
 			t.Errorf("%s: %d, want %d", file, got, c.want)
 		}
 	}

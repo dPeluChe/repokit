@@ -22,7 +22,7 @@ var lefthookFiles = []string{"lefthook.yml", "lefthook-local.yml"}
 
 // Wired says whether a repo still gets its hooks from flowkit.
 func Wired(root string) bool {
-	return slices.ContainsFunc(lefthookFiles, func(f string) bool { return strings.Contains(read(root, f), remote) })
+	return slices.ContainsFunc(lefthookFiles, func(f string) bool { return strings.Contains(detect.Read(root, f), remote) })
 }
 
 // Step is one change; nothing happens until Do.
@@ -84,11 +84,10 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	locked := strings.Contains(read(root, "lefthook.yml"), "lock-root")
-	if !locked && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
-		t := read(root, f)
+	if !locked(root) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
+		t := detect.Read(root, f)
 		return strings.Contains(t, remote) || strings.Contains(t, "lefthook-base.yml")
-	}) && !hasStub(filepath.Join(git, "hooks")) {
+	}) && len(stubs(filepath.Join(git, "hooks"))) == 0 {
 		return nil, nil, nil
 	}
 	if cfg == nil {
@@ -108,7 +107,7 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 				}
 			}
 		}
-	} else if locked && len(cfg.Only) == 0 {
+	} else if locked(root) && len(cfg.Only) == 0 {
 		return nil, nil, errors.New("this workspace root is locked by lefthook and " + config.File + " has no `only`: add it first")
 	}
 	lefthookStays := false
@@ -217,8 +216,6 @@ func stubs(dir string) (out []string) {
 	return out
 }
 
-func hasStub(dir string) bool { return len(stubs(dir)) > 0 }
-
 func (p *plan) gitFolder(git string, lefthookStays bool) {
 	hooks := filepath.Join(git, "hooks")
 	if remotes := filepath.Join(git, "info", "lefthook-remotes"); isDir(remotes) && !lefthookStays {
@@ -298,7 +295,7 @@ func Machine() (steps []Step, notes []string, err error) {
 // State is one line per repo for the overview.
 func State(root string) string {
 	has := detect.Exists(root, config.File)
-	switch wired := Wired(root) || strings.Contains(read(root, "lefthook.yml"), "lock-root"); {
+	switch wired := Wired(root) || locked(root); {
 	case has && wired:
 		return "both"
 	case has:

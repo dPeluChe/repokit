@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,8 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"syscall"
+	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -55,10 +56,9 @@ func Lint(out io.Writer, root, version string) (err error) {
 		return err
 	}
 	var exts, planted []string
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM) // Ctrl-C must not leave probes behind
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // Ctrl-C must not leave probes behind
+	defer cancel()
 	defer func() {
-		signal.Stop(stop)
 		for _, p := range planted {
 			err = errors.Join(err, os.Remove(p))
 		}
@@ -78,27 +78,15 @@ func Lint(out io.Writer, root, version string) (err error) {
 		fmt.Fprintln(out, "nothing to prove: no JavaScript, TypeScript, Astro, Vue, Svelte or Python here")
 		return nil
 	}
-	cmd := exec.Command("sh", "-c", lint.Cmd)
-	cmd.Dir, cmd.Env = root, append(gitx.CleanEnv(root), "NO_COLOR=1")
-	var log strings.Builder
-	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait() // it has to fail: what matters is what it says
-		close(done)
-	}()
-	select {
-	case <-stop:
-		_ = cmd.Process.Kill()
+	cmd := exec.CommandContext(ctx, "sh", "-c", lint.Cmd)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = root, append(gitx.CleanEnv(root), "NO_COLOR=1"), time.Second
+	log, _ := cmd.CombinedOutput() // it has to fail: what matters is what it says
+	if ctx.Err() != nil {
 		return errors.New("stopped")
-	case <-done:
 	}
 	r := &report{out: out}
 	for _, ext := range exts {
-		seen := regexp.MustCompile(probeName + regexp.QuoteMeta(ext) + `([^\w]|$)`).MatchString(log.String())
+		seen := regexp.MustCompile(probeName + regexp.QuoteMeta(ext) + `([^\w]|$)`).Match(log)
 		r.line(seen, ext, "the lint sees these files", "NOT linted: a broken file passed. Check the globs and the parser of `"+lint.Cmd+"`")
 	}
 	if r.failed {

@@ -87,7 +87,7 @@ func probe(r *report) error {
 // Repo checks what this clone needs for the hooks to reach it.
 func Repo(out io.Writer, root, version string) error {
 	r := &report{out: out}
-	for _, e := range []string{"pre-commit", "commit-msg", "pre-push"} {
+	for _, e := range hooks.Events {
 		if list, err := gitx.Run(root, "hook", "list", e); err != nil || !slices.Contains(strings.Fields(strings.ReplaceAll(list, "\t", ":")), "repokit-"+e) { // "disabled<tab>name" is off
 			r.line(false, "this repo", "", "git does not run repokit on "+e+" here: look at `git hook list "+e+"`")
 		}

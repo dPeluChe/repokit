@@ -27,7 +27,7 @@ func Propose(root string) (cfg *config.Config, source string) {
 		return cfg, "the files this workspace root tracks"
 	}
 	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
-		if fromPreship(cfg, read(root, f)) {
+		if fromPreship(cfg, detect.Read(root, f)) {
 			source = "the preship config in " + f
 			break
 		}
@@ -41,13 +41,8 @@ func Propose(root string) (cfg *config.Config, source string) {
 			cfg.Push = append(cfg.Push, c.Name)
 		}
 	}
-	cfg.Allow = floorAllow(read(root, ".floor-guard-allow"))
+	cfg.Allow = floorAllow(detect.Read(root, ".floor-guard-allow"))
 	return cfg, source
-}
-
-func read(root, name string) string {
-	b, _ := os.ReadFile(filepath.Join(root, name))
-	return string(b)
 }
 
 const header = "# What repokit runs here: https://github.com/dPeluChe/repokit\n"
@@ -151,12 +146,16 @@ func glob(when string) string {
 	return when
 }
 
+func locked(root string) bool {
+	return strings.Contains(detect.Read(root, "lefthook.yml"), "lock-root")
+}
+
 // lockedRoot turns a workspace root that refuses commits into the list of what it tracks.
 func lockedRoot(root string) []string {
-	if !strings.Contains(read(root, "lefthook.yml"), "lock-root") {
+	if !locked(root) {
 		return nil
 	}
-	allowed := read(root, ".workspace-allowed")
+	allowed := detect.Read(root, ".workspace-allowed")
 	var only []string
 	add := func(p string) {
 		if p != "" && !slices.Contains(only, p) && p != config.File {

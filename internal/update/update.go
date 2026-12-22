@@ -3,6 +3,7 @@ package update
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -46,8 +48,8 @@ func Latest() (string, error) {
 	return strings.TrimPrefix(tag, "v"), nil
 }
 
-// Asset is the release file for this machine.
-func Asset() string { return fmt.Sprintf("repokit_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH) }
+// asset is the release file for this machine.
+func asset() string { return fmt.Sprintf("repokit_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH) }
 
 // Apply replaces bin with that version, only after its checksum matches and it runs.
 func Apply(bin, version string) error {
@@ -56,12 +58,12 @@ func Apply(bin, version string) error {
 	if err != nil {
 		return err
 	}
-	archive, err := get(dir + Asset())
+	archive, err := get(dir + asset())
 	if err != nil {
 		return err
 	}
 	sum := sha256.Sum256(archive)
-	if !strings.Contains(string(sums), hex.EncodeToString(sum[:])+"  "+Asset()) {
+	if !strings.Contains(string(sums), hex.EncodeToString(sum[:])+"  "+asset()) {
 		return errors.New("the download does not match its checksum: nothing changed")
 	}
 	next, err := extract(archive)
@@ -99,7 +101,7 @@ func get(url string) ([]byte, error) {
 }
 
 func extract(archive []byte) ([]byte, error) {
-	gz, err := gzip.NewReader(strings.NewReader(string(archive)))
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +140,7 @@ func InBackground(version string) {
 	defer func() { _ = log.Close() }()
 	cmd := exec.Command(bin, "update")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(stamp), log, log
-	detach(cmd)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if cmd.Start() == nil {
 		_ = cmd.Process.Release()
 	}

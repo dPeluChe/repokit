@@ -80,12 +80,19 @@ func Staged(root string) ([]string, error) {
 
 // DefaultBranch is the ref the repo's work is compared with, or empty.
 func DefaultBranch(root string) string {
-	if ref, err := Run(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
-		return ref
+	refs := []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"}
+	out, _ := Run(root, append([]string{"for-each-ref", "--format=%(refname) %(symref)"}, refs...)...)
+	found := map[string]string{}
+	for l := range strings.SplitSeq(out, "\n") {
+		ref, target, _ := strings.Cut(l, " ")
+		if target == "" {
+			target = ref
+		}
+		found[ref] = target
 	}
-	for _, ref := range []string{"origin/main", "origin/master", "main", "master"} {
-		if _, err := Run(root, "rev-parse", "--verify", "--quiet", ref); err == nil {
-			return ref
+	for _, ref := range refs {
+		if target := found[ref]; target != "" {
+			return strings.TrimPrefix(strings.TrimPrefix(target, "refs/remotes/"), "refs/heads/")
 		}
 	}
 	return ""
@@ -124,15 +131,22 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 // Push is one ref being pushed, as git gives it to pre-push.
 type Push struct{ LocalRef, LocalSHA, RemoteSHA string }
 
-// Range is the git log arguments for the commits the remote does not have.
-func (p Push) Range(root string) []string {
-	if !isZero(p.RemoteSHA) {
+// Range is the git log arguments for the commits this remote does not have. What another
+// remote has does not count: a private repo can be pushed to a public one.
+func Range(root, remote string, pushes []Push) []string {
+	var tips []string
+	known := []string{"--not", "--remotes=" + remote}
+	for _, p := range pushes {
+		tips = append(tips, p.LocalSHA)
+		if isZero(p.RemoteSHA) {
+			continue
+		}
 		// a remote tip never fetched would make an invalid range
 		if _, err := Run(root, "cat-file", "-e", p.RemoteSHA+"^{commit}"); err == nil {
-			return []string{p.RemoteSHA + ".." + p.LocalSHA}
+			known = append(known, p.RemoteSHA)
 		}
 	}
-	return []string{p.LocalSHA, "--not", "--remotes"}
+	return append(tips, known...)
 }
 
 // ParsePushes reads pre-push's stdin; deleted refs are left out.

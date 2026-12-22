@@ -38,9 +38,9 @@ func syntaxOf(file string) syntax {
 	return syntax{[]string{"//"}, [][2]string{c}}
 }
 
-// CodeLines counts lines of code: comments and blank lines are free, so nobody deletes a
+// codeLines counts lines of code: comments and blank lines are free, so nobody deletes a
 // useful comment to fit the limit.
-func CodeLines(file, content string) (code int) {
+func codeLines(file, content string) (code int) {
 	syn, end := syntaxOf(file), ""
 lines:
 	for l := range strings.SplitSeq(content, "\n") {
@@ -89,8 +89,8 @@ func Grown(root, before, after string, files []string, limit int) ([]string, err
 	}
 	var out []string
 	for _, f := range files {
-		now := CodeLines(f, blobs[after+":"+f])
-		if was := CodeLines(f, blobs[before+":"+f]); now > limit && now > was {
+		now := codeLines(f, blobs[after+":"+f])
+		if was := codeLines(f, blobs[before+":"+f]); now > limit && now > was {
 			out = append(out, fmt.Sprintf("%s  %d lines of code, limit %d (+%d here)", f, now, limit, now-was))
 		}
 	}

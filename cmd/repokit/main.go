@@ -22,6 +22,7 @@ This repo
   init             write .repokit.yml with the commands this repo already has
   run [check...]   run the checks now (all of them by default)
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
+                   --rules leaves the checks out
   status           what is active here
   trust            let the hooks run this clone's commands
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file
@@ -153,8 +154,12 @@ func hook(h hooks.Hook, args []string) error {
 		if err != nil {
 			return err
 		}
+		remote := ""
+		if len(args) > 1 {
+			remote = args[1]
+		}
 		defer update.InBackground(version)
-		return h.PrePush(string(in))
+		return h.PrePush(remote, string(in))
 	}
 	return fmt.Errorf("unknown hook %q", args[0])
 }

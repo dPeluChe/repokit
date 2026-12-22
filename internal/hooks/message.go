@@ -15,9 +15,9 @@ var signature = regexp.MustCompile(`(?i)` +
 	`|^[^[:alnum:]]*(?:generated|created) (?:with|by)\s+\[?(?:` + agents + `)(?:\s+(?:code|cli|agent|codex|opus|sonnet|haiku)(?:\s+[0-9.]+)?)*\]?(?:\s*\([^)]*\))?\s*\.?\s*$` +
 	`|^\s*🤖\s*generated with`)
 
-// StripSignatures removes the agent's signature lines and says how many there were. A
+// stripSignatures removes the agent's signature lines and says how many there were. A
 // message made only of them is left alone: git would abort an empty commit.
-func StripSignatures(msg string) (string, int) {
+func stripSignatures(msg string) (string, int) {
 	var kept []string
 	removed := 0
 	for _, line := range strings.Split(msg, "\n") {
@@ -39,7 +39,7 @@ func stripFile(path string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	out, n := StripSignatures(string(b))
+	out, n := stripSignatures(string(b))
 	if n == 0 {
 		return 0, nil
 	}

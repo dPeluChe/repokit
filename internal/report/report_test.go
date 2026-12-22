@@ -32,7 +32,7 @@ func TestParseRealOutput(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fs := Parse("/repo", string(b))
+		fs := parse("/repo", string(b))
 		errs := 0
 		for _, f := range fs {
 			errs += 1 - rank(f)

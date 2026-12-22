@@ -3,8 +3,6 @@ package hooks
 import (
 	"errors"
 	"fmt"
-	"os"
-	"slices"
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -13,9 +11,9 @@ import (
 	"github.com/dPeluChe/repokit/internal/runner"
 )
 
-// Judge splits findings into the ones that block, the reasoned ones a reviewer should
+// judge splits findings into the ones that block, the reasoned ones a reviewer should
 // read, and how many a dated exception covers.
-func Judge(cfg *config.Config, found []rules.Lowered) (strict, reasoned []string, allowed int) {
+func judge(cfg *config.Config, found []rules.Lowered) (strict, reasoned []string, allowed int) {
 	today := time.Now().Format(time.DateOnly)
 	for _, f := range found {
 		switch {
@@ -46,7 +44,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("cannot compare with %s (in CI, check out with fetch-depth: 0): %w", base, err)
 	}
-	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
+	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, and for lowered-bar and the checks also what is not committed\n", base)
 
 	failed := false
 	files, err := h.guardCommits(cfg, []string{fork + "..HEAD"})
@@ -65,9 +63,8 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	if !h.bar(cfg, fork, diff) {
 		failed = true
 	}
-	files = append(files, h.uncommitted()...)
 	if cfg.Enabled("file-size") {
-		if long, err := rules.Grown(h.Root, fork, "HEAD", unique(files), cfg.FileLines()); err != nil {
+		if long, err := rules.Grown(h.Root, fork, "HEAD", files, cfg.FileLines()); err != nil {
 			return err
 		} else if len(long) > 0 {
 			h.note("file-size", "split by responsibility", long)
@@ -75,6 +72,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 			h.ok("file-size")
 		}
 	}
+	files = append(files, h.uncommitted()...)
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit init` writes one", nil)
@@ -112,7 +110,7 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 			found = append(found, rules.ConfigWeakened(old, cfg)...)
 		}
 	}
-	strict, reasoned, allowed := Judge(cfg, found)
+	strict, reasoned, allowed := judge(cfg, found)
 	if len(reasoned) > 0 {
 		h.note("lowered-bar", "suppressions with a reason, for the reviewer", reasoned)
 	}
@@ -133,12 +131,3 @@ func (h Hook) uncommitted() []string {
 	fresh, _ := gitx.Files(h.Root, "ls-files", "-o", "-z", "--exclude-standard")
 	return append(changed, fresh...)
 }
-
-func unique(files []string) []string {
-	files = slices.Clone(files)
-	slices.Sort(files)
-	return slices.Compact(files)
-}
-
-// InCI is true where nobody is typing.
-func InCI() bool { return os.Getenv("CI") != "" }

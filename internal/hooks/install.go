@@ -11,7 +11,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
-var events = []string{"pre-commit", "commit-msg", "pre-push"}
+var Events = []string{"pre-commit", "commit-msg", "pre-push"}
 
 const trustKey = "repokit.trusted"
 
@@ -37,7 +37,7 @@ func Install() (string, error) {
 	if err != nil {
 		return "", errors.New("repokit is not on your PATH: git needs a fixed place to find it")
 	}
-	for _, e := range events {
+	for _, e := range Events {
 		for _, kv := range [][2]string{{"command", Quote(bin) + " hook " + e}, {"event", e}} {
 			if _, err := gitx.Run("", "config", "--global", "--replace-all", section(e)+"."+kv[0], kv[1]); err != nil {
 				return "", err
@@ -51,7 +51,7 @@ func Install() (string, error) {
 func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func Uninstall() error {
-	for _, e := range events {
+	for _, e := range Events {
 		if _, ok := Installed(e); ok {
 			if _, err := gitx.Run("", "config", "--global", "--remove-section", section(e)); err != nil {
 				return err

@@ -45,14 +45,16 @@ func Handle(call io.Reader, out io.Writer, s Scanner) (blocked bool, err error) 
 	if !slices.Contains(watchedTools, e.Tool) {
 		return false, nil // another tool's input has its own shape
 	}
+	if os.Getenv("REPOKIT_GUARD") == "off" {
+		return false, nil
+	}
 	var in input
 	if err := json.Unmarshal(e.Input, &in); err != nil {
 		return false, fmt.Errorf("agent guard could not read the %s call: %w", e.Tool, err)
 	}
-	off := os.Getenv("REPOKIT_GUARD") == "off"
 	if e.Tool == "Bash" {
-		v, stop := Command(in.Command)
-		if !stop || off {
+		v, stop := command(in.Command)
+		if !stop {
 			return false, nil
 		}
 		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves this exact command: put %s in front of it.\n", v.What, v.Instead, Off)
@@ -61,7 +63,7 @@ func Handle(call io.Reader, out io.Writer, s Scanner) (blocked bool, err error) 
 	for _, w := range writes(e.Tool, in) {
 		if s.IsEnv(w.path) {
 			fmt.Fprintf(out, "BLOCKED by repokit: %s holds real keys\nWrite .env.example with placeholders and let the person fill in the .env.\n", w.path)
-			return !off, nil
+			return true, nil
 		}
 		rule, err := s.Secret(w.path, w.text)
 		if err != nil {
@@ -69,7 +71,7 @@ func Handle(call io.Reader, out io.Writer, s Scanner) (blocked bool, err error) 
 		}
 		if rule != "" {
 			fmt.Fprintf(out, "BLOCKED by repokit: a possible secret (%s) going into %s\nRead it from an environment variable. In a test, use an obvious placeholder such as <your-token>.\n", rule, w.path)
-			return !off, nil
+			return true, nil
 		}
 	}
 	return false, nil

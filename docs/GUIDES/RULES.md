@@ -3,7 +3,7 @@
 | Rule | When | What it does | `off` |
 |---|---|---|---|
 | `secrets` | commit, push, gate, agent writes | Blocks | Never |
-| `env-files` | commit, push, gate, agent writes | Blocks `.env*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
+| `env-files` | commit, push, gate, agent writes | Blocks `.env` and `.env.*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
 | `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml` | Remove the list |
 | `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
 | `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
@@ -13,7 +13,7 @@
 | `docs` | push | Note: code changed and no `.md` did | Yes |
 | `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
 
-A note is one line and never stops anything. During a merge there are no notes.
+A note never stops anything. During a merge there are no notes.
 
 A push looks at every commit the remote does not have, so a secret that was committed and deleted
 later is still found: it would stay in the history.

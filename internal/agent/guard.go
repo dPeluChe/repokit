@@ -13,22 +13,22 @@ import (
 // Off is the way out a person can approve for one command.
 const Off = "REPOKIT_GUARD=off"
 
-// Verdict is empty when the command may run.
-type Verdict struct{ What, Instead string }
+// verdict is empty when the command may run.
+type verdict struct{ What, Instead string }
 
 // Command reads the shell command the way a shell does, so text inside quotes, a commit
 // message or a heredoc is never taken for a command.
-func Command(src string) (Verdict, bool) {
+func command(src string) (verdict, bool) {
 	calls, off := parse(src)
 	if off {
-		return Verdict{}, false
+		return verdict{}, false
 	}
 	for _, c := range calls {
 		if v := judge(c); v.What != "" {
 			return v, true
 		}
 	}
-	return Verdict{}, false
+	return verdict{}, false
 }
 
 type call struct {
@@ -176,15 +176,15 @@ func unwrap(k call) call {
 	return k
 }
 
-func judge(c call) Verdict {
+func judge(c call) verdict {
 	for _, e := range c.env {
 		name, value, _ := strings.Cut(e, "=")
 		if name == "LEFTHOOK" || name == "HUSKY" && value == "0" || strings.HasPrefix(name, "GIT_CONFIG_") && hookSetting(value) {
-			return Verdict{e + " turns the git hooks off", keepHooks}
+			return verdict{e + " turns the git hooks off", keepHooks}
 		}
 	}
 	if len(c.args) == 0 {
-		return Verdict{}
+		return verdict{}
 	}
 	switch args := c.args[1:]; path.Base(c.args[0]) {
 	case "git":
@@ -192,13 +192,13 @@ func judge(c call) Verdict {
 	case "docker":
 		return docker(args)
 	case "pkill", "killall":
-		return Verdict{path.Base(c.args[0]) + " stops processes by name", stopByPID}
+		return verdict{path.Base(c.args[0]) + " stops processes by name", stopByPID}
 	case "kill":
 		if slices.ContainsFunc(c.sub, func(s string) bool { return regexp.MustCompile(`xargs|pgrep|pidof|lsof|\bps\b`).MatchString(s) }) {
-			return Verdict{"kill with a list of processes found by name or port", stopByPID}
+			return verdict{"kill with a list of processes found by name or port", stopByPID}
 		}
 	}
-	return Verdict{}
+	return verdict{}
 }
 
 const (
@@ -206,16 +206,16 @@ const (
 	stopByPID = "Other sessions work on this machine: stop only the exact PID of a process you started."
 )
 
-func docker(args []string) Verdict {
+func docker(args []string) verdict {
 	has := func(names ...string) bool {
 		return slices.ContainsFunc(args, func(a string) bool { return slices.Contains(names, a) })
 	}
 	filtered := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--filter") })
 	switch {
 	case has("prune") && !has("builder", "buildx") && !filtered:
-		return Verdict{"docker prune reaches every project on this machine", "Filter it: --filter label=project=<project>"}
+		return verdict{"docker prune reaches every project on this machine", "Filter it: --filter label=project=<project>"}
 	case has("compose") && has("down") && has("-v", "--volumes"):
-		return Verdict{"docker compose down -v deletes the volumes", "`docker compose stop` keeps the data."}
+		return verdict{"docker compose down -v deletes the volumes", "`docker compose stop` keeps the data."}
 	}
-	return Verdict{}
+	return verdict{}
 }

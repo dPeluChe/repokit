@@ -92,7 +92,7 @@ func TestCommandBlocks(t *testing.T) {
 		"docker compose down -v",
 		"docker compose -f a.yml down --volumes",
 	} {
-		if v, stop := Command(c); !stop || v.What == "" || v.Instead == "" {
+		if v, stop := command(c); !stop || v.What == "" || v.Instead == "" {
 			t.Errorf("not blocked: %s", c)
 		}
 	}
@@ -151,7 +151,7 @@ func TestCommandPasses(t *testing.T) {
 		"REPOKIT_GUARD=off git push -f",
 		"",
 	} {
-		if v, stop := Command(c); stop {
+		if v, stop := command(c); stop {
 			t.Errorf("blocked: %s (%s)", c, v.What)
 		}
 	}

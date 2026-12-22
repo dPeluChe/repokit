@@ -11,7 +11,7 @@ func TestStripSignatures(t *testing.T) {
 		"docs: created with Cursor rules in mind\n":                                                       "docs: created with Cursor rules in mind\n",
 		"Co-Authored-By: Claude <x@y.z>\n":                                                                "Co-Authored-By: Claude <x@y.z>\n",
 	} {
-		if got, _ := StripSignatures(in); got != want {
+		if got, _ := stripSignatures(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
 		}
 	}

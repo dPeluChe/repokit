@@ -15,7 +15,7 @@ const (
 	tailLines   = 15
 )
 
-type Finding struct {
+type finding struct {
 	File, Line, Col, Msg string
 	Warning              bool
 }
@@ -42,20 +42,20 @@ var (
 	multiGap = regexp.MustCompile(`\s{2,}`)
 )
 
-// Parse finds the problems in out, errors first. Paths inside root become relative.
-func Parse(root, out string) []Finding {
-	var fs []Finding
-	seen := map[Finding]bool{}
+// parse finds the problems in out, errors first. Paths inside root become relative.
+func parse(root, out string) []finding {
+	var fs []finding
+	seen := map[finding]bool{}
 	var path, inPath, inLine, header string
 	headerSoft, pending := false, -1
 	add := func(file, line, col, msg string, warning bool) {
-		f := Finding{relative(root, file), line, col, clip(multiGap.ReplaceAllString(strings.TrimSpace(msg), "  ")), warning}
+		f := finding{relative(root, file), line, col, clip(multiGap.ReplaceAllString(strings.TrimSpace(msg), "  ")), warning}
 		if !seen[f] {
 			seen[f] = true
 			fs = append(fs, f)
 		}
 	}
-	for _, line := range strings.Split(Strip(out), "\n") {
+	for _, line := range strings.Split(strip(out), "\n") {
 		line = strings.TrimRight(line, " \r")
 		if m := banner.FindStringSubmatch(line); m != nil {
 			add(m[1], m[2], m[3], m[4], false)
@@ -87,11 +87,11 @@ func Parse(root, out string) []Finding {
 			path, header, headerSoft = line, line, soft.MatchString(line)
 		}
 	}
-	slices.SortStableFunc(fs, func(a, b Finding) int { return rank(a) - rank(b) })
+	slices.SortStableFunc(fs, func(a, b finding) int { return rank(a) - rank(b) })
 	return fs
 }
 
-func rank(f Finding) int {
+func rank(f finding) int {
 	if f.Warning {
 		return 1
 	}
@@ -100,7 +100,7 @@ func rank(f Finding) int {
 
 // Failure is what an agent reads when a check fails. rerun and log go at the end.
 func Failure(name, cmd, seconds, root, out, rerun, log string) string {
-	fs := Parse(root, out)
+	fs := parse(root, out)
 	errs := 0
 	for _, f := range fs {
 		errs += 1 - rank(f)
@@ -143,7 +143,7 @@ func count(n int, what string) string {
 
 func tail(out string) []string {
 	var ls []string
-	for _, l := range strings.Split(Strip(out), "\n") {
+	for _, l := range strings.Split(strip(out), "\n") {
 		if l = strings.TrimRight(l, " \r"); l != "" {
 			ls = append(ls, clip(l))
 		}
@@ -151,8 +151,8 @@ func tail(out string) []string {
 	return ls[max(0, len(ls)-tailLines):]
 }
 
-// Strip removes terminal colors and links.
-func Strip(s string) string { return ansi.ReplaceAllString(s, "") }
+// strip removes terminal colors and links.
+func strip(s string) string { return ansi.ReplaceAllString(s, "") }
 
 func relative(root, file string) string {
 	if filepath.IsAbs(file) {

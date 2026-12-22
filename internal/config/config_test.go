@@ -96,7 +96,7 @@ func TestOlder(t *testing.T) {
 		have, need string
 		want       bool
 	}{{"1.2.3", "1.10.0", true}, {"1.10.0", "1.2.3", false}, {"v1.0.0", "1.0.0", false}, {"dev", "9.0.0", false}, {"1.0.0", "", false}} {
-		if Older(x.have, x.need) != x.want {
+		if older(x.have, x.need) != x.want {
 			t.Errorf("%+v", x)
 		}
 	}

@@ -19,8 +19,6 @@ import (
 	"github.com/zricethezav/gitleaks/v8/detect"
 	"github.com/zricethezav/gitleaks/v8/logging"
 	"github.com/zricethezav/gitleaks/v8/sources"
-
-	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
 //go:embed rules.toml
@@ -42,14 +40,9 @@ func (f Finding) String() string {
 	return s
 }
 
-// Scan looks at the staged changes, or at the commits of logArgs. It fails closed: an
+// Scan looks at the staged changes, or at the commits of logArgs, which git already read once. It fails closed: an
 // error means the scan did not finish.
 func Scan(root string, logArgs []string) ([]Finding, error) {
-	if len(logArgs) > 0 {
-		if _, err := gitx.Run(root, append([]string{"rev-list", "--count"}, logArgs...)...); err != nil {
-			return nil, err
-		}
-	}
 	found, err := pass(rules, root, logArgs)
 	if err != nil {
 		return nil, err
@@ -80,7 +73,7 @@ func extraConfigs(root string) []string {
 	}
 	var out []string
 	for _, p := range paths {
-		if _, err := os.Stat(p); err == nil {
+		if exists(p) {
 			out = append(out, p)
 		}
 	}
@@ -160,11 +153,6 @@ func pass(toml []byte, root string, logArgs []string) ([]Finding, error) {
 	}
 	if p := filepath.Join(root, ".gitleaksignore"); exists(p) {
 		if err := d.AddGitleaksIgnore(p); err != nil {
-			return nil, err
-		}
-	}
-	if p := filepath.Join(root, ".gitleaks-baseline.json"); exists(p) {
-		if err := d.AddBaseline(p, root); err != nil {
 			return nil, err
 		}
 	}

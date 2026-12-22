@@ -68,14 +68,10 @@ func (h Hook) PreCommit() error {
 		return cfgErr
 	}
 	h.commitNotes(cfg, files)
-	return h.checks(cfg, cfgCommit(cfg), files)
-}
-
-func cfgCommit(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
-	return cfg.Commit
+	return h.checks(cfg, cfg.Commit, files)
 }
 
 func (h Hook) CommitMsg(file string) error {
@@ -90,55 +86,65 @@ func (h Hook) CommitMsg(file string) error {
 	return err
 }
 
-func (h Hook) PrePush(stdin string) error {
+// PrePush gets the name of the remote and what git writes to the hook.
+func (h Hook) PrePush(remote, stdin string) error {
 	cfg, cfgErr := config.Load(h.Root, h.Version)
-	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
-	var all []string
-	other := ""
-	for _, p := range gitx.ParsePushes(stdin) {
-		files, err := h.guardCommits(cfg, p.Range(h.Root))
-		if err != nil {
-			return err
-		}
-		all = append(all, files...)
-		if sha, _ := gitx.Run(h.Root, "rev-parse", p.LocalSHA+"^{commit}"); len(files) > 0 && sha != head {
-			other = p.LocalRef
-		}
+	pushes := gitx.ParsePushes(stdin)
+	if len(pushes) == 0 {
+		return cfgErr
+	}
+	files, err := h.guardCommits(cfg, gitx.Range(h.Root, remote, pushes))
+	if err != nil {
+		return err
 	}
 	if cfgErr != nil {
 		return cfgErr
 	}
-	if len(all) == 0 {
+	if len(files) == 0 {
 		return nil
 	}
-	h.pushNotes(cfg, all)
+	h.pushNotes(cfg, files)
 	if cfg == nil || len(cfg.Push) == 0 {
 		return nil
 	}
-	if !slices.ContainsFunc(all, func(f string) bool { return path.Ext(f) != ".md" }) {
+	if !slices.ContainsFunc(files, func(f string) bool { return path.Ext(f) != ".md" }) {
 		h.say("only .md files in this push: checks skipped")
 		return nil
 	}
-	if other != "" {
-		h.say("pushing %s, which is not checked out: the checks run on the files you have now", other)
+	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
+	if !slices.ContainsFunc(pushes, func(p gitx.Push) bool {
+		sha, _ := gitx.Run(h.Root, "rev-parse", p.LocalSHA+"^{commit}")
+		return sha == head
+	}) {
+		h.say("pushing %s, which is not checked out: the checks run on the files you have now", pushes[0].LocalRef)
 	}
-	return h.checks(cfg, cfg.Push, all)
+	return h.checks(cfg, cfg.Push, files)
 }
 
+// guardCommits returns every file the commits touch, deleted ones too: a deletion has
+// nothing to guard, but it can break the build.
 func (h Hook) guardCommits(cfg *config.Config, commits []string) ([]string, error) {
-	changed := func(filter ...string) ([]string, error) {
-		args := append([]string{"log", "-m", "--name-only", "--format=", "-z"}, filter...)
-		return gitx.Files(h.Root, append(append(args, commits...), "--")...)
-	}
-	present, err := changed("--diff-filter=ACMR")
+	args := append([]string{"log", "-m", "--no-renames", "--name-status", "--format=", "-z"}, commits...)
+	fields, err := gitx.Files(h.Root, append(args, "--")...)
 	if err != nil {
 		return nil, err
 	}
-	all, err := changed() // a deletion has nothing to guard, but it can break the build
-	if err != nil {
-		return nil, err
+	var all, present []string
+	for i := 0; i+1 < len(fields); i += 2 {
+		all = append(all, fields[i+1])
+		if fields[i] != "D" {
+			present = append(present, fields[i+1])
+		}
 	}
-	return all, h.guard(cfg, present, commits)
+	if all = unique(all); len(all) == 0 {
+		return nil, nil
+	}
+	return all, h.guard(cfg, unique(present), commits)
+}
+
+func unique(files []string) []string {
+	slices.Sort(files)
+	return slices.Compact(files)
 }
 
 var (
@@ -153,10 +159,10 @@ func IsEnv(file string) bool { return envFile.MatchString(file) && !envTemplate.
 func (h Hook) guard(cfg *config.Config, files, commits []string) error {
 	var envs, outside []string
 	for _, f := range files {
-		if IsEnv(f) && !slices.Contains(envs, f) {
+		if IsEnv(f) {
 			envs = append(envs, f)
 		}
-		if !slices.Contains(outside, f) && !cfg.Takes(f) {
+		if !cfg.Takes(f) {
 			outside = append(outside, f)
 		}
 	}
@@ -214,7 +220,7 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	}
 	if cfg.Enabled("lowered-bar") {
 		if diff, err := rules.StagedDiff(h.Root); err == nil {
-			if strict, _, _ := Judge(cfg, rules.Bar(diff)); len(strict) > 0 {
+			if strict, _, _ := judge(cfg, rules.Bar(diff)); len(strict) > 0 {
 				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
 			}
 		}
@@ -234,11 +240,12 @@ func (h Hook) quiet(cfg *config.Config) bool {
 }
 
 func (h Hook) defaultBranch() {
-	if remotes, _ := gitx.Run(h.Root, "for-each-ref", "--count=1", "refs/remotes"); remotes == "" {
-		return // nothing published yet, no PR to ask for
+	main, published := strings.CutPrefix(gitx.DefaultBranch(h.Root), "origin/")
+	if !published {
+		return // no PR to ask for yet
 	}
 	branch, _ := gitx.Run(h.Root, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if branch != "" && branch == strings.TrimPrefix(gitx.DefaultBranch(h.Root), "origin/") {
+	if branch == main {
 		h.note("default-branch", "committing on "+branch+": use a branch and a PR, or add `off: [default-branch]`", nil)
 	}
 }
@@ -251,7 +258,7 @@ var (
 
 func pick(files []string, re *regexp.Regexp) (out []string) {
 	for _, f := range files {
-		if re.MatchString(f) && !slices.Contains(out, f) {
+		if re.MatchString(f) {
 			out = append(out, f)
 		}
 	}

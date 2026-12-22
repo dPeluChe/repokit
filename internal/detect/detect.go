@@ -17,7 +17,8 @@ func Exists(root, name string) bool {
 	return err == nil
 }
 
-func read(root, name string) string {
+// Read is a file's text, empty when it is not there.
+func Read(root, name string) string {
 	b, _ := os.ReadFile(filepath.Join(root, name))
 	return string(b)
 }
@@ -55,7 +56,7 @@ func node(root string) (cs []config.Check) {
 		Dependencies    map[string]string
 		DevDependencies map[string]string
 	}
-	if json.Unmarshal([]byte(read(root, "package.json")), &pkg) != nil {
+	if json.Unmarshal([]byte(Read(root, "package.json")), &pkg) != nil {
 		return nil
 	}
 	run, exec := manager(root)
@@ -77,7 +78,7 @@ func node(root string) (cs []config.Check) {
 	case typecheck != "":
 	case astro:
 		typecheck = exec + " astro check"
-	case strings.Contains(read(root, "tsconfig.json"), `"references"`):
+	case strings.Contains(Read(root, "tsconfig.json"), `"references"`):
 		typecheck = exec + " tsc -b --noEmit" // plain tsc checks no file in a solution tsconfig
 	case Exists(root, "tsconfig.json"):
 		typecheck = exec + " tsc --noEmit"
@@ -142,7 +143,7 @@ func rust(root string) []config.Check {
 }
 
 func python(root string) (cs []config.Check) {
-	project := read(root, "pyproject.toml")
+	project := Read(root, "pyproject.toml")
 	prefix := ""
 	if Exists(root, "uv.lock") {
 		prefix = "uv run "

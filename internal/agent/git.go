@@ -37,25 +37,25 @@ func flags(args []string, takesValue string) (long []string, short string, rest 
 	return long, short, rest
 }
 
-func git(args []string) Verdict {
+func git(args []string) verdict {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch a := args[0]; {
 		case a == "-c" || a == "--config-env":
 			if len(args) > 1 && hookSetting(args[1]) {
-				return Verdict{"git -c " + args[1] + " turns the hooks off", keepHooks}
+				return verdict{"git -c " + args[1] + " turns the hooks off", keepHooks}
 			}
 			args = args[1:]
 		case a == "-C" || a == "--git-dir" || a == "--work-tree" || a == "--namespace":
 			args = args[1:]
 		case strings.HasPrefix(a, "-c") && hookSetting(a[2:]):
-			return Verdict{"git " + a + " turns the hooks off", keepHooks}
+			return verdict{"git " + a + " turns the hooks off", keepHooks}
 		}
 		if len(args) > 0 {
 			args = args[1:]
 		}
 	}
 	if len(args) == 0 {
-		return Verdict{}
+		return verdict{}
 	}
 	sub, args := args[0], args[1:]
 	values := map[string]string{"commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC"}
@@ -69,7 +69,7 @@ func git(args []string) Verdict {
 	has := func(letter string) bool { return strings.Contains(short, letter) }
 
 	if is("--no-verify") || sub == "commit" && has("n") {
-		return Verdict{"git " + sub + " without the hooks", keepHooks}
+		return verdict{"git " + sub + " without the hooks", keepHooks}
 	}
 	switch sub {
 	case "config":
@@ -77,67 +77,67 @@ func git(args []string) Verdict {
 	case "push":
 		switch {
 		case slices.Contains(long, "--force") || has("f") || slices.Contains(long, "--mirror"):
-			return Verdict{"git push --force", "Use --force-with-lease if the remote branch really needs a rewrite."}
+			return verdict{"git push --force", "Use --force-with-lease if the remote branch really needs a rewrite."}
 		case slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, "+") }):
-			return Verdict{"git push +branch forces it", "Use --force-with-lease if the remote branch really needs a rewrite."}
+			return verdict{"git push +branch forces it", "Use --force-with-lease if the remote branch really needs a rewrite."}
 		case is("--delete") || has("d") || slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, ":") && r != ":" }):
-			return Verdict{"git push deletes a remote branch", "The owner decides that: ask, or let the PR merge do it."}
+			return verdict{"git push deletes a remote branch", "The owner decides that: ask, or let the PR merge do it."}
 		}
 	case "reset":
 		if is("--hard") {
-			return Verdict{"git reset --hard loses uncommitted work", "Use `git stash`, or `git restore <file>` on what you mean to discard."}
+			return verdict{"git reset --hard loses uncommitted work", "Use `git stash`, or `git restore <file>` on what you mean to discard."}
 		}
 	case "clean":
 		if is("--force") || has("f") {
-			return Verdict{"git clean -f deletes files git does not have", "List them first with `git clean -n`."}
+			return verdict{"git clean -f deletes files git does not have", "List them first with `git clean -n`."}
 		}
 	case "branch":
 		if has("D") || (is("--delete") || has("d")) && (is("--force") || has("f")) {
-			return Verdict{"git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose."}
+			return verdict{"git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose."}
 		}
 	case "filter-branch", "filter-repo":
-		return Verdict{"git " + sub + " rewrites the history", "A person runs this on purpose."}
+		return verdict{"git " + sub + " rewrites the history", "A person runs this on purpose."}
 	case "stash":
 		if len(rest) > 0 && (rest[0] == "drop" || rest[0] == "clear") {
-			return Verdict{"git stash " + rest[0] + " loses saved work", "Look at it first: `git stash list`, `git stash show`."}
+			return verdict{"git stash " + rest[0] + " loses saved work", "Look at it first: `git stash list`, `git stash show`."}
 		}
 	case "checkout", "switch", "restore":
 		if sub != "restore" && (is("--force") || has("f") || is("--discard-changes")) {
-			return Verdict{"git " + sub + " --force throws away local changes", "Commit or stash them first."}
+			return verdict{"git " + sub + " --force throws away local changes", "Commit or stash them first."}
 		}
 		unstageOnly := sub == "restore" && (is("--staged") || has("S")) && !is("--worktree") && !has("W")
 		if !unstageOnly && slices.ContainsFunc(rest, func(r string) bool { return r == "." || r == ":/" }) {
-			return Verdict{"git " + sub + " . throws away every local change", "Name the files: `git restore <file>`."}
+			return verdict{"git " + sub + " . throws away every local change", "Name the files: `git restore <file>`."}
 		}
 	case "worktree":
 		if len(rest) > 0 && rest[0] == "remove" && (is("--force") || has("f")) {
-			return Verdict{"git worktree remove --force loses uncommitted work", "Remove it without --force, or commit first."}
+			return verdict{"git worktree remove --force loses uncommitted work", "Remove it without --force, or commit first."}
 		}
 	case "update-ref":
 		if has("d") || is("--delete") {
-			return Verdict{"git update-ref -d deletes a branch by hand", "A person runs this on purpose."}
+			return verdict{"git update-ref -d deletes a branch by hand", "A person runs this on purpose."}
 		}
 	}
-	return Verdict{}
+	return verdict{}
 }
 
-func gitConfig(long, rest []string) Verdict {
+func gitConfig(long, rest []string) verdict {
 	removes := slices.ContainsFunc(long, func(l string) bool { return strings.HasPrefix(l, "--unset") || l == "--remove-section" })
 	if len(rest) > 0 {
 		switch rest[0] {
 		case "unset", "remove-section":
 			removes, rest = true, rest[1:]
 		case "get", "list":
-			return Verdict{}
+			return verdict{}
 		case "set":
 			rest = rest[1:]
 		}
 	}
 	if len(rest) == 0 || !hookSetting(rest[0]) {
-		return Verdict{}
+		return verdict{}
 	}
 	if removes || len(rest) > 1 || strings.Contains(rest[0], "=") {
-		return Verdict{"git config " + rest[0] + " changes which hooks run", keepHooks}
+		return verdict{"git config " + rest[0] + " changes which hooks run", keepHooks}
 	}
-	return Verdict{}
+	return verdict{}
 }

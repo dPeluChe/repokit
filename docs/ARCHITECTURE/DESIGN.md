@@ -34,8 +34,8 @@ repo: without `repokit trust`, cloning a repo and committing in it would run its
 commands. The mark lives in the clone's own git config, which a repo cannot ship.
 
 **The commit is fast, the gate is complete.** On commit there are rules and notes, in well under a
-second. The gate runs everything, also on files not committed yet, and shows every problem in one
-run.
+second. The gate runs everything and shows every problem in one run. Rules on secrets look at commits;
+`lowered-bar` and the checks also see what is not committed yet.
 
 **The scan fails closed, the guard fails open.** If the secret scan cannot finish, the commit
 stops. If the agent guard cannot read a call, the agent keeps working and sees the error: the
