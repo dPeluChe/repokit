@@ -130,14 +130,21 @@ func TestDocs(t *testing.T) {
 	})
 	var got []string
 	for _, b := range Docs(tr) {
-		kind := "broken "
-		if b.Note {
-			kind = "note "
-		}
-		got = append(got, kind+b.File+" "+b.Target)
+		got = append(got, b.Kind.String()+" "+b.File+" "+b.Target)
 	}
-	want := []string{"broken README.md docs/GONE.md", "broken README.md docs/guide.md", "broken README.md npm run nope", "broken README.md make nope",
-		"note README.md src/b.ts", "broken docs/RESEARCH/study.md gone.md"}
+	want := []string{"link README.md docs/GONE.md", "link README.md docs/guide.md", "command README.md npm run nope", "command README.md make nope",
+		"path README.md src/b.ts", "link docs/RESEARCH/study.md gone.md"}
+	for _, kind := range []Kind{Command, Path} {
+		if repo(t, map[string]string{"a.md": ""}).Had(Broken{Kind: kind, Target: "npm run dev"}) {
+			t.Errorf("an empty repo had a %s", kind)
+		}
+	}
+	if !tr.Had(Broken{Kind: Command, Target: "make up"}) || tr.Had(Broken{Kind: Command, Target: "make nope"}) {
+		t.Error("Had does not know the make targets")
+	}
+	if !tr.Had(Broken{File: "docs/x.md", Kind: Path, Target: "Guide.md"}) || tr.Had(Broken{File: "x.md", Kind: Path, Target: "Guide.md"}) {
+		t.Error("Had does not start a path at its doc")
+	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

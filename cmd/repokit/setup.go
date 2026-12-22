@@ -37,7 +37,7 @@ What to do:
   1. %s
   2. repokit run              every command has to pass here; fix the command, not the rule
   3. repokit doctor --lint    proves that the lint sees every kind of code file
-  4. repokit docs             links and commands in the docs that are not there
+  4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses; decide on each one with the person
   6. Commit .repokit.yml in a branch of its own and open a PR
 If repokit got something wrong: repokit feedback "what happened, and what you expected"

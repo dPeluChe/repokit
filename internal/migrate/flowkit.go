@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -137,8 +138,28 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if detect.Exists(root, ".floor-guard-allow") && cfg == nil {
 		p.remove(filepath.Join(root, ".floor-guard-allow"), "now `allow` in "+config.File)
 	}
+	p.baseline()
 	p.gitFolder(git, lefthookStays)
 	return p.steps, p.notes, nil
+}
+
+// baseline removes the empty list of old findings flowkit wrote for gitleaks, unless a file that
+// is not a doc names it. One with findings holds what a person decided about each.
+func (p *plan) baseline() {
+	const name = ".gitleaks-baseline.json"
+	if !detect.Exists(p.root, name) {
+		return
+	}
+	var findings []any
+	if json.Unmarshal([]byte(detect.Read(p.root, name)), &findings) != nil || len(findings) > 0 {
+		p.notes = append(p.notes, name+" stays: it is not an empty list, and somebody may have reviewed its findings. repokit does not read it, because it only looks at new commits")
+		return
+	}
+	if users, _ := gitx.Files(p.root, "grep", "--cached", "-l", "-z", "-F", name, "--", ":!*.md", ":!"+name); len(users) > 0 {
+		p.notes = append(p.notes, name+" is empty, but it stays: "+strings.Join(users, ", ")+" names it")
+		return
+	}
+	p.remove(filepath.Join(p.root, name), "it was empty")
 }
 
 // lefthook takes flowkit's part out of one file and says whether the project uses the rest.

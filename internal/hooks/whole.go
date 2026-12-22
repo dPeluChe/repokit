@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"path"
 	"slices"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -47,8 +46,8 @@ func newLinks(before, now *tree.Tree) (lines []string) {
 		old[b.File+"\n"+b.Target] = true
 	}
 	for _, b := range found {
-		// a path in prose can be a plan: it counts only when the file was here
-		if !old[b.File+"\n"+b.Target] && (!b.Note || before.Has(path.Clean(b.Target))) {
+		// a path or a command in the text can be a plan: it counts only when it was here
+		if !old[b.File+"\n"+b.Target] && (b.Kind == tree.Link || before.Had(b)) {
 			lines = append(lines, b.String())
 		}
 	}

@@ -25,23 +25,22 @@ func docs(root string) error {
 	if err != nil {
 		return err
 	}
-	var broken, notes []string
+	found := map[tree.Kind][]string{}
 	for _, b := range tree.Docs(t) {
-		if b.Note {
-			notes = append(notes, b.String())
-		} else {
-			broken = append(broken, b.String())
+		found[b.Kind] = append(found[b.Kind], b.String())
+	}
+	for _, kind := range []tree.Kind{tree.Command, tree.Path} {
+		if lines := found[kind]; len(lines) > 0 {
+			fmt.Printf("note  %d %ss in the text of a doc are not here: an old name, a plan, or another repo\n", len(lines), kind)
+			report.List(os.Stdout, lines, maxSome)
 		}
 	}
-	if len(notes) > 0 {
-		fmt.Printf("note  %d paths in the text of a doc are not here: an old name, a plan, or another repo\n", len(notes))
-		report.List(os.Stdout, notes, maxSome)
-	}
+	broken := found[tree.Link]
 	if len(broken) == 0 {
-		fmt.Println("repokit ok: every link and command in the docs is there")
+		fmt.Println("repokit ok: every link in the docs is there")
 		return nil
 	}
-	fmt.Printf("FAIL docs  %d links or commands point at something that is not there\n", len(broken))
+	fmt.Printf("FAIL docs  %d links point at something that is not there\n", len(broken))
 	report.List(os.Stdout, broken, len(broken))
 	return hooks.ErrBlocked
 }

@@ -161,6 +161,32 @@ func TestCleanLosesNothing(t *testing.T) {
 	c.says(c.read(".git/repokit/flowkit/lefthook.yml"), "# my edit")
 }
 
+func TestCleanBaseline(t *testing.T) {
+	const file = ".gitleaks-baseline.json"
+	for name, c := range map[string]struct {
+		text, workflow, says string
+		stays                bool
+	}{
+		"empty":    {"[]\n", "", "remove " + file, false},
+		"reviewed": {`[{"RuleID":"x"}]`, "", "stays: it is not an empty list", true},
+		"in use":   {"[]\n", "run: gitleaks git --baseline-path " + file + "\n", ".github/workflows/ci.yml names it", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := sandbox(t)
+			b.commit("lefthook.yml", wired, "x")
+			b.write(".github/workflows/ci.yml", c.workflow)
+			b.write("docs/NOTES.md", "flowkit wrote "+file+"\n")
+			b.commit(file, c.text, "x")
+			b.must("git", "add", ".")
+			b.must("rm", ".github/workflows/ci.yml") // as in a sparse checkout: tracked, not on disk
+			b.says(b.must("repokit", "clean", "--apply"), c.says)
+			if b.has(file) != c.stays {
+				t.Errorf("stays: %v, want %v", b.has(file), c.stays)
+			}
+		})
+	}
+}
+
 func TestCleanWorkspaceRoot(t *testing.T) {
 	b := sandbox(t)
 	b.commit("lefthook.yml", "output: [summary]\npre-commit:\n  parallel: false\n  jobs:\n    - name: lock-root\n      run: exit 1\n", "x")
