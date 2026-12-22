@@ -12,6 +12,8 @@
 | `lockfile` | commit | Note: a new linter version can leave files out | Yes |
 | `docs` | push | Note: code changed and no `.md` did | Yes |
 | `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
+| `doc-links` | gate | Note: a doc this branch changed, or that points at something it removed, has a link or command that is not there | Yes |
+| `orphans` | gate | Note: nobody uses a file that this branch adds, changes or stops importing | Yes |
 
 A note never stops anything. During a merge there are no notes.
 
@@ -36,6 +38,24 @@ for the ways that happens:
 | `config` | A check removed, changed or no longer run, or a rule turned off, in `.repokit.yml` itself |
 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
+
+## Orphans
+
+`repokit orphans` starts at the files something loads by its name: the entry of each project, config
+files, routes, workflows, READMEs. From there it follows imports, links, `mod`, `url()`, scripts and
+names built from parts. What it never reaches goes in the list, from the surest reason to the weakest:
+
+| Group | What it means |
+|---|---|
+| Nobody names them | No file has its name |
+| Code that only a test or a doc names | The code is alive only for its test |
+| Only another file of this list names them | It goes when that one goes |
+| Something reads or describes their whole folder | Data or content that may be read without its name |
+
+It reads names and does not run the project, so it can be wrong both ways. The list is for a person or
+an agent to decide on, and the command never fails. Go is judged by package, and Swift and Kotlin by the
+types they declare. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
+judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
 
 ## The agent guard
 

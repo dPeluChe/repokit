@@ -22,11 +22,18 @@ allow:                        # exceptions to lowered-bar; they always end
     until: 2027-03-01
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here
+keep: [public/press/**]       # used from outside the repo: `repokit orphans` leaves them alone
 min_version: 0.2.0            # only if this file uses a key that older versions do not know
 ```
 
-`when`, `files` and `only` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
+`when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
 either, and `docs/` is everything below it.
+
+`keep` is new in 0.2.0: write `min_version: 0.2.0` with it, so an older repokit asks for the update
+and does not report an unknown key.
+
+When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
+as `lint-web`, with `when: web/**`.
 
 ## Secrets
 

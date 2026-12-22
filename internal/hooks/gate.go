@@ -93,9 +93,12 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 			h.ok("file-size")
 		}
 	}
+	if err := h.whole(cfg, fork, files, diff); err != nil {
+		return err
+	}
 	switch {
 	case cfg == nil:
-		h.note("checks", "no "+config.File+": only the rules ran. `repokit init` writes one", nil)
+		h.note("checks", "no "+config.File+": only the rules ran. `repokit setup` explains how to write it", nil)
 	case !rulesOnly:
 		var cs []config.Check
 		for _, c := range cfg.Checks {

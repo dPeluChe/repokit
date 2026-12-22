@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (2026-12-22)
+
+- `repokit setup` tells an agent everything it needs to write a good `.repokit.yml`, and a push from a
+  repo without one says so once a day. Before, nothing said that no lint had run.
+- `repokit init` finds projects in folders when the root has none.
+- `repokit orphans` lists the files nobody names, imports or loads, and says how to decide on each one.
+- `repokit docs` finds links and commands in the docs that are not there. The gate mentions both, only for
+  what the branch touched.
+- `repokit skills` checks that every agent on the machine can load its skills and that their clones are up
+  to date; `--update` brings the latest.
+- `repokit feedback "..."` writes down what repokit got wrong, on this machine only.
+
 ## 0.1.0 (2026-12-22)
 
 First version. It replaces flowkit: one install per machine, no version to pin in each repo.

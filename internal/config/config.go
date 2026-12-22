@@ -24,7 +24,7 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans"}
 
 type Check struct {
 	Name string
@@ -53,6 +53,7 @@ type Config struct {
 	Off        []string `yaml:"off,omitempty,flow"`
 	Allow      []Allow  `yaml:"allow,omitempty"`
 	Only       []string `yaml:"only,omitempty"`
+	Keep       []string `yaml:"keep,omitempty"`
 }
 
 // Checks keeps the order of the file.
@@ -167,9 +168,9 @@ func (c *Config) validate() error {
 			return errors.New("each allow entry needs rule, files, why and until (YYYY-MM-DD)")
 		}
 	}
-	for _, p := range c.Only {
+	for _, p := range slices.Concat(c.Only, c.Keep) {
 		if !doublestar.ValidatePattern(p) {
-			return fmt.Errorf("bad pattern %q in only", p)
+			return fmt.Errorf("bad pattern %q in only or keep", p)
 		}
 	}
 	return nil
@@ -210,6 +211,14 @@ func (c *Config) Allowed(kind, file, today string) bool {
 func (c *Config) Takes(file string) bool {
 	return c == nil || len(c.Only) == 0 || file == File ||
 		slices.ContainsFunc(c.Only, func(p string) bool { return Match(p, file) })
+}
+
+// Kept are the files `orphans` must take as used.
+func (c *Config) Kept() []string {
+	if c == nil {
+		return nil
+	}
+	return c.Keep
 }
 
 // Match is a glob where ** crosses folders; "docs/" is everything under docs.
