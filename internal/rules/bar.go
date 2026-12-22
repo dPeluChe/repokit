@@ -165,7 +165,11 @@ func (b *bar) added(s string) {
 	if tsPath.MatchString(b.file) && !strings.HasSuffix(b.file, ".d.ts") && anyType.MatchString(comment.ReplaceAllString(s, "")) {
 		b.emit("any", s)
 	}
-	if b.test && (jsPath.MatchString(b.file) && skipJS.MatchString(s) || skipGo.MatchString(s)) || skipAny.MatchString(s) {
+	live := comment.ReplaceAllString(s, "")
+	if path.Ext(b.file) == ".py" && strings.HasPrefix(strings.TrimSpace(s), "#") {
+		live = ""
+	}
+	if b.test && (jsPath.MatchString(b.file) && skipJS.MatchString(live) || skipGo.MatchString(live)) || skipAny.MatchString(live) {
 		b.emit("test-skipped", s)
 	}
 	if b.test && assertion.MatchString(s) {
@@ -246,7 +250,7 @@ func addedLines(diff string) map[string][][2]int {
 
 // testCase is the line that starts a test in each language.
 var testCase = map[string]*regexp.Regexp{
-	"js":     regexp.MustCompile("^\\s*(it|test)(\\.(only|skip|todo|fixme|fail|fails|failing|concurrent|sequential))*\\(\\s*['\"`]"),
+	"js":     regexp.MustCompile("^\\s*(it|test)(\\.(only|skip|todo|fixme|fail|fails|failing|concurrent|sequential|serial))*\\(\\s*['\"`]"),
 	".go":    regexp.MustCompile(`^func (\(\w+ \*?\w+\) )?Test([^a-z]\w*)?\(`),
 	".py":    regexp.MustCompile(`^\s*(async )?def test_`),
 	".rs":    regexp.MustCompile(`^\s*#\[(\w+::)?test\b`),
