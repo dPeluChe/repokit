@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,29 +19,35 @@ import (
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/detect"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/tree"
 )
 
 const probeName = "repokit_lint_probe"
 
-// language groups the extensions that one linter takes, and the folders it is not expected in.
+// language is what one linter takes: its files, the ones no lint is expected to read, and the
+// part of the code, one in `main`, from which a lint has to see it.
 type language struct {
 	files, skip *regexp.Regexp
+	main        int
 }
 
 var (
-	elsewhere = `(^|/)(tests?|__tests__|scripts|dist|vendor|public|fixtures|testdata|_generated|generated)/|(^|/)\.`
+	built     = `(^|/)(dist|public|_?generated)/|(^|/)\.`
+	aside     = regexp.MustCompile(built + `|(^|/)(tests?|__tests__|scripts)/`)
 	languages = []language{
-		{regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte)$`), regexp.MustCompile(`\.d\.ts$|\.(test|spec|config|min)\.|` + elsewhere)},
-		{regexp.MustCompile(`\.py$`), regexp.MustCompile(elsewhere)},
-		{regexp.MustCompile(`\.go$`), regexp.MustCompile(elsewhere)},
-		{regexp.MustCompile(`\.swift$`), regexp.MustCompile(`(^|/)Package\.swift$|` + elsewhere)},
-		{regexp.MustCompile(`\.(sh|bash)$`), regexp.MustCompile(`(^|/)(vendor|fixtures|testdata)/|(^|/)\.`)}, // scripts/ is where they live
+		{regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte)$`), regexp.MustCompile(aside.String() + `|\.d\.ts$|\.(test|spec|config|min)\.`), 10},
+		{regexp.MustCompile(`\.py$`), aside, 10},
+		{regexp.MustCompile(`\.go$`), aside, 10},
+		{regexp.MustCompile(`\.swift$`), regexp.MustCompile(aside.String() + `|(^|/)Package\.swift$`), 10},
+		{regexp.MustCompile(`\.(sh|bash)$`), regexp.MustCompile(built), 2}, // as in detect: helper scripts are not the project
 	}
 )
 
-// Broken in every parser: a linter that opens the file has to complain, whatever its rules.
+// Broken in every parser, so a linter that opens the file complains. swiftlint leaves syntax to
+// the compiler: the cast is for its default rules.
 func broken(ext string) string {
 	switch ext {
 	case ".py":
@@ -52,29 +59,59 @@ func broken(ext string) string {
 	case ".go":
 		return "package = ;\n"
 	case ".swift":
-		return "let = ;\nlet probe = 1 as! Int;\n" // swiftlint leaves syntax to the compiler: the cast is for it
+		return "let = ;\nlet probe = 1 as! Int;\n"
 	case ".sh", ".bash":
 		return "if then\n"
 	}
 	return "const = ;\n"
 }
 
-// kind is one extension: where most of its files are, and whether its language is a side one here.
-type kind struct {
+// plant is a kind of file that a lint should see, and the folder that has most of them.
+type plant struct {
 	ext, dir string
 	files    int
-	side     bool
+	side     bool // a small part of the code: worth a note, not a failure
 }
 
-// kinds finds what a lint should see. A language with less than a tenth of the code, like the two
-// scripts of a web app, is a side one.
-func kinds(files []string) (out []kind) {
-	total, of := 0, make([]int, len(languages))
-	dirs := map[string]map[string]int{}
-	lang := map[string]int{}
+// plants looks at the files of each `when` on its own, so every package of a monorepo gets its
+// probes, and then at the files that no `when` takes.
+func plants(files, whens []string) (out []plant) {
+	in := map[string][]string{}
+	code := 0
 	for _, f := range files {
-		i := slices.IndexFunc(languages, func(l language) bool { return l.files.MatchString(f) && !l.skip.MatchString(f) })
-		if i < 0 {
+		if tree.Borrowed(f) {
+			continue
+		}
+		if detect.IsCode(f) {
+			code++
+		}
+		taken := false
+		for _, w := range whens {
+			if config.Match(w, f) {
+				in[w], taken = append(in[w], f), true
+			}
+		}
+		if !taken {
+			in[""] = append(in[""], f)
+		}
+	}
+	for _, when := range slices.Sorted(maps.Keys(in)) {
+		total := code
+		if when != "" {
+			total = len(slices.DeleteFunc(slices.Clone(in[when]), func(f string) bool { return !detect.IsCode(f) }))
+		}
+		for _, l := range languages {
+			out = append(out, l.plants(in[when], total)...)
+		}
+	}
+	return out
+}
+
+func (l language) plants(files []string, total int) (out []plant) {
+	dirs := map[string]map[string]int{}
+	all, count := 0, map[string]int{}
+	for _, f := range files {
+		if !l.files.MatchString(f) || l.skip.MatchString(f) {
 			continue
 		}
 		ext := path.Ext(f)
@@ -82,21 +119,12 @@ func kinds(files []string) (out []kind) {
 			dirs[ext] = map[string]int{}
 		}
 		dirs[ext][path.Dir(f)]++
-		lang[ext] = i
-		of[i]++
-		total++
+		count[ext]++
+		all++
 	}
 	for _, ext := range slices.Sorted(maps.Keys(dirs)) {
-		k := kind{ext: ext, side: of[lang[ext]]*10 < total}
-		most := 0
-		for _, dir := range slices.Sorted(maps.Keys(dirs[ext])) {
-			n := dirs[ext][dir]
-			k.files += n
-			if n > most {
-				k.dir, most = dir, n
-			}
-		}
-		out = append(out, k)
+		most := slices.MaxFunc(slices.Sorted(maps.Keys(dirs[ext])), func(a, b string) int { return cmp.Compare(dirs[ext][a], dirs[ext][b]) })
+		out = append(out, plant{ext, most, count[ext], all*l.main < total})
 	}
 	return out
 }
@@ -108,11 +136,15 @@ func Lint(out io.Writer, root, version string) (err error) {
 	if err != nil {
 		return err
 	}
-	var lints []string
+	var lints, whens []string
 	if cfg != nil {
 		for _, c := range cfg.Checks {
-			if c.Name == "lint" || strings.HasPrefix(c.Name, "lint-") {
-				lints = append(lints, c.Cmd)
+			if c.Name != "lint" && !strings.HasPrefix(c.Name, "lint-") {
+				continue
+			}
+			lints = append(lints, c.Cmd)
+			if c.When != "" && !slices.Contains(whens, c.When) {
+				whens = append(whens, c.When)
 			}
 		}
 	}
@@ -123,9 +155,9 @@ func Lint(out io.Writer, root, version string) (err error) {
 	if err != nil {
 		return err
 	}
-	found := kinds(files)
+	found := plants(files, whens)
 	if len(found) == 0 {
-		fmt.Fprintln(out, "nothing to prove: no JavaScript, TypeScript, Astro, Vue, Svelte, Python, Go, Swift or shell here")
+		fmt.Fprintln(out, "nothing to prove: no kind of code here that this can test")
 		return nil
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // Ctrl-C must not leave probes behind
@@ -133,12 +165,13 @@ func Lint(out io.Writer, root, version string) (err error) {
 	var planted []string
 	defer func() {
 		for _, p := range planted {
-			err = errors.Join(err, os.Remove(filepath.Join(root, p)))
+			err = errors.Join(err, os.Remove(p))
 		}
 	}()
-	for _, k := range found {
-		p := path.Join(k.dir, probeName+k.ext)
-		if err := os.WriteFile(filepath.Join(root, p), []byte(broken(k.ext)), 0o600); err != nil {
+	name := func(i int) string { return fmt.Sprintf("%s_%d%s", probeName, i, found[i].ext) } // a log may leave the folder out
+	for i, k := range found {
+		p := filepath.Join(root, k.dir, name(i))
+		if err := os.WriteFile(p, []byte(broken(k.ext)), 0o600); err != nil {
 			return err
 		}
 		planted = append(planted, p)
@@ -160,13 +193,17 @@ func Lint(out io.Writer, root, version string) (err error) {
 		return errors.New("stopped")
 	}
 	r := &report{out: out}
-	for _, k := range found {
-		seen := regexp.MustCompile(probeName + regexp.QuoteMeta(k.ext) + `([^\w]|$)`).Match(log)
+	for i, k := range found {
+		where := k.dir + "/"
+		if k.dir == "." {
+			where = "the root"
+		}
+		seen := regexp.MustCompile(regexp.QuoteMeta(name(i)) + `([^\w]|$)`).Match(log)
 		if !seen && k.side {
-			fmt.Fprintf(out, "note  %-10s not linted: %d files, a small part of this repo\n", k.ext, k.files)
+			r.note(k.ext, fmt.Sprintf("not linted in %s: %d files, a small part of the code", where, k.files))
 			continue
 		}
-		r.line(seen, k.ext, "the lint sees these files", "NOT linted: a broken file in "+k.dir+"/ passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`")
+		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`")
 	}
 	if r.failed {
 		return hooks.ErrBlocked

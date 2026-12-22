@@ -6,20 +6,51 @@ import (
 	"testing"
 )
 
-func TestKinds(t *testing.T) {
-	files := []string{"install.sh", "scripts/a.sh", "scripts/b.sh", "scripts/seed.ts", "Package.swift", "internal/testdata/x.go", ".github/x.sh", "src/a.test.ts", "tool.py"}
-	for i := range 30 {
-		files = append(files, fmt.Sprintf("src/ui/%d.tsx", i))
+func many(n int, pattern string) (files []string) {
+	for i := range n {
+		files = append(files, fmt.Sprintf(pattern, i))
 	}
-	files = append(files, "src/a.astro", "cmd/main.go", "internal/a.go", "internal/b.go", "internal/c.go")
-	want := []kind{
-		{".astro", "src", 1, false}, // one file, but of the main language
-		{".go", "internal", 4, false},
-		{".py", ".", 1, true},
-		{".sh", "scripts", 3, true},
-		{".tsx", "src/ui", 30, false},
-	}
-	if got := kinds(files); !slices.Equal(got, want) {
-		t.Errorf("got  %v\nwant %v", got, want)
+	return files
+}
+
+func TestPlants(t *testing.T) {
+	for name, c := range map[string]struct {
+		files, whens []string
+		want         []plant
+	}{
+		"one project": {
+			files: append(many(30, "src/ui/%d.tsx"), "install.sh", "scripts/a.sh", "scripts/b.sh", "scripts/seed.ts", "Package.swift", "internal/testdata/x.go",
+				".github/x.sh", "src/a.test.ts", "tool.py", "ios/Pods/x.swift", "src/a.astro", "cmd/main.go", "internal/a.go", "internal/b.go", "internal/c.go", "internal/d.go"),
+			want: []plant{
+				{".astro", "src", 1, false}, // one file, but of the main language
+				{".tsx", "src/ui", 30, false},
+				{".py", ".", 1, true},
+				{".go", "internal", 5, false},
+				{".sh", "scripts", 3, true},
+			},
+		},
+		"packages": {
+			files: append(append(many(40, "web/src/%d.tsx"), many(5, "admin/%d.tsx")...), "api/a.go", "api/b.go", "tools/x.ts", "run.sh"),
+			whens: []string{"web/**", "admin/**", "api/"},
+			want: []plant{
+				{".ts", "tools", 1, true},
+				{".sh", ".", 1, true},
+				{".tsx", "admin", 5, false},
+				{".go", "api", 2, false},
+				{".tsx", "web/src", 40, false},
+			},
+		},
+		"scripts of a language with no probe": {
+			files: append(many(20, "src/%d.rs"), "a.sh"),
+			want:  []plant{{".sh", ".", 1, true}},
+		},
+		"shell": {
+			files: append(many(20, "lib/%d.sh"), many(5, "tools/%d.py")...),
+			want:  []plant{{".py", "tools", 5, false}, {".sh", "lib", 20, false}},
+		},
+	} {
+		if got := plants(c.files, c.whens); !slices.Equal(got, c.want) {
+			t.Errorf("%s\ngot  %v\nwant %v", name, got, c.want)
+		}
 	}
 }

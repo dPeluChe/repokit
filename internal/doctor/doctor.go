@@ -31,6 +31,8 @@ func (r *report) line(ok bool, name, good, bad string) {
 	fmt.Fprintf(r.out, "FAIL  %-10s %s\n", name, bad)
 }
 
+func (r *report) note(name, text string) { fmt.Fprintf(r.out, "note  %-10s %s\n", name, text) }
+
 // Machine commits a fake secret in a throwaway repo, through your real git config.
 func Machine(out io.Writer) error {
 	r := &report{out: out}
@@ -97,7 +99,7 @@ func Repo(out io.Writer, root, version string) error {
 	case err != nil:
 		r.line(false, "config", "", err.Error())
 	case cfg == nil:
-		fmt.Fprintf(out, "note  %-10s no %s: only the rules run. `repokit setup` explains how to write it\n", "config", config.File)
+		r.note("config", "no "+config.File+": only the rules run. `repokit setup` explains how to write it")
 	default:
 		r.line(true, "config", fmt.Sprintf("%d checks, %d on commit, %d on push", len(cfg.Checks), len(cfg.Commit), len(cfg.Push)), "")
 		if len(cfg.Commit)+len(cfg.Push) > 0 {
@@ -105,7 +107,7 @@ func Repo(out io.Writer, root, version string) error {
 		}
 	}
 	if migrate.Wired(root) {
-		fmt.Fprintf(out, "note  %-10s this repo still has flowkit: see `repokit clean`\n", "flowkit")
+		r.note("flowkit", "this repo still has flowkit: see `repokit clean`")
 	}
 	if r.failed {
 		return hooks.ErrBlocked

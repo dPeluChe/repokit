@@ -3,8 +3,8 @@
 ## Unreleased
 
 - `repokit doctor --lint` also proves Go, Swift and shell. It runs `lint` and every `lint-...` check,
-  works with a lint that asks git for its files, and only notes a language that is a small part of the
-  repo, such as the two scripts of a web app.
+  proves each package that has its own `when`, and works with a lint that asks git for its files. A
+  language that is a small part of the code, such as the two scripts of a web app, is only a note.
 - `repokit docs` no longer fails on a command that is not in the repo: in a workspace it is almost
   always another repo's. It is a note now. The gate still says when a branch takes away a command that
   a doc uses, and no longer reports one that was never there.
