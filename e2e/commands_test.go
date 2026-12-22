@@ -80,6 +80,27 @@ func TestDoctorLint(t *testing.T) {
 	}
 }
 
+func TestDoctorLintGoSwiftAndShell(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".repokit.yml", "checks:\n  lint: gofmt -l .\n  lint-sh: git ls-files -z '*.sh' | xargs -0 -n1 sh -n\n", "x")
+	b.commit("a.go", "package a\n", "x")
+	b.commit("scripts/a.sh", "echo a\n", "x")
+	b.commit("App/A.swift", "let a = 1\n", "x")
+	index := b.read(".git/index")
+	b.fails([]string{"ok    .go", "ok    .sh", "FAIL  .swift", "App/"}, "repokit", "doctor", "--lint")
+	if b.read(".git/index") != index || b.must("git", "status", "--porcelain") != "" {
+		t.Error("doctor --lint left something behind")
+	}
+	b.write("web.sh", "echo a\n")
+	b.write(".repokit.yml", "checks: {lint: gofmt -l .}\n")
+	b.must("rm", "-r", "App")
+	for i := range 20 {
+		b.write(fmt.Sprintf("p%d.go", i), "package a\n")
+	}
+	b.must("git", "add", ".")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .go", "note  .sh", "2 files, a small part")
+}
+
 const wired = "# Managed by flowkit\nremotes:\n  - git_url: https://github.com/dPeluChe/skills\n    ref: hooks-v0.4.6\n    configs:\n      - hooks/lefthook-base.yml\n"
 
 func TestCleanRepo(t *testing.T) {
