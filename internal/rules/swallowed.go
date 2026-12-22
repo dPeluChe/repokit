@@ -20,7 +20,7 @@ var (
 	emptyExcept = regexp.MustCompile(`(?m)^[ \t]*except\b[ \t]*(\(?[^:#\n]*\b(Base)?Exception\b[^:#\n]*)?:[ \t]*(\n[ \t]*)?(pass|\.\.\.)[ \t]*$`)
 	compiled    = regexp.MustCompile(`(^|/)(public|static|dist|build|vendor|assets)/.*\.js$`)
 	// what may fail with nothing to do about it: browser storage, and cleaning up
-	harmless = regexp.MustCompile(`(?i)\b(local|session)Storage\b|removeItem|\b(unlink|rm|rmdir|close|kill|abort|dispose|destroy|disconnect|terminate|cancel|stop)(Sync|All|Recursive)?\(`)
+	harmless = regexp.MustCompile(`(?i)\b(local|session)Storage\b|removeItem|\bos\.remove\(|\brmtree\(|\b(unlink|rm|rmdir|close|kill|abort|dispose|destroy|disconnect|terminate|cancel|stop)(Sync|All|Recursive)?\(`)
 	try      = regexp.MustCompile(`\btry\b`)
 	catches  = regexp.MustCompile(`(?i)\.([cm]?[jt]sx?|vue|svelte|astro|java|kt|kts|cs|swift|dart|php|scala|groovy)$`)
 )

@@ -246,7 +246,7 @@ func addedLines(diff string) map[string][][2]int {
 
 // testCase is the line that starts a test in each language.
 var testCase = map[string]*regexp.Regexp{
-	"js":     regexp.MustCompile("^\\s*(it|test)(\\.\\w+)*\\(\\s*['\"`]"),
+	"js":     regexp.MustCompile("^\\s*(it|test)(\\.(only|skip|todo|fixme|fail|fails|failing|concurrent|sequential))*\\(\\s*['\"`]"),
 	".go":    regexp.MustCompile(`^func (\(\w+ \*?\w+\) )?Test([^a-z]\w*)?\(`),
 	".py":    regexp.MustCompile(`^\s*(async )?def test_`),
 	".rs":    regexp.MustCompile(`^\s*#\[(\w+::)?test\b`),

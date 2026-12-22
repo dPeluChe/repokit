@@ -31,6 +31,9 @@ func TestSwallowed(t *testing.T) {
 		{"AppTests/A.swift", "do { try send() } catch {}\n", false},
 		{"a.py", "try:\n    send()\nexcept Exception:\n    pass\n", true},
 		{"a.py", "try:\n    send()\nexcept:\n    pass\n", true},
+		{"a.py", "try:\n    os.remove(tmp)\nexcept Exception:\n    pass\n", false},
+		{"a.py", "try:\n    shutil.rmtree(tmp)\nexcept Exception:\n    pass\n", false},
+		{"a.py", "try:\n    cart.remove(item)\nexcept Exception:\n    pass\n", true},
 		{"a.py", "try:\n    send()\nexcept (ValueError, Exception) as e: pass\n", true},
 		{"a.py", "try:\n    send()\nexcept FileNotFoundError:\n    pass\n", false},
 		{"a.py", "try:\n    send()\nexcept Exception:\n    pass  # the queue sends it again\n", false},
@@ -94,7 +97,7 @@ func swallowed(t *testing.T, before, after map[string]string) []string {
 }
 
 func TestFewerTests(t *testing.T) {
-	diff := diffOf("src/a.test.ts", `-it("adds", () => {`, `-  test.each([1])("x", f)`, "-test('b', () => {", `+it("adds two", () => {`) +
+	diff := diffOf("src/a.test.ts", `-it("adds", () => {`, `-  test.each([1])("x", f)`, "-test('b', () => {", `-test.describe("cart", () => {`, `-await test.step("pay", f)`, `+it("adds two", () => {`) +
 		diffOf("a_test.go", "-func TestA(t *testing.T) {", "-func testHelper() {", "-func (s *Suite) TestLogin() {") +
 		diffOf("ATests.cs", "-    [Fact]", "-    public void Adds() {") +
 		diffOf("ATests.java", "-  @ParameterizedTest", "-  void adds() {") +
