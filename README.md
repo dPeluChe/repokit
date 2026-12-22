@@ -9,7 +9,8 @@ in many repos.
   shellcheck, swiftlint and swiftc, so an agent reads three lines and not three hundred.
 - **Reminders for Claude Code and Codex:** which checks the repo has, and which ones a change still needs.
 - **A guard for Claude Code and Codex** that stops force pushes, hook bypasses and secrets in
-  files before they happen.
+  files before they happen, and asks you before an agent deletes a whole repo, your home folder or
+  anything outside the project.
 
 ```
 FAIL lint  1 error, 0 warnings  5s  (npm run lint)
@@ -26,7 +27,7 @@ macOS or Linux, with git 2.54 or newer:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dPeluChe/repokit/main/install.sh | sh
-repokit install --agents   # git hooks for every repo, and the guard for Claude Code and Codex
+repokit install --agents   # git hooks for every repo, plus the guard and the reminders for the agents
 repokit doctor             # proves that they block, in a throwaway repo
 ```
 
@@ -53,7 +54,7 @@ Then:
 | Command | What it does |
 |---|---|
 | `repokit run [check...]` | Runs the checks now |
-| `repokit gate [base]` | Reviews the whole branch: every rule and every check. For a PR, and for CI |
+| `repokit gate [base]` | Reviews the whole branch: every rule and every check. It also says when the branch weakens a check, swallows an error or leaves fewer tests. For a PR, and for CI |
 | `repokit docs` | Links in the docs that are not there; as a note, paths and commands |
 | `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one |
 | `repokit status` | What is active here |
