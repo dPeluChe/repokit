@@ -142,6 +142,9 @@ func TestDocs(t *testing.T) {
 	if !tr.Had(Broken{Kind: Command, Target: "make up"}) || tr.Had(Broken{Kind: Command, Target: "make nope"}) {
 		t.Error("Had does not know the make targets")
 	}
+	if !tr.Had(Broken{File: "docs/x.md", Kind: Path, Target: "Guide.md"}) || tr.Had(Broken{File: "x.md", Kind: Path, Target: "Guide.md"}) {
+		t.Error("Had does not start a path at its doc")
+	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

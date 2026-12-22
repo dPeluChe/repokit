@@ -178,6 +178,7 @@ func TestCleanBaseline(t *testing.T) {
 			b.write("docs/NOTES.md", "flowkit wrote "+file+"\n")
 			b.commit(file, c.text, "x")
 			b.must("git", "add", ".")
+			b.must("rm", ".github/workflows/ci.yml") // as in a sparse checkout: tracked, not on disk
 			b.says(b.must("repokit", "clean", "--apply"), c.says)
 			if b.has(file) != c.stays {
 				t.Errorf("stays: %v, want %v", b.has(file), c.stays)

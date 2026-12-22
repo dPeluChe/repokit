@@ -139,7 +139,7 @@ func (t *Tree) Had(b Broken) bool {
 		names, _ := t.namesFor(run)
 		return names[run[3]]
 	}
-	return t.Has(path.Clean(b.Target))
+	return t.Has(path.Clean(b.Target)) || t.Has(path.Join(path.Dir(b.File), b.Target))
 }
 
 // namesFor is where a command that runs matched has to be, and what to say when it is not.

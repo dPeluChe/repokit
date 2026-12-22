@@ -5,6 +5,7 @@
 - `repokit docs` no longer fails on a command that is not in the repo: in a workspace it is almost
   always another repo's. It is a note now. The gate still says when a branch takes away a command that
   a doc uses, and no longer reports one that was never there.
+- The gate also says when a branch takes away a file that a doc in a folder names from that folder.
 - `repokit clean` removes the empty `.gitleaks-baseline.json` that flowkit wrote. One with reviewed
   findings stays, and `clean` says so.
 
