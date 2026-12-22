@@ -23,6 +23,9 @@ type Tree struct {
 	dirs  map[string]bool
 	text  map[int]string // small text files only
 	links map[int]bool   // symlinks: they are the reference, not the file
+
+	asked            bool // the first call to commands fills these
+	scripts, targets map[string]bool
 }
 
 func empty(root string) *Tree {

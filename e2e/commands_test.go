@@ -168,7 +168,7 @@ func TestCleanBaseline(t *testing.T) {
 		stays                bool
 	}{
 		"empty":    {"[]\n", "", "remove " + file, false},
-		"reviewed": {`[{"RuleID":"x"}]`, "", "stays: it is not empty", true},
+		"reviewed": {`[{"RuleID":"x"}]`, "", "stays: it is not an empty list", true},
 		"in use":   {"[]\n", "run: gitleaks git --baseline-path " + file + "\n", ".github/workflows/ci.yml names it", true},
 	} {
 		t.Run(name, func(t *testing.T) {

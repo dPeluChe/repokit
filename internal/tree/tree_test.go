@@ -130,41 +130,21 @@ func TestDocs(t *testing.T) {
 	})
 	var got []string
 	for _, b := range Docs(tr) {
-		got = append(got, []string{"link ", "path ", "command "}[b.Kind]+b.File+" "+b.Target)
+		got = append(got, b.Kind.String()+" "+b.File+" "+b.Target)
 	}
 	want := []string{"link README.md docs/GONE.md", "link README.md docs/guide.md", "command README.md npm run nope", "command README.md make nope",
 		"path README.md src/b.ts", "link docs/RESEARCH/study.md gone.md"}
+	for _, kind := range []Kind{Command, Path} {
+		if repo(t, map[string]string{"a.md": ""}).Had(Broken{Kind: kind, Target: "npm run dev"}) {
+			t.Errorf("an empty repo had a %s", kind)
+		}
+	}
+	if !tr.Had(Broken{Kind: Command, Target: "make up"}) || tr.Had(Broken{Kind: Command, Target: "make nope"}) {
+		t.Error("Had does not know the make targets")
+	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
-	}
-}
-
-func TestDocsAboutAnotherRepo(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "app")
-	for _, dir := range []string{root, filepath.Join(root, "child"), filepath.Join(filepath.Dir(root), "api")} {
-		if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
-			t.Fatal(string(out))
-		}
-	}
-	for name, text := range map[string]string{
-		"package.json": `{"scripts":{"dev":"x"}}`,
-		"README.md":    "In `api`: `npm run a`\nIn `../api/`, `npm run b`\n| `child` | `npm run c` |\nIn `app`: `npm run d`\nIn `gone`: `npm run e`\n",
-	} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tr, err := Read(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, b := range Docs(tr) {
-		got = append(got, b.Target)
-	}
-	if want := []string{"npm run d", "npm run e"}; !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -29,12 +29,9 @@ func docs(root string) error {
 	for _, b := range tree.Docs(t) {
 		found[b.Kind] = append(found[b.Kind], b.String())
 	}
-	for _, k := range []struct {
-		kind tree.Kind
-		name string
-	}{{tree.Command, "commands"}, {tree.Path, "paths"}} {
-		if lines := found[k.kind]; len(lines) > 0 {
-			fmt.Printf("note  %d %s in the text of a doc are not here: an old name, a plan, or another repo\n", len(lines), k.name)
+	for _, kind := range []tree.Kind{tree.Command, tree.Path} {
+		if lines := found[kind]; len(lines) > 0 {
+			fmt.Printf("note  %d %ss in the text of a doc are not here: an old name, a plan, or another repo\n", len(lines), kind)
 			report.List(os.Stdout, lines, maxSome)
 		}
 	}

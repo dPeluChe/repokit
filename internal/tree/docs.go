@@ -27,6 +27,8 @@ const (
 	Command
 )
 
+func (k Kind) String() string { return [...]string{"link", "path", "command"}[k] }
+
 func (b Broken) String() string {
 	return fmt.Sprintf("%s:%d  %s  %s", b.File, b.Line, b.Target, b.Problem)
 }
@@ -43,13 +45,11 @@ var (
 	external  = regexp.MustCompile(`^([a-zA-Z][\w+.-]*:|#|/|\?)|[{}$<>*]|\.\.\.`)
 	localPath = regexp.MustCompile(`^(\./)?[\w.@-]+(/[\w.@+-]+)+/?$`)
 	runs      = regexp.MustCompile(`^(?:(npm|pnpm|yarn|bun) run|(make)) ([\w:.-]+)(?:\s|$)`)
-	repoName  = regexp.MustCompile(`^(?:\.\./)?(\w[\w.-]*)/?$`)
 	target    = regexp.MustCompile(`(?m)^([\w.-]+(?:[ \t]+[\w.-]+)*)[ \t]*::?(?:[^=]|$)`)
 )
 
 // Docs reads the Markdown that describes the repo today; history may point at what is gone.
 func Docs(t *Tree) (out []Broken) {
-	scripts, targets := t.commands()
 	folded := map[string]bool{}
 	for _, f := range t.Files {
 		for ; f != "."; f = path.Dir(f) {
@@ -102,11 +102,8 @@ func Docs(t *Tree) (out []Broken) {
 					continue
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
-					switch {
-					case r[2] != "" && targets != nil && !targets[r[3]] && !t.namesARepo(l):
-						add(span, "no Makefile has that target", Command)
-					case r[1] != "" && scripts != nil && !scripts[r[3]] && !t.namesARepo(l):
-						add(span, "no package.json has that script", Command)
+					if names, problem := t.namesFor(r); names != nil && !names[r[3]] {
+						add(span, problem, Command)
 					}
 					continue
 				}
@@ -135,34 +132,30 @@ func Docs(t *Tree) (out []Broken) {
 	return out
 }
 
-// namesARepo is true for a line about a repo next to this one or, in a workspace, inside it.
-func (t *Tree) namesARepo(line string) bool {
-	for _, m := range codeSpan.FindAllStringSubmatch(line, -1) {
-		name := repoName.FindStringSubmatch(m[1])
-		if name == nil {
-			continue
-		}
-		for _, dir := range []string{filepath.Join(t.root, name[1]), filepath.Join(filepath.Dir(t.root), name[1])} {
-			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && dir != t.root {
-				return true
-			}
-		}
+// Had is true when the path or the command of b is in this tree. A link starts at its doc: not for links.
+func (t *Tree) Had(b Broken) bool {
+	if b.Kind == Command {
+		run := runs.FindStringSubmatch(b.Target)
+		names, _ := t.namesFor(run)
+		return names[run[3]]
 	}
-	return false
+	return t.Has(path.Clean(b.Target))
 }
 
-// Had is true when what a doc points at is in this tree.
-func (t *Tree) Had(b Broken) bool {
-	if b.Kind != Command {
-		return t.Has(path.Clean(b.Target))
-	}
-	r := runs.FindStringSubmatch(b.Target)
+// namesFor is where a command that runs matched has to be, and what to say when it is not.
+func (t *Tree) namesFor(run []string) (names map[string]bool, problem string) {
 	scripts, targets := t.commands()
-	return r[1] != "" && scripts[r[3]] || r[2] != "" && targets[r[3]]
+	if run[2] != "" {
+		return targets, "no Makefile has that target"
+	}
+	return scripts, "no package.json has that script"
 }
 
 // commands are the scripts and make targets of every project in the repo; nil when there is none.
 func (t *Tree) commands() (scripts, targets map[string]bool) {
+	if t.asked {
+		return t.scripts, t.targets
+	}
 	add := func(to *map[string]bool, name string) {
 		if *to == nil {
 			*to = map[string]bool{}
@@ -185,5 +178,6 @@ func (t *Tree) commands() (scripts, targets map[string]bool) {
 			}
 		}
 	}
+	t.scripts, t.targets, t.asked = scripts, targets, true
 	return scripts, targets
 }

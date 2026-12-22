@@ -20,7 +20,7 @@ What `clean` does in a repo:
 - Takes flowkit out of `lefthook.yml` and keeps the project's own jobs. If none is left, it
   removes the file and lefthook's stubs. What git does not have a copy of goes to
   `.git/repokit/flowkit/`.
-- Removes `.gitleaks-baseline.json` when it is empty and nothing else in the repo names it.
+- Removes `.gitleaks-baseline.json` when it is empty and only docs name it.
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
   needed: the files on the list can be committed and the rest cannot.
 
