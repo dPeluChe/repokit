@@ -9,7 +9,7 @@ import (
 const (
 	agents = `claude|anthropic|devin|codex|openai|chatgpt|gpt-[0-9][0-9.]*|copilot|cursor|windsurf|gemini|agy|antigravity|opencode|kiro|aider`
 	// what follows an agent's name in its signature; a surname is none of these
-	product = `code|cli|agent|ai|bot|codex|swe|coding|integration|opus|sonnet|haiku|fable|mythos|pro|flash|max|v?[0-9][0-9.]*`
+	product = `code|cli|agent|ai|bot|codex|swe|coding|integration|opus|sonnet|haiku|fable|mythos|pro|flash|max|assist|connector|preview|autofix|powered|by|chatgpt|gpt-[0-9][0-9.]*|v?[0-9][0-9.]*`
 	mails   = `noreply@anthropic\.com|cursoragent@cursor\.com|(?:codex|noreply)@openai\.com|devin-ai-integration\[bot\]@[^>]*|(?:[0-9]+\+)?copilot@users\.noreply\.github\.com`
 )
 
@@ -17,6 +17,7 @@ const (
 // counts, or the agent's own address. Prose that goes on after a footer's words is kept.
 var signature = regexp.MustCompile(`(?i)` +
 	`^\s*co-authored-by:\s*(?:(?:github|google|openai|anthropic)[\s-]+)?(?:` + agents + `)(?:[\s-]+(?:` + product + `)|\s*\[bot\]|\s*\([^)]*\))*\s*(?:<.*)?$` +
+	`|^\s*co-authored-by:\s*(?:[\w-]+-)?(?:` + agents + `)(?:-[\w-]+)?\[bot\]` +
 	`|^\s*co-authored-by:.*<(?:` + mails + `)>` +
 	`|^[^[:alnum:]]*(?:generated|created) (?:with|by)\s+\[?(?:` + agents + `)(?:\s+(?:` + product + `))*\]?(?:\s*\([^)]*\))?\s*\.?\s*$` +
 	`|^\s*🤖\s*generated with`)

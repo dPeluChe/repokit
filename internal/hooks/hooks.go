@@ -84,14 +84,14 @@ func (h Hook) CommitMsg(file string) error {
 	return err
 }
 
-// PrePush gets the name of the remote and what git writes to the hook.
-func (h Hook) PrePush(remote, stdin string) error {
+// PrePush gets the remote's name and URL and what git writes to the hook.
+func (h Hook) PrePush(remote, url, stdin string) error {
 	cfg, cfgErr := config.Load(h.Root, h.Version)
 	pushes := gitx.ParsePushes(stdin)
 	if len(pushes) == 0 {
 		return cfgErr
 	}
-	files, err := h.guardCommits(cfg, gitx.Range(h.Root, remote, pushes))
+	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, remote, url, pushes))
 	if err != nil {
 		return err
 	}
@@ -110,10 +110,11 @@ func (h Hook) PrePush(remote, stdin string) error {
 		return nil
 	}
 	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
-	if !slices.ContainsFunc(pushes, func(p gitx.Push) bool {
-		sha, _ := gitx.Run(h.Root, "rev-parse", p.LocalSHA+"^{commit}")
-		return sha == head
-	}) {
+	var tips []string
+	for _, p := range pushes {
+		tips = append(tips, p.LocalSHA)
+	}
+	if !slices.Contains(gitx.Resolve(h.Root, tips), head) {
 		h.say("pushing %s, which is not checked out: the checks run on the files you have now", pushes[0].LocalRef)
 	}
 	return h.checks(cfg, cfg.Push, files)
@@ -128,23 +129,46 @@ func (h Hook) guardStaged(cfg *config.Config, files []string) error {
 	in := scope{scans: []secrets.Diff{{Args: []string{"diff", "--cached"}}},
 		env:    "Unstage it with `git restore --staged <file>`. A template can be named .env.example",
 		secret: "Move the value to an environment variable and stage the file again."}
-	if h.merging() {
-		own, err := gitx.Files(h.Root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z", "MERGE_HEAD")
-		if err != nil {
+	if theirs := gitx.MergeHeads(h.Root); len(theirs) > 0 {
+		var err error
+		if files, in.scans, err = h.own(append([]string{"HEAD"}, theirs...), "--cached"); err != nil {
 			return err
 		}
-		files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !slices.Contains(own, f) })
-		in.scans = append(in.scans, secrets.Diff{Args: []string{"diff", "--cached", "MERGE_HEAD"}})
 	}
 	return h.guard(cfg, files, in)
 }
 
+// own is what a merge has and none of its parents had. after is the other side of the diff.
+func (h Hook) own(parents []string, after string) (files []string, scans []secrets.Diff, err error) {
+	for i, p := range parents {
+		args := []string{"diff", p, after}
+		if after == "--cached" {
+			args = []string{"diff", after, p}
+		}
+		changed, err := gitx.Files(h.Root, append(args, "--no-renames", "--name-only", "--diff-filter=ACMRT", "-z")...)
+		if err != nil {
+			return nil, nil, err
+		}
+		if i == 0 {
+			files = changed
+		} else {
+			files = slices.DeleteFunc(files, func(f string) bool { return !slices.Contains(changed, f) })
+		}
+		scans = append(scans, secrets.Diff{Args: args})
+	}
+	return files, scans, nil
+}
+
 // guardCommits returns every file the commits touch, deleted ones and both sides of a merge
 // too: there is nothing to guard in them, but they can break the build.
-func (h Hook) guardCommits(cfg *config.Config, commits []string) ([]string, error) {
+func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits) ([]string, error) {
+	plain, err := gitx.NoAttributes(h.Root)
+	if err != nil {
+		return nil, err
+	}
 	list := func(args ...string) ([]string, error) {
-		args = append(append([]string{"log", "--no-renames", "--name-only", "--format=", "-z"}, args...), commits...)
-		files, err := gitx.Files(h.Root, append(args, "--")...)
+		args = append(append([]string{plain, "log", "--no-renames", "--name-only", "--format=", "-z"}, args...), commits.Args...)
+		files, err := gitx.FilesWith(h.Root, commits.Stdin, append(args, "--")...)
 		return unique(files), err
 	}
 	all, err := list("-m")
@@ -155,9 +179,29 @@ func (h Hook) guardCommits(cfg *config.Config, commits []string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	return all, h.guard(cfg, added, scope{scans: []secrets.Diff{secrets.Commits(commits)},
+	in := scope{scans: []secrets.Diff{secrets.Commits(commits)},
 		env:    "It is in a commit not pushed yet: take it out of that commit, and change the keys if they were real.",
-		secret: "It is in a commit not pushed yet: change the key, then take it out of that commit."})
+		secret: "It is in a commit not pushed yet: change the key, then take it out of that commit."}
+	if err := h.guard(cfg, added, in); err != nil {
+		return all, err
+	}
+	// --remerge-diff shows nothing for a merge of three or more
+	wide, err := gitx.RunWith(h.Root, nil, commits.Stdin, slices.Concat([]string{"log", "--min-parents=3", "--format=%H %P"}, commits.Args, []string{"--"})...)
+	if err != nil {
+		return nil, err
+	}
+	for l := range strings.Lines(wide) {
+		shas := strings.Fields(l)
+		files, scans, err := h.own(shas[1:], shas[0])
+		if err != nil {
+			return nil, err
+		}
+		in.scans = scans
+		if err := h.guard(cfg, files, in); err != nil {
+			return all, err
+		}
+	}
+	return all, nil
 }
 
 func unique(files []string) []string {
@@ -189,7 +233,9 @@ func (h Hook) scan(diffs []secrets.Diff) ([]secrets.Finding, error) {
 			return nil, fmt.Errorf("the secret scan did not finish: %w", err)
 		}
 		if i > 0 {
-			now = slices.DeleteFunc(now, func(f secrets.Finding) bool { return !slices.Contains(found, f) })
+			now = slices.DeleteFunc(now, func(f secrets.Finding) bool {
+				return !slices.ContainsFunc(found, func(g secrets.Finding) bool { return f.Place() == g.Place() })
+			})
 		}
 		if found = now; len(found) == 0 {
 			return nil, nil
@@ -270,12 +316,7 @@ func (h Hook) quiet(cfg *config.Config) bool {
 	if cfg == nil && migrate.Wired(h.Root) {
 		return true
 	}
-	return h.merging()
-}
-
-func (h Hook) merging() bool {
-	_, err := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
-	return err == nil
+	return len(gitx.MergeHeads(h.Root)) > 0
 }
 
 func (h Hook) defaultBranch() {

@@ -3,15 +3,19 @@ package secrets
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rs/zerolog"
 	"github.com/spf13/viper"
@@ -39,9 +43,16 @@ func (f Finding) String() string {
 	return s
 }
 
+// Place is where a finding is; one line can match several rules.
+func (f Finding) Place() string { return fmt.Sprint(f.File, ":", f.Line, ":", f.Commit) }
+
 // Scan fails closed: an error means it did not finish.
 func Scan(root string, diff Diff) ([]Finding, error) {
-	found, err := pass(rules, root, diff)
+	base, err := builtin()
+	if err != nil {
+		return nil, err
+	}
+	found, err := pass(base, root, diff)
 	if err != nil {
 		return nil, err
 	}
@@ -52,10 +63,14 @@ func Scan(root string, diff Diff) ([]Finding, error) {
 		}
 		found = append(found, more...)
 	}
+	// gitleaks finds in no order: the same scan has to answer the same
+	slices.SortFunc(found, func(a, b Finding) int {
+		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Commit, b.Commit), strings.Compare(a.Rule, b.Rule))
+	})
 	seen := map[string]bool{}
 	var out []Finding
 	for _, f := range found {
-		if key := fmt.Sprint(f.File, f.Line, f.Commit); !seen[key] {
+		if key := f.Place(); !seen[key] {
 			seen[key] = true
 			out = append(out, f)
 		}
@@ -78,8 +93,7 @@ func extraConfigs(root string) []string {
 	return out
 }
 
-// gitleaks counts config extensions in a global: a second config in the same process
-// silently loses the default rules, so each one runs in its own.
+// subpass scans with one more config in a process of its own: see builtin.
 func subpass(cfg, root string, diff Diff) ([]Finding, error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -87,6 +101,7 @@ func subpass(cfg, root string, diff Diff) ([]Finding, error) {
 	}
 	var out, errb bytes.Buffer
 	cmd := exec.Command(self, append([]string{PassCommand, cfg}, diff.Args...)...)
+	cmd.Stdin = strings.NewReader(diff.Stdin)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = root, append(os.Environ(), diff.Env...), &out, &errb
 	if err := cmd.Run(); err != nil {
 		return nil, errors.New(strings.TrimSpace(errb.String()))
@@ -104,7 +119,15 @@ func RunPass(args []string) error {
 	if err != nil {
 		return err
 	}
-	found, err := pass(b, ".", Diff{Args: args[1:]})
+	cfg, err := load(b)
+	if err != nil {
+		return err
+	}
+	in, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return err
+	}
+	found, err := pass(cfg, ".", Diff{Args: args[1:], Stdin: string(in)})
 	if err != nil {
 		return err
 	}
@@ -113,10 +136,11 @@ func RunPass(args []string) error {
 
 // Text scans what an agent is about to write to path.
 func Text(path, content string) (rule string, err error) {
-	d, err := detector(rules)
+	cfg, err := builtin()
 	if err != nil {
 		return "", err
 	}
+	d := detector(cfg)
 	fragment := detect.Fragment{Raw: content, FilePath: path} //nolint:staticcheck // Detect takes no other type until gitleaks v9
 	for _, f := range d.Detect(fragment) {
 		return f.RuleID, nil
@@ -124,31 +148,32 @@ func Text(path, content string) (rule string, err error) {
 	return "", nil
 }
 
-func detector(toml []byte) (*detect.Detector, error) {
+// builtin is read once: gitleaks counts config extensions in a global, and a second read in
+// the same process silently loses the default rules.
+var builtin = sync.OnceValues(func() (config.Config, error) { return load(rules) })
+
+func load(toml []byte) (config.Config, error) {
 	logging.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr, NoColor: true}).Level(zerolog.ErrorLevel)
 	v := viper.New()
 	v.SetConfigType("toml")
 	if err := v.ReadConfig(bytes.NewReader(toml)); err != nil {
-		return nil, err
+		return config.Config{}, err
 	}
 	var vc config.ViperConfig
 	if err := v.Unmarshal(&vc); err != nil {
-		return nil, err
+		return config.Config{}, err
 	}
-	cfg, err := vc.Translate()
-	if err != nil {
-		return nil, err
-	}
-	d := detect.NewDetectorContext(context.Background(), cfg)
-	d.MaxDecodeDepth = 5 // the gitleaks CLI default
-	return d, nil
+	return vc.Translate()
 }
 
-func pass(toml []byte, root string, diff Diff) ([]Finding, error) {
-	d, err := detector(toml)
-	if err != nil {
-		return nil, err
-	}
+func detector(cfg config.Config) *detect.Detector {
+	d := detect.NewDetectorContext(context.Background(), cfg)
+	d.MaxDecodeDepth = 5 // the gitleaks CLI default
+	return d
+}
+
+func pass(cfg config.Config, root string, diff Diff) ([]Finding, error) {
+	d := detector(cfg)
 	if p := filepath.Join(root, ".gitleaksignore"); exists(p) {
 		if err := d.AddGitleaksIgnore(p); err != nil {
 			return nil, err

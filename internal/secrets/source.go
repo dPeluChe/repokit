@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -20,12 +21,15 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
-// Diff says what to scan: the arguments of a git diff or log, and its environment.
-type Diff struct{ Args, Env []string }
+// Diff says what to scan: the arguments of a git diff or log, its stdin and environment.
+type Diff struct {
+	Args, Env []string
+	Stdin     string
+}
 
 // Commits scans what each commit added; for a merge, only what the person resolving it wrote.
-func Commits(logArgs []string) Diff {
-	return Diff{Args: append([]string{"log", "--format=commit %H", "--remerge-diff"}, logArgs...)}
+func Commits(c gitx.Commits) Diff {
+	return Diff{Args: append([]string{"log", "--format=commit %H", "--remerge-diff"}, c.Args...), Stdin: c.Stdin}
 }
 
 // source replaces the git reader of gitleaks, which stops at the first warning git prints or
@@ -42,14 +46,13 @@ func (s *source) Fragments(ctx context.Context, yield sources.FragmentsFunc) err
 }
 
 func (s *source) read(ctx context.Context, yield sources.FragmentsFunc) error {
-	// attributes read from an empty tree: `*.json binary` in a repo cannot hide a file
-	empty, err := gitx.Run(s.root, "hash-object", "-t", "tree", os.DevNull)
+	plain, err := gitx.NoAttributes(s.root)
 	if err != nil {
 		return err
 	}
-	args := []string{"--attr-source=" + empty, s.diff.Args[0], "-p", "-U0", "--no-ext-diff", "--no-textconv"}
+	args := []string{plain, s.diff.Args[0], "-p", "-U0", "--inter-hunk-context=0", "--full-index", "--no-ext-diff", "--no-textconv"}
 	cmd := exec.CommandContext(ctx, "git", append(args, s.diff.Args[1:]...)...)
-	cmd.Dir, cmd.Env = s.root, append(os.Environ(), s.diff.Env...)
+	cmd.Dir, cmd.Env, cmd.Stdin = s.root, append(os.Environ(), s.diff.Env...), strings.NewReader(s.diff.Stdin)
 	var warnings bytes.Buffer
 	cmd.Stderr = &warnings
 	out, err := cmd.StdoutPipe()
@@ -61,59 +64,150 @@ func (s *source) read(ctx context.Context, yield sources.FragmentsFunc) error {
 	}
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, runtime.NumCPU())
-	readErr := parse(out, func(f sources.Fragment) {
+	scan := func(f sources.Fragment) {
 		slots <- struct{}{}
 		wg.Add(1)
 		go func() {
 			defer func() { <-slots; wg.Done() }()
 			_ = yield(f, nil) // it returns an error only when it is given one
 		}()
-	})
-	wg.Wait()
+	}
+	binaries, readErr := parse(out, scan)
+	defer wg.Wait()
 	_, _ = io.Copy(io.Discard, out) // git must not wait for a reader that gave up
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", s.diff.Args[0], err, strings.TrimSpace(warnings.String()))
 	}
-	return readErr
+	if readErr != nil {
+		return readErr
+	}
+	return s.marked(binaries, scan)
 }
 
-var hunk = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+// marked scans the files git calls binary only because an attribute outside the repo says so.
+func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
+	if len(files) == 0 {
+		return nil
+	}
+	var ids strings.Builder
+	for _, f := range files {
+		ids.WriteString(f.blob + "\n")
+	}
+	cmd := exec.Command("git", "cat-file", "--batch")
+	cmd.Dir, cmd.Stdin = s.root, strings.NewReader(ids.String())
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	in := bufio.NewReader(out)
+	for _, f := range files {
+		text, err := blob(in)
+		if errors.Is(err, errMissing) { // not committed yet: git has no copy
+			text, err = os.ReadFile(filepath.Join(s.root, f.path))
+		}
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return fmt.Errorf("%s: %w", f.path, err)
+		}
+		if !bytes.Contains(text, []byte{0}) {
+			scan(sources.Fragment{CommitSHA: f.commit, FilePath: f.path, Raw: string(text), StartLine: 1})
+		}
+	}
+	return cmd.Wait()
+}
+
+var errMissing = errors.New("missing")
+
+// blob reads one answer of cat-file --batch. Real binaries end at the first look, which is
+// where git itself decides.
+func blob(in *bufio.Reader) ([]byte, error) {
+	header, err := in.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	f := strings.Fields(header)
+	if len(f) != 3 {
+		return nil, errMissing
+	}
+	size, err := strconv.Atoi(f[2])
+	if err != nil {
+		return nil, err
+	}
+	text := make([]byte, min(size, 8000))
+	if _, err := io.ReadFull(in, text); err != nil {
+		return nil, err
+	}
+	if rest := size - len(text); bytes.Contains(text, []byte{0}) {
+		_, err = io.CopyN(io.Discard, in, int64(rest))
+	} else if rest > 0 {
+		more := make([]byte, rest)
+		_, err = io.ReadFull(in, more)
+		text = append(text, more...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, err = in.ReadByte()
+	return text, err
+}
+
+var (
+	hunk    = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+	index   = regexp.MustCompile(`^index [0-9a-f]+\.\.([0-9a-f]+)`)
+	differs = regexp.MustCompile(`^Binary files .* and ("?b/.*) differ\n$`) // a deleted one ends in /dev/null
+)
+
+type binary struct{ commit, blob, path string }
 
 // parse reads the output of git with -U0. Each hunk says how many lines it has, so the text
 // of a file is never taken for a header.
-func parse(r io.Reader, yield func(sources.Fragment)) error {
+func parse(r io.Reader, yield func(sources.Fragment)) (binaries []binary, err error) {
 	in := bufio.NewReader(r)
-	var commit, file string
+	var commit, file, id string
 	for {
 		line, err := in.ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
-			return err
+			return nil, err
 		}
 		switch {
 		case strings.HasPrefix(line, "commit "):
 			commit = strings.TrimSpace(line[len("commit "):])
 		case strings.HasPrefix(line, "diff --git "):
-			file = ""
+			file, id = "", ""
+		case strings.HasPrefix(line, "index "):
+			if m := index.FindStringSubmatch(line); m != nil {
+				id = m[1]
+			}
+		case differs.MatchString(line):
+			p, err := newPath(differs.FindStringSubmatch(line)[1])
+			if err != nil {
+				return nil, err
+			}
+			binaries = append(binaries, binary{commit, id, p})
 		case strings.HasPrefix(line, "+++ "):
 			if file, err = newPath(line[len("+++ "):]); err != nil {
-				return err
+				return nil, err
 			}
 		case strings.HasPrefix(line, "@@"):
 			m := hunk.FindStringSubmatch(line)
 			if m == nil || file == "" {
-				return fmt.Errorf("cannot read this diff line: %.80q", line)
+				return nil, fmt.Errorf("cannot read this diff line: %.80q", line)
 			}
 			start, _ := strconv.Atoi(m[2])
 			added, err := body(in, count(m[1]), count(m[3]))
 			if err != nil {
-				return fmt.Errorf("%s: %w", file, err)
+				return nil, fmt.Errorf("%s: %w", file, err)
 			}
 			if added != "" {
 				yield(sources.Fragment{CommitSHA: commit, FilePath: file, Raw: added, StartLine: start})
 			}
 		}
 		if err != nil {
-			return nil
+			return binaries, nil
 		}
 	}
 }

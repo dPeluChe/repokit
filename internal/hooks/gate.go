@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -60,7 +61,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
-	files, err := h.guardCommits(cfg, []string{fork + "..HEAD"})
+	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}})
 	if len(files)+len(loose) == 0 {
 		h.note("branch", "nothing differs from "+base+": there was nothing for the rules to review", nil)
 	}
@@ -151,7 +152,8 @@ func (h Hook) uncommitted() ([]string, error) {
 		return nil, err
 	}
 	fresh, err := gitx.NewFiles(h.Root)
-	return append(changed, fresh...), err
+	nested := func(f string) bool { return strings.HasSuffix(f, "/") } // a repo of its own
+	return append(changed, slices.DeleteFunc(fresh, nested)...), err
 }
 
 // guardLoose is the guard for what is not committed yet.

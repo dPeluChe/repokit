@@ -5,7 +5,8 @@ import "testing"
 func TestStripSignatures(t *testing.T) {
 	for _, who := range []string{"Claude <noreply@anthropic.com>", "Claude Sonnet 5.6 (1M context) <x@y.z>", "Cursor Agent <cursoragent@cursor.com>",
 		"Anything <cursoragent@cursor.com>", "devin-ai-integration[bot] <1+devin-ai-integration[bot]@users.noreply.github.com>",
-		"Copilot <175728472+Copilot@users.noreply.github.com>", "OpenAI Codex <codex@openai.com>", "GPT-5.2 Codex <a@b.c>", "github-copilot[bot] <a@b.c>", "Gemini CLI"} {
+		"Copilot <175728472+Copilot@users.noreply.github.com>", "OpenAI Codex <codex@openai.com>", "GPT-5.2 Codex <a@b.c>", "github-copilot[bot] <a@b.c>", "Gemini CLI", "gemini-code-assist[bot] <a@b.c>", "chatgpt-codex-connector[bot] <a@b.c>",
+		"Copilot Autofix powered by AI <1+github-advanced-security[bot]@users.noreply.github.com>", "Gemini 3 Pro Preview <a@b.c>", "Codex GPT-5.2 <a@b.c>"} {
 		if _, n := stripSignatures("x\n\nCo-Authored-By: " + who + "\n"); n != 1 {
 			t.Errorf("kept: %s", who)
 		}

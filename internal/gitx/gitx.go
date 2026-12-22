@@ -56,8 +56,11 @@ func Plain() error {
 }
 
 // Files runs a git command that takes -z and returns its paths.
-func Files(dir string, args ...string) ([]string, error) {
-	out, err := Run(dir, args...)
+func Files(dir string, args ...string) ([]string, error) { return FilesWith(dir, "", args...) }
+
+// FilesWith adds stdin.
+func FilesWith(dir, stdin string, args ...string) ([]string, error) {
+	out, err := RunWith(dir, nil, stdin, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -131,40 +134,22 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 	return blobs, nil
 }
 
-// Push is one ref being pushed, as git gives it to pre-push.
-type Push struct{ LocalRef, LocalSHA, RemoteSHA string }
-
-// Range is the git log arguments for the commits this remote does not have. What another
-// remote has does not count: a private repo can be pushed to a public one.
-func Range(root, remote string, pushes []Push) []string {
-	var tips []string
-	known := []string{"--not", "--remotes=" + remote}
-	for _, p := range pushes {
-		tips = append(tips, p.LocalSHA)
-		if isZero(p.RemoteSHA) {
-			continue
-		}
-		// a remote tip never fetched would make an invalid range
-		if _, err := Run(root, "cat-file", "-e", p.RemoteSHA+"^{commit}"); err == nil {
-			known = append(known, p.RemoteSHA)
-		}
-	}
-	return append(tips, known...)
+// NoAttributes is the option that reads .gitattributes from an empty tree: `*.json binary` in
+// a repo cannot hide a file, and no merge driver of the person runs.
+func NoAttributes(root string) (string, error) {
+	empty, err := Run(root, "hash-object", "-t", "tree", os.DevNull)
+	return "--attr-source=" + empty, err
 }
 
-// ParsePushes reads pre-push's stdin; deleted refs are left out.
-func ParsePushes(stdin string) []Push {
-	var ps []Push
-	for _, line := range strings.Split(stdin, "\n") {
-		f := strings.Fields(line)
-		if len(f) == 4 && !isZero(f[1]) {
-			ps = append(ps, Push{f[0], f[1], f[3]})
-		}
+// MergeHeads are the commits being merged, none outside a merge.
+func MergeHeads(root string) []string {
+	p, err := Path(root, "MERGE_HEAD")
+	if err != nil {
+		return nil
 	}
-	return ps
+	b, _ := os.ReadFile(p)
+	return strings.Fields(string(b))
 }
-
-func isZero(sha string) bool { return strings.Trim(sha, "0") == "" }
 
 // CleanEnv is the environment without the variables git exports to a hook: with them, a
 // test that creates its own repo would act on the real one.
