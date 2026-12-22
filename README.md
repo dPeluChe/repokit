@@ -1,0 +1,71 @@
+# repokit
+
+The checks every repo needs, installed once per machine. For people who work with coding agents
+in many repos.
+
+- **On every commit and push, in every repo:** no secrets, no `.env` files, no agent signatures.
+- **In repos with a `.repokit.yml`:** your own lint, types and tests, when you say.
+- **One short output** for eslint, tsc, biome, oxlint, golangci-lint, go vet, ruff, mypy, clippy,
+  shellcheck, swiftlint and swiftc, so an agent reads three lines and not three hundred.
+- **A guard for Claude Code and Codex** that stops force pushes, hook bypasses and secrets in
+  files before they happen.
+
+```
+FAIL lint  1 error, 0 warnings  5s  (npm run lint)
+  src/main.tsx:1:7  'zz' is assigned a value but never used  @typescript-eslint/no-unused-vars
+Run again: repokit run lint
+Full output: /work/app/.git/repokit/lint.log
+```
+
+When everything passes it is one line: `repokit ok: lint, typecheck in 6s`.
+
+## Install
+
+macOS or Linux, with git 2.54 or newer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dPeluChe/repokit/main/install.sh | sh
+repokit install --agents   # git hooks for every repo, and the guard for Claude Code and Codex
+repokit doctor             # proves that they block, in a throwaway repo
+```
+
+There is nothing to install in each repo and no version to pin. repokit updates itself at most
+once a day, after a push (`REPOKIT_NO_UPDATE=1` turns that off). Your repo's own hooks, husky and
+lefthook included, keep running.
+
+## In a repo
+
+`repokit init` writes `.repokit.yml` from the scripts the repo already has:
+
+```yaml
+checks:
+  lint: npm run lint
+  typecheck: npx tsc --noEmit
+  test: npm test
+push: [lint, typecheck]
+```
+
+Then:
+
+| Command | What it does |
+|---|---|
+| `repokit run [check...]` | Runs the checks now |
+| `repokit gate [base]` | Reviews the whole branch: every rule and every check. For a PR, and for CI |
+| `repokit status` | What is active here |
+| `repokit doctor --lint` | Plants a broken file of each kind to prove your lint sees it |
+
+A repo you just cloned cannot run its commands from the hooks until you say so with
+`repokit trust`.
+
+[Every setting](docs/GUIDES/CONFIG.md) · [Every rule, and how to turn it off](docs/GUIDES/RULES.md) ·
+[CI](docs/GUIDES/CONFIG.md#in-ci) · [Leaving flowkit](docs/GUIDES/FROM_FLOWKIT.md)
+
+## Uninstall
+
+`repokit uninstall`, then delete the binary.
+
+## Related
+
+[dPeluChe/skills](https://github.com/dPeluChe/skills): agent skills. They work without repokit.
+
+MIT

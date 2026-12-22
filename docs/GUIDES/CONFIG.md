@@ -1,0 +1,64 @@
+# Configuration
+
+One file, `.repokit.yml`, at the root of the repo. Every key is optional and an unknown key is an
+error, so a typo never turns a check off in silence.
+
+```yaml
+checks:                       # name: command, run with sh at the root of the repo
+  lint: npm run lint
+  typecheck: npx tsc --noEmit
+  test: npm test
+  smoke:
+    run: node scripts/api-smoke.mjs
+    when: "api/**"            # only when a changed file matches
+commit: []                    # checks to run on each commit; keep it to a second or two
+push: [lint, typecheck]       # the default when those two exist
+limits:
+  file_lines: 500             # lines of code per file, comments not counted
+off: [docs]                   # rules this repo does not want
+allow:                        # exceptions to lowered-bar; they always end
+  - rule: any
+    files: "src/legacy/**"
+    until: 2027-03-01
+    why: typed when the port to v3 lands
+only: [README.md, docs/]      # a workspace root: nothing else may be committed here
+min_version: 0.2.0            # only if this file uses a key that older versions do not know
+```
+
+`when`, `files` and `only` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
+either, and `docs/` is everything below it.
+
+## Secrets
+
+The rules are the ones of [gitleaks](https://github.com/gitleaks/gitleaks), which is built in, plus
+Sentry DSNs and Postgres URLs with a password.
+
+- **A false positive:** add the line repokit prints to `.gitleaksignore`.
+- **More rules for a repo:** its own `.gitleaks.toml`.
+- **More rules for this machine** (the shape of a private token): `~/.config/repokit/gitleaks.toml`.
+
+Those files add findings. They cannot mute the built-in rules.
+
+## In CI
+
+The gate runs the same rules and checks, so somebody without repokit finds out in the pull
+request:
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+# ... set up your language and install dependencies ...
+- run: |
+    curl -fsSL https://raw.githubusercontent.com/dPeluChe/repokit/main/install.sh | sh
+    ~/.local/bin/repokit gate "origin/$GITHUB_BASE_REF"
+```
+
+`repokit gate --rules` leaves the checks out, for a repo whose CI already runs them.
+
+## Environment
+
+| Variable | Effect |
+|---|---|
+| `REPOKIT_NO_UPDATE=1` | No daily update |
+| `REPOKIT_GUARD=off` | In front of one command: a person approved what the agent guard blocks |

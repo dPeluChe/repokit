@@ -1,0 +1,54 @@
+# Rules
+
+| Rule | When | What it does | `off` |
+|---|---|---|---|
+| `secrets` | commit, push, gate, agent writes | Blocks | Never |
+| `env-files` | commit, push, gate, agent writes | Blocks `.env*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
+| `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml` | Remove the list |
+| `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
+| `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
+| `file-size` | commit, gate | Note: this change made a file longer than `limits.file_lines` | Yes |
+| `default-branch` | commit | Note: you are committing on the main branch of a published repo | Yes |
+| `lockfile` | commit | Note: a new linter version can leave files out | Yes |
+| `docs` | push | Note: code changed and no `.md` did | Yes |
+| `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
+
+A note is one line and never stops anything. During a merge there are no notes.
+
+A push looks at every commit the remote does not have, so a secret that was committed and deleted
+later is still found: it would stay in the history.
+
+## lowered-bar
+
+An agent under pressure makes the check pass instead of fixing the code. This rule reads the diff
+for the ways that happens:
+
+| Kind | Example |
+|---|---|
+| `suppression` | `eslint-disable`, `@ts-ignore`, `# noqa`, `//nolint`, `#[allow(...)]` with no reason. With a reason on the same line it is listed for the reviewer and does not block |
+| `any` | `any` in TypeScript |
+| `test-skipped`, `test-deleted`, `assertions-lost` | `.skip`, a deleted test file, three or more assertions fewer in one |
+| `threshold` | Coverage down, a limit up |
+| `rule-weakened`, `loosened` | A lint rule from `error` to `warn` or `off`; `strict: false` |
+| `gate-softened` | `continue-on-error: true`, `npm test \|\| true`, `--max-warnings 0` removed, hooks skipped in a script |
+| `config` | A check removed, changed or no longer run, or a rule turned off, in `.repokit.yml` itself |
+
+When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
+
+## The agent guard
+
+`repokit install --agents` adds one hook to Claude Code and to Codex. It reads the command as a
+shell does, so a word inside a commit message or a heredoc does not count. It stops:
+
+- **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
+  `core.hooksPath` or the `hook.*` settings.
+- **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch,
+  `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, forced checkout,
+  `stash drop`, `worktree remove --force`, `update-ref -d`, history rewrites.
+- **Reaching what is not yours:** `pkill`, `killall`, `kill` with a list found by name or port,
+  `docker prune` without a filter, `docker compose down -v`.
+- **Writing** a secret or a `.env` file.
+
+It does not stop an agent from reading a secret, and it is a guardrail, not a sandbox: a script
+can still do any of this. When a person approves the exact command, it runs with
+`REPOKIT_GUARD=off` in front.
