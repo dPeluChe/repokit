@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -307,6 +308,40 @@ func TestAgentGuard(t *testing.T) {
 	b.write(".repokit.yml", "off: [env-files]\n")
 	if out, code := ask(`{"tool_name":"Write","tool_input":{"file_path":"` + b.dir + `/new/dir/.env.development","content":"A=1"}}`); code != 0 {
 		t.Errorf("the repo has env-files off: %s", out)
+	}
+}
+
+// A person decides what may be right: Claude Code can put the question to them, Codex cannot.
+func TestAgentGuardAsks(t *testing.T) {
+	b := sandbox(t)
+	call := func(command, more string, env ...string) (string, int) {
+		cmd := exec.Command(filepath.Join(binDir, "repokit"), "agent")
+		cmd.Env = append(slices.Clone(b.env), env...)
+		cmd.Stdin = strings.NewReader(`{"hook_event_name":"PreToolUse","session_id":"s","cwd":"` + b.dir + `","tool_name":"Bash","tool_input":{"command":"` + command + `"}` + more + `}`)
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	claude := "CLAUDE_PROJECT_DIR=" + b.dir
+	for _, c := range []struct {
+		command, more string
+		env           []string
+		code          int
+		says          string
+	}{
+		{"rm -rf ~", "", []string{claude}, 0, `"permissionDecision":"ask"`},
+		{"REPOKIT_GUARD=off git push -f", "", []string{claude}, 0, `"permissionDecision":"ask"`},
+		{"git push -f", "", []string{claude}, 2, "BLOCKED"},
+		{"rm -rf dist", "", []string{claude}, 0, ""},
+		{"REPOKIT_GUARD=off git push", "", []string{claude}, 0, ""},
+		{"rm -rf ~", `,"permission_mode":"bypassPermissions"`, []string{claude}, 2, "BLOCKED"},
+		{"rm -rf ~", `,"turn_id":"t"`, []string{claude}, 2, "Only if the person"},
+		{"REPOKIT_GUARD=off rm -rf ~", `,"turn_id":"t"`, nil, 0, ""},
+		{"rm -rf ~", "", []string{claude, "REPOKIT_GUARD=off"}, 0, ""},
+	} {
+		out, code := call(c.command, c.more, c.env...)
+		if code != c.code || !strings.Contains(out, c.says) || c.says == "" && strings.Contains(out, "ermission") {
+			t.Errorf("%s %s: exit %d\n%s", c.command, c.more, code, out)
+		}
 	}
 }
 

@@ -1,0 +1,89 @@
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRemove(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{
+		"home/ws/.git", "home/ws/app/.git", "home/ws/app/dist", "home/ws/app/a b", "home/ws/lib/src", "home/ws/many/x/.git",
+		"home/other/.git", "home/other/src", "home/.cache/tool", "home/Library/Caches/x", "home/docs", "tmp/x/.git", "opt/y",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "home/other"), filepath.Join(root, "home/ws/link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "tmp"), filepath.Join(root, "t")); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	p := Place{Home: home, Work: []string{home + "/ws", home + "/ws/app"}, Temp: []string{root + "/t"}}
+	for cmd, want := range map[string]string{
+		"rm -rf dist":                           "",
+		"rm -rf ./dist 'a b' node_modules":      "",
+		"rm -rf ../lib":                         "",
+		"rm -rf ../link":                        "",
+		"rm -rf dist/*":                         "",
+		"rm -f ~/docs":                          "",
+		"rm -rf ROOT/tmp/x":                     "",
+		"rm -rf ROOT/t/x":                       "",
+		"rm -rf ~/.cache/tool":                  "",
+		"rm -rf ~/Library/Caches/x":             "",
+		"rm -rf ~/gone":                         "",
+		"rm -rf \"$X\"":                         "",
+		"rm -rf $(mktemp -d)":                   "",
+		"cd ROOT/tmp/x && rm -rf .git ./*":      "",
+		"cd $X && rm -rf src":                   "",
+		"D=ROOT/tmp/x; rm -rf \"$D\"":           "",
+		"echo rm -rf ~":                         "",
+		"ssh host 'rm -rf /opt'":                "",
+		"docker exec c rm -rf ROOT/opt/y":       "",
+		"(cd ~/other) ; rm -rf dist":            "",
+		"for d in dist lib; do rm -rf $d; done": "",
+
+		"rm -rf .":                            "whole repo",
+		"rm -rf ./*":                          "whole repo",
+		"rm -rf * .[!.]*":                     "whole repo",
+		"rm -rf .git":                         "history",
+		"rm -r --force ../app":                "whole repo",
+		"rm -Rf ../app/":                      "whole repo",
+		"rm -rf ..":                           "whole repo",
+		"rm -rf ../many":                      "whole repos inside",
+		"rm -rf ../a*":                        "whole repo",
+		"rm -rf ~":                            "home folder",
+		"rm -rf ~/":                           "home folder",
+		"rm -rf $HOME/*":                      "home folder",
+		"rm -rf \"${HOME}\"":                  "home folder",
+		"rm -rf /":                            "home folder",
+		"rm -rf ROOT/tmp":                     "temporary files",
+		"rm -rf ROOT/t/*":                     "temporary files",
+		"rm -rf ~/docs":                       "outside",
+		"rm -rf ~/other/src":                  "outside",
+		"rm -rf ../link/":                     "whole repo",
+		"rm -rf ../link/*":                    "whole repo",
+		"rm -rf ../link/src":                  "outside",
+		"sudo rm -rf ROOT/opt/y":              "outside",
+		"cd ~/other && rm -rf src":            "outside",
+		"D=~/other; rm -rf \"$D\"/src":        "outside",
+		"export D=~/other; rm -rf ${D:?}/src": "outside",
+		"for d in src docs; do rm -rf ~/other/$d; done": "outside",
+		"bash -c 'cd ~/other; rm -rf src'":              "outside",
+		"print ${(f)x}; rm -rf ROOT/opt/y":              "outside",
+	} {
+		v, _ := command(strings.ReplaceAll(cmd, "ROOT", root), home+"/ws/app", p)
+		if want == "" && v.What != "" || !strings.Contains(v.What, want) || v.What != "" && !v.Ask {
+			t.Errorf("%s: want %q, said %q", cmd, want, v.What)
+		}
+	}
+	p.Work = []string{home}
+	if v, _ := command("rm -rf docs", home, p); !strings.Contains(v.What, "outside") {
+		t.Errorf("a session that starts at home does not own it: %q", v.What)
+	}
+}

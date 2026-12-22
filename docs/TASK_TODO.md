@@ -15,13 +15,9 @@ Van en este orden, un PR por punto.
 
 ### 2. Lo que el guard no ve
 
-- [ ] **Rodeos con `gh`**: borrar una rama remota con `gh api`, `gh repo delete` y `gh pr merge --admin`. Los tres ya se usaron de verdad. `added: 2026-12-22`
-- [ ] **`REPOKIT_GUARD=off` lo confirma la persona**: hoy lo puede escribir el agente. En Claude Code el guard puede contestar "ask" y la pregunta le llega a la persona; Codex todavía no lo soporta, ahí se queda como está. Probarlo también en modo automático. Sin abusos medidos: va después de los rodeos. `added: 2026-12-22`
-- [ ] **`rm -rf` fuera de lugar pide autorización**: decidido por el dueño el 22 dic 2026. Con "ask" en Claude Code; en Codex se bloquea y el agente se lo pide a la persona. `added: 2026-12-22`
-  - **Pide permiso:** el repo completo o su `.git` (también `./*` desde su raíz), el workspace que contiene varios repos, la carpeta personal o algo más arriba, y cualquier carpeta fuera del repo o workspace donde trabaja.
-  - **Pasa:** lo que está dentro del repo o workspace, las carpetas temporales y las cachés.
-  - **Medido:** 90% de 8,828 rutas borradas pasaría sin aviso. Pedirían permiso 30 (repo completo o carpeta personal) y 514 fuera del repo, unas 9 al día; antes de activarlo, revisar esas 514 y quitar las que corren en otra máquina por SSH.
-  - Una ruta con una variable que el comando no define (3%) no se puede juzgar: pasa, y se documenta como límite.
+- [x] **Rodeos con `gh`**: borrar una rama remota o un repo con `gh api`, `gh repo delete` y `gh pr merge --admin`. `added: 2026-12-22` `completed: 2026-12-22`
+- [x] **`REPOKIT_GUARD=off` lo confirma la persona** en Claude Code, con la regla que se salta. En Codex se queda como estaba. `added: 2026-12-22` `completed: 2026-12-22`
+- [x] **`rm -rf` fuera de lugar pide autorización**: decidido por el dueño el 22 dic 2026. Repo completo o su `.git`, carpeta con repos, carpeta de trabajo completa, carpeta personal y lo que está fuera del repo o workspace. Medido con la regla ya hecha sobre 60 días: unas 125 preguntas, 2 al día. `added: 2026-12-22` `completed: 2026-12-22`
 
 ### 3. Que el gate diga más
 

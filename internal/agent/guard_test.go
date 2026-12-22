@@ -35,6 +35,11 @@ func TestCommandBlocks(t *testing.T) {
 		"print -r -- ${(f)x}; git push --force",
 		"git push -f",
 		"git push --mirror",
+		"gh repo delete o/r --yes",
+		"gh pr merge 3 --squash --admin",
+		"gh api -X DELETE repos/o/r/git/refs/heads/x",
+		"gh api repos/o/r/git/refs/heads/x --method delete",
+		"gh api --method=DELETE /repos/o/r",
 		"git reset --hard HEAD~3",
 		"git clean -fd",
 		"git branch -D feature-x",
@@ -113,7 +118,7 @@ func TestCommandBlocks(t *testing.T) {
 		"docker compose down -v",
 		"docker compose -f a.yml down --volumes",
 	} {
-		if v, stop := command(c); !stop || v.What == "" || v.Instead == "" {
+		if v, off := command(c, "/x", Place{}); off || v.What == "" || v.Instead == "" {
 			t.Errorf("not blocked: %s", c)
 		}
 	}
@@ -122,6 +127,10 @@ func TestCommandBlocks(t *testing.T) {
 func TestCommandPasses(t *testing.T) {
 	for _, c := range []string{
 		"git push --force-with-lease origin main",
+		"gh pr merge 3 --squash --delete-branch",
+		"gh pr create --title 'why gh repo delete is blocked'",
+		"gh api repos/o/r/git/refs/heads/x",
+		"gh api -X DELETE repos/o/r/actions/runs/1",
 		"trs grep pkill src",
 		"git ls-files | xargs grep -n pkill",
 		"timeout 20 grep -rn killall scripts",
@@ -192,7 +201,7 @@ func TestCommandPasses(t *testing.T) {
 		"REPOKIT_GUARD=off git push -f",
 		"",
 	} {
-		if v, stop := command(c); stop {
+		if v, off := command(c, "/x", Place{}); v.What != "" && !off {
 			t.Errorf("blocked: %s (%s)", c, v.What)
 		}
 	}
@@ -209,7 +218,7 @@ func handle(t *testing.T, tool string, input map[string]any) (bool, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop, err := call.Guard(&out, Scanner{
+	stop, _, err := call.Guard(&out, Scanner{
 		Secret: func(_, text string) (string, error) {
 			if strings.Contains(text, "SECRET") {
 				return "rule", nil
@@ -217,7 +226,7 @@ func handle(t *testing.T, tool string, input map[string]any) (bool, string) {
 			return "", nil
 		},
 		IsEnv: func(p string) bool { return filepath.Base(p) == ".env" },
-	})
+	}, Place{})
 	if err != nil {
 		t.Fatal(err)
 	}
