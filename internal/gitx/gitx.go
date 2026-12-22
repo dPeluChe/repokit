@@ -40,7 +40,7 @@ func RunWith(dir string, env []string, stdin string, args ...string) (string, er
 var plain = [][2]string{
 	{"color.ui", "false"}, {"color.diff", "false"}, {"core.quotePath", "false"},
 	{"diff.noprefix", "false"}, {"diff.mnemonicPrefix", "false"}, {"diff.srcPrefix", "a/"}, {"diff.dstPrefix", "b/"},
-	{"diff.submodule", "short"}, {"format.pretty", "medium"}, {"log.showSignature", "false"},
+	{"diff.submodule", "short"}, {"diff.relative", "false"}, {"log.showSignature", "false"}, {"log.showRoot", "true"},
 }
 
 // Plain makes every git this process starts print its default format.
@@ -73,9 +73,12 @@ func Files(dir string, args ...string) ([]string, error) {
 // Root is the top of the working tree that holds dir.
 func Root(dir string) (string, error) { return Run(dir, "rev-parse", "--show-toplevel") }
 
-// Staged lists the added, copied, modified or renamed files in the index.
+// GitDir is where a push from a bare repo, or from inside .git, runs.
+func GitDir(dir string) (string, error) { return Run(dir, "rev-parse", "--absolute-git-dir") }
+
+// Staged lists the files in the index that the next commit writes; a T is a link that became a file.
 func Staged(root string) ([]string, error) {
-	return Files(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+	return Files(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z")
 }
 
 // DefaultBranch is the ref the repo's work is compared with, or empty.

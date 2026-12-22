@@ -1,4 +1,4 @@
-// Package secrets scans staged changes or a range of commits with gitleaks.
+// Package secrets scans a git diff or a range of commits with the rules of gitleaks.
 package secrets
 
 import (
@@ -18,7 +18,6 @@ import (
 	"github.com/zricethezav/gitleaks/v8/config"
 	"github.com/zricethezav/gitleaks/v8/detect"
 	"github.com/zricethezav/gitleaks/v8/logging"
-	"github.com/zricethezav/gitleaks/v8/sources"
 )
 
 //go:embed rules.toml
@@ -40,15 +39,14 @@ func (f Finding) String() string {
 	return s
 }
 
-// Scan looks at the staged changes, or at the commits of logArgs, which git already read once. It fails closed: an
-// error means the scan did not finish.
-func Scan(root string, logArgs []string) ([]Finding, error) {
-	found, err := pass(rules, root, logArgs)
+// Scan fails closed: an error means it did not finish.
+func Scan(root string, diff Diff) ([]Finding, error) {
+	found, err := pass(rules, root, diff)
 	if err != nil {
 		return nil, err
 	}
 	for _, cfg := range extraConfigs(root) {
-		more, err := subpass(cfg, root, logArgs)
+		more, err := subpass(cfg, root, diff)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", cfg, err)
 		}
@@ -82,14 +80,14 @@ func extraConfigs(root string) []string {
 
 // gitleaks counts config extensions in a global: a second config in the same process
 // silently loses the default rules, so each one runs in its own.
-func subpass(cfg, root string, logArgs []string) ([]Finding, error) {
+func subpass(cfg, root string, diff Diff) ([]Finding, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
 	var out, errb bytes.Buffer
-	cmd := exec.Command(self, append([]string{PassCommand, cfg}, logArgs...)...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = root, &out, &errb
+	cmd := exec.Command(self, append([]string{PassCommand, cfg}, diff.Args...)...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = root, append(os.Environ(), diff.Env...), &out, &errb
 	if err := cmd.Run(); err != nil {
 		return nil, errors.New(strings.TrimSpace(errb.String()))
 	}
@@ -99,14 +97,14 @@ func subpass(cfg, root string, logArgs []string) ([]Finding, error) {
 
 // RunPass is the other side of subpass.
 func RunPass(args []string) error {
-	if len(args) == 0 {
-		return errors.New("missing config")
+	if len(args) < 2 {
+		return errors.New("missing config or git command")
 	}
 	b, err := os.ReadFile(args[0])
 	if err != nil {
 		return err
 	}
-	found, err := pass(b, ".", args[1:])
+	found, err := pass(b, ".", Diff{Args: args[1:]})
 	if err != nil {
 		return err
 	}
@@ -146,7 +144,7 @@ func detector(toml []byte) (*detect.Detector, error) {
 	return d, nil
 }
 
-func pass(toml []byte, root string, logArgs []string) ([]Finding, error) {
+func pass(toml []byte, root string, diff Diff) ([]Finding, error) {
 	d, err := detector(toml)
 	if err != nil {
 		return nil, err
@@ -156,20 +154,9 @@ func pass(toml []byte, root string, logArgs []string) ([]Finding, error) {
 			return nil, err
 		}
 	}
-	ctx := context.Background()
-	var cmd *sources.GitCmd
-	if len(logArgs) == 0 {
-		cmd, err = sources.NewGitDiffCmdContext(ctx, root, true)
-	} else {
-		cmd, err = sources.NewGitLogCmdContext(ctx, root, strings.Join(logArgs, " "))
-	}
-	if err != nil {
-		return nil, err
-	}
-	hits, err := d.DetectSource(ctx, &sources.Git{
-		Cmd: cmd, Config: &d.Config, Remote: &sources.RemoteInfo{}, Sema: d.Sema,
-	})
-	if err != nil {
+	src := &source{root: root, diff: diff}
+	hits, err := d.DetectSource(context.Background(), src)
+	if err := errors.Join(err, src.err); err != nil {
 		return nil, err
 	}
 	found := []Finding{}

@@ -18,7 +18,19 @@ import (
 
 const remote = "dPeluChe/skills"
 
-var lefthookFiles = []string{"lefthook.yml", "lefthook-local.yml"}
+var (
+	lefthookFiles = []string{"lefthook.yml", "lefthook-local.yml"}
+	otherConfigs  = func() (names []string) {
+		for _, dir := range []string{"", ".", ".config/"} {
+			for _, ext := range []string{"yml", "yaml", "toml", "json", "jsonc"} {
+				if name := dir + "lefthook." + ext; !slices.Contains(lefthookFiles, name) {
+					names = append(names, name)
+				}
+			}
+		}
+		return names
+	}()
+)
 
 // Wired says whether a repo still gets its hooks from flowkit.
 func Wired(root string) bool {
@@ -39,13 +51,16 @@ type plan struct {
 
 func (p *plan) add(text string, do func() error) { p.steps = append(p.steps, Step{text, do}) }
 
-// remove deletes a file, keeping a copy when git has none.
+// remove deletes a file, keeping a copy unless the last commit has exactly the same.
 func (p *plan) remove(file, why string) {
-	p.add("remove "+p.short(file)+"  "+why, func() error { return stash(file, p.backup, p.tracked(file)) })
+	p.add("remove "+p.short(file)+"  "+why, func() error { return stash(file, p.backup, p.committed(file)) })
 }
 
-func (p *plan) tracked(file string) bool {
-	_, err := gitx.Run(p.root, "ls-files", "--error-unmatch", "--", file)
+func (p *plan) committed(file string) bool {
+	if _, err := gitx.Run(p.root, "ls-files", "--error-unmatch", "--", file); err != nil {
+		return false
+	}
+	_, err := gitx.Run(p.root, "diff", "--quiet", "HEAD", "--", file)
 	return err == nil
 }
 
@@ -56,8 +71,8 @@ func (p *plan) short(file string) string {
 	return file
 }
 
-func stash(file, backup string, tracked bool) error {
-	if tracked {
+func stash(file, backup string, committed bool) error {
+	if committed {
 		return os.Remove(file)
 	}
 	if err := os.MkdirAll(backup, 0o755); err != nil {
@@ -84,11 +99,11 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if !locked(root) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
+	if !locked(root) && !isDir(filepath.Join(git, "info", "lefthook-remotes")) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
 		t := detect.Read(root, f)
 		return strings.Contains(t, remote) || strings.Contains(t, "lefthook-base.yml")
-	}) && len(stubs(filepath.Join(git, "hooks"))) == 0 {
-		return nil, nil, nil
+	}) {
+		return nil, nil, nil // lefthook alone is the project's own
 	}
 	if cfg == nil {
 		proposed, source := Propose(root)
@@ -110,7 +125,8 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	} else if locked(root) && len(cfg.Only) == 0 {
 		return nil, nil, errors.New("this workspace root is locked by lefthook and " + config.File + " has no `only`: add it first")
 	}
-	lefthookStays := false
+	// lefthook reads more names than the two flowkit wrote
+	lefthookStays := slices.ContainsFunc(otherConfigs, func(f string) bool { return detect.Exists(root, f) })
 	for _, f := range lefthookFiles {
 		stays, err := p.lefthook(filepath.Join(root, f))
 		if err != nil {
@@ -153,20 +169,33 @@ func (p *plan) lefthook(file string) (stays bool, err error) {
 			value.Content = slices.DeleteFunc(value.Content, func(n *yaml.Node) bool { return strings.Contains(n.Value, "lefthook-base.yml") })
 		default:
 			for j := 0; j+1 < len(value.Content); j += 2 {
-				if jobs := value.Content[j+1]; value.Content[j].Value == "jobs" {
-					n := len(jobs.Content)
-					jobs.Content = slices.DeleteFunc(jobs.Content, func(n *yaml.Node) bool { return field(n, "name") == "lock-root" })
-					changed = changed || len(jobs.Content) != n
-					if len(jobs.Content) == 0 {
-						value.Content = nil
-					}
+				jobs := value.Content[j+1]
+				if value.Content[j].Value != "jobs" {
+					continue
 				}
+				n := len(jobs.Content)
+				jobs.Content = slices.DeleteFunc(jobs.Content, func(n *yaml.Node) bool { return field(n, "name") == "lock-root" })
+				if len(jobs.Content) == n {
+					continue
+				}
+				changed = true
+				if len(jobs.Content) == 0 {
+					value.Content = slices.Delete(value.Content, j, j+2)
+				}
+				if !runs(value) {
+					value.Content = nil
+				}
+				break
 			}
 		}
 		if len(value.Content) != before {
 			changed = true
 		}
 		if value.Kind != yaml.ScalarNode && len(value.Content) == 0 {
+			if note := top.Content[i].HeadComment; note != "" && !strings.Contains(note, "flowkit") && !strings.Contains(note, remote) && i+2 < len(top.Content) {
+				next := top.Content[i+2]
+				next.HeadComment = strings.TrimSpace(note + "\n\n" + next.HeadComment)
+			}
 			top.Content = slices.Delete(top.Content, i, i+2)
 			continue
 		}
@@ -195,6 +224,16 @@ func (p *plan) lefthook(file string) (stays bool, err error) {
 	return true, nil
 }
 
+// runs says whether a hook still has something to run besides its settings.
+func runs(hook *yaml.Node) bool {
+	for i := 0; i < len(hook.Content); i += 2 {
+		if slices.Contains([]string{"jobs", "commands", "scripts"}, hook.Content[i].Value) {
+			return true
+		}
+	}
+	return false
+}
+
 func field(n *yaml.Node, key string) string {
 	for i := 0; i+1 < len(n.Content) && n.Kind == yaml.MappingNode; i += 2 {
 		if n.Content[i].Value == key {
@@ -204,16 +243,27 @@ func field(n *yaml.Node, key string) string {
 	return ""
 }
 
-var stub = regexp.MustCompile(`(?i)lefthook`)
+var (
+	stubParts = regexp.MustCompile(`(?ms)^#[^\n]*$|^if \[ "\$LEFTHOOK(?:_VERBOSE)?".*?^fi$|^call_lefthook\(\)\s*\{.*?^\}$`)
+	stubCall  = regexp.MustCompile(`^(?:exec )?(?:call_)?lefthook run \S+ "\$@"$`)
+)
 
-func stubs(dir string) (out []string) {
+// stubs are the hooks that do nothing but call lefthook, and the ones that also do.
+func stubs(dir string) (pure, mixed []string) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && !strings.HasSuffix(e.Name(), ".sample") && stub.Match(b) {
-			out = append(out, filepath.Join(dir, e.Name()))
+		file := filepath.Join(dir, e.Name())
+		b, err := os.ReadFile(file)
+		if err != nil || strings.Contains(e.Name(), ".") || !strings.Contains(string(b), "lefthook") {
+			continue
+		}
+		if stubCall.MatchString(strings.TrimSpace(stubParts.ReplaceAllString(string(b), ""))) {
+			pure = append(pure, file)
+		} else {
+			mixed = append(mixed, file)
 		}
 	}
-	return out
+	return pure, mixed
 }
 
 func (p *plan) gitFolder(git string, lefthookStays bool) {
@@ -225,8 +275,12 @@ func (p *plan) gitFolder(git string, lefthookStays bool) {
 		p.notes = append(p.notes, "lefthook stays for the project's own jobs; repokit runs before it")
 		return
 	}
-	for _, s := range stubs(hooks) {
+	pure, mixed := stubs(hooks)
+	for _, s := range pure {
 		p.remove(s, "it only called lefthook")
+	}
+	for _, s := range mixed {
+		p.notes = append(p.notes, p.short(s)+" also runs commands of its own: take its lefthook line out by hand")
 	}
 	if sum := filepath.Join(git, "info", "lefthook.checksum"); detect.Exists(filepath.Dir(sum), filepath.Base(sum)) {
 		p.remove(sum, "lefthook's own record")

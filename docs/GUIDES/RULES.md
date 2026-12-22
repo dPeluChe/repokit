@@ -15,8 +15,9 @@
 
 A note never stops anything. During a merge there are no notes.
 
-A push looks at every commit the remote does not have, so a secret that was committed and deleted
-later is still found: it would stay in the history.
+A push looks at every commit that remote does not have, so a secret that was committed and deleted
+later is still found: it would stay in the history. In a merge, only what you wrote to resolve it
+counts, not what the other branch brought.
 
 ## lowered-bar
 
@@ -41,7 +42,8 @@ When it is right, say so in the config with an end date: see `allow` in [CONFIG.
 shell does, so a word inside a commit message or a heredoc does not count. It stops:
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
-  `core.hooksPath` or the `hook.*` settings.
+  `core.hooksPath` or the `hook.*` settings, a commit or push with another `GIT_CONFIG_GLOBAL`,
+  `repokit uninstall`.
 - **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch,
   `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, forced checkout,
   `stash drop`, `worktree remove --force`, `update-ref -d`, history rewrites.

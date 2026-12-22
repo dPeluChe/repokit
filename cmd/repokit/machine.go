@@ -21,11 +21,28 @@ import (
 var errGuard = errors.New("stopped by the guard")
 
 func guard() error {
-	blocked, err := agent.Handle(os.Stdin, os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: hooks.IsEnv})
+	blocked, err := agent.Handle(os.Stdin, os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile})
 	if blocked {
 		return errGuard
 	}
 	return err
+}
+
+// envFile follows the repo that holds the file: it can have the rule off.
+func envFile(file string) bool {
+	if !hooks.IsEnv(file) {
+		return false
+	}
+	dir := filepath.Dir(file)
+	for !detect.Exists(dir, ".") && dir != filepath.Dir(dir) {
+		dir = filepath.Dir(dir)
+	}
+	root, err := gitx.Root(dir)
+	if err != nil {
+		return true
+	}
+	cfg, err := config.Load(root, version)
+	return err != nil || cfg.Enabled("env-files")
 }
 
 func install(agents bool) error {
@@ -130,8 +147,10 @@ func cleanRepo(apply bool) error {
 	if err := do(steps, notes, apply, "this repo has nothing from flowkit"); err != nil || !apply || len(steps) == 0 {
 		return err
 	}
-	if fresh && detect.Exists(root, config.File) {
-		if err := hooks.Trust(root); err != nil {
+	if cfg, err := config.Load(root, version); err != nil {
+		return err
+	} else if fresh && cfg != nil {
+		if err := hooks.Trust(root, cfg); err != nil {
 			return err
 		}
 	}

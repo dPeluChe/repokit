@@ -164,7 +164,11 @@ func lockedRoot(root string) []string {
 	}
 	for s := bufio.NewScanner(strings.NewReader(allowed)); s.Scan(); {
 		l, _, _ := strings.Cut(s.Text(), "#")
-		add(strings.TrimSpace(l))
+		l = strings.TrimSpace(l)
+		if isDir(filepath.Join(root, l)) && l != "" && !strings.HasSuffix(l, "/") {
+			l += "/" // a plain name also covered the folder
+		}
+		add(l)
 	}
 	if allowed == "" {
 		files, _ := gitx.Files(root, "ls-files", "-z")

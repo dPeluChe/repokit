@@ -16,7 +16,7 @@ const Off = "REPOKIT_GUARD=off"
 // verdict is empty when the command may run.
 type verdict struct{ What, Instead string }
 
-// Command reads the shell command the way a shell does, so text inside quotes, a commit
+// command reads the shell command the way a shell does, so text inside quotes, a commit
 // message or a heredoc is never taken for a command.
 func command(src string) (verdict, bool) {
 	calls, off := parse(src)
@@ -35,16 +35,55 @@ type call struct {
 	env  []string // NAME=value before the command
 	args []string
 	sub  []string // source of the command substitutions in the arguments
+	// an argument is a variable that holds processes found by name or port
+	found bool
+}
+
+var finder = regexp.MustCompile(`\b(pgrep|pidof|lsof|ps)\b`)
+
+func source(n syntax.Node, src string) string { return src[n.Pos().Offset():n.End().Offset()] }
+
+// listed are the variables filled by a command that looks for processes: PID=$(lsof ...),
+// for p in $(pgrep ...).
+func listed(file *syntax.File, src string) map[string]bool {
+	vars := map[string]bool{}
+	finds := func(w *syntax.Word) (yes bool) {
+		if w != nil {
+			syntax.Walk(w, func(n syntax.Node) bool {
+				s, ok := n.(*syntax.CmdSubst)
+				yes = yes || ok && finder.MatchString(source(s, src))
+				return true
+			})
+		}
+		return yes
+	}
+	syntax.Walk(file, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Assign:
+			if n.Name != nil && finds(n.Value) {
+				vars[n.Name.Value] = true
+			}
+		case *syntax.WordIter:
+			if slices.ContainsFunc(n.Items, finds) {
+				vars[n.Name.Value] = true
+			}
+		}
+		return true
+	})
+	return vars
 }
 
 func parse(src string) (calls []call, off bool) {
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
 	if err != nil { // zsh-only syntax: split it by hand rather than let it through
-		for _, part := range regexp.MustCompile(`[;&|\n]+`).Split(src, -1) {
-			calls = append(calls, fromFields(strings.Fields(strings.NewReplacer(`"`, "", `'`, "").Replace(part))))
+		for _, words := range split(src) {
+			k := fromFields(words)
+			off = off || slices.Contains(k.env, Off)
+			calls = append(calls, k)
 		}
-		return calls, false
+		return calls, off
 	}
+	found := listed(file, src)
 	nested := func(s string) {
 		more, o := parse(s)
 		calls, off = append(calls, more...), off || o
@@ -62,7 +101,7 @@ func parse(src string) (calls []call, off bool) {
 			if !ok {
 				return true
 			}
-			k := toCall(c, src)
+			k := toCall(c, src, found)
 			off = off || slices.Contains(k.env, Off)
 			calls = append(calls, k)
 			if len(k.args) == 0 {
@@ -93,7 +132,7 @@ func isShell(name string) bool {
 	return slices.Contains([]string{"sh", "bash", "zsh", "dash", "ksh"}, name)
 }
 
-func toCall(c *syntax.CallExpr, src string) call {
+func toCall(c *syntax.CallExpr, src string, found map[string]bool) call {
 	var k call
 	for _, a := range c.Assigns {
 		k.env = append(k.env, assign(a))
@@ -101,8 +140,11 @@ func toCall(c *syntax.CallExpr, src string) call {
 	for _, w := range c.Args {
 		k.args = append(k.args, text(w))
 		syntax.Walk(w, func(n syntax.Node) bool {
-			if s, ok := n.(*syntax.CmdSubst); ok {
-				k.sub = append(k.sub, src[s.Pos().Offset():s.End().Offset()])
+			switch n := n.(type) {
+			case *syntax.CmdSubst:
+				k.sub = append(k.sub, source(n, src))
+			case *syntax.ParamExp:
+				k.found = k.found || n.Param != nil && found[n.Param.Value]
 			}
 			return true
 		})
@@ -151,27 +193,40 @@ func text(w *syntax.Word) string {
 	return b.String()
 }
 
-var (
-	wrappers = []string{"sudo", "env", "command", "exec", "nohup", "time", "nice", "timeout", "xargs", "trs", "rtk"}
-	watched  = []string{"git", "docker", "pkill", "killall", "kill", "eval", "sh", "bash", "zsh", "dash", "ksh"}
-)
+// wrappers only launch the real command; each has the short options that take a value.
+var wrappers = map[string]string{
+	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
+	"timeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
+}
 
-// unwrap drops what only launches the real command: `env A=1 git ...`, `xargs git ...`.
+// unwrap finds the real command in `env A=1 git ...`, `xargs git ...`, `timeout 20 git ...`.
 func unwrap(k call) call {
-	if len(k.args) == 0 || !slices.Contains(wrappers, path.Base(k.args[0])) {
-		return k
-	}
-	for i, a := range k.args[1:] {
-		if slices.Contains(watched, path.Base(a)) {
-			if path.Base(k.args[0]) == "xargs" && path.Base(a) == "kill" {
-				k.sub = append(k.sub, "xargs")
-			}
-			k.args = k.args[i+1:]
+	for len(k.args) > 0 {
+		name := path.Base(k.args[0])
+		values, ok := wrappers[name]
+		if !ok {
 			return k
 		}
-		if strings.Contains(a, "=") {
-			k.env = append(k.env, a)
+		rest := k.args[1:]
+		for len(rest) > 0 && (strings.HasPrefix(rest[0], "-") || name == "env" && strings.Contains(rest[0], "=")) {
+			a := rest[0]
+			rest = rest[1:]
+			switch {
+			case name == "command" && strings.ContainsAny(a, "vV"): // it only asks where it is
+				return call{env: k.env}
+			case a[0] != '-':
+				k.env = append(k.env, a)
+			case len(a) == 2 && strings.Contains(values, a[1:]) && len(rest) > 0:
+				rest = rest[1:]
+			}
 		}
+		if name == "timeout" && len(rest) > 0 {
+			rest = rest[1:] // the duration
+		}
+		if name == "xargs" {
+			k.found = true // its arguments come from another command
+		}
+		k.args = rest
 	}
 	return k
 }
@@ -179,7 +234,7 @@ func unwrap(k call) call {
 func judge(c call) verdict {
 	for _, e := range c.env {
 		name, value, _ := strings.Cut(e, "=")
-		if name == "LEFTHOOK" || name == "HUSKY" && value == "0" || strings.HasPrefix(name, "GIT_CONFIG_") && hookSetting(value) {
+		if (name == "LEFTHOOK" || name == "HUSKY") && (value == "0" || value == "false") || strings.HasPrefix(name, "GIT_CONFIG_") && hookSetting(value) {
 			return verdict{e + " turns the git hooks off", keepHooks}
 		}
 	}
@@ -188,13 +243,23 @@ func judge(c call) verdict {
 	}
 	switch args := c.args[1:]; path.Base(c.args[0]) {
 	case "git":
-		return git(args)
+		v, writes := git(args)
+		if writes && slices.ContainsFunc(c.env, func(e string) bool { return strings.HasPrefix(e, "GIT_CONFIG_GLOBAL=") }) {
+			return verdict{"another global git config leaves the hooks out", keepHooks}
+		}
+		return v
+	case "repokit":
+		if len(args) > 0 && args[0] == "uninstall" {
+			return verdict{"repokit uninstall takes the hooks out of every repo", keepHooks}
+		}
 	case "docker":
 		return docker(args)
+	case "docker-compose":
+		return compose(args)
 	case "pkill", "killall":
 		return verdict{path.Base(c.args[0]) + " stops processes by name", stopByPID}
 	case "kill":
-		if slices.ContainsFunc(c.sub, func(s string) bool { return regexp.MustCompile(`xargs|pgrep|pidof|lsof|\bps\b`).MatchString(s) }) {
+		if c.found || slices.ContainsFunc(c.sub, finder.MatchString) {
 			return verdict{"kill with a list of processes found by name or port", stopByPID}
 		}
 	}
@@ -206,15 +271,36 @@ const (
 	stopByPID = "Other sessions work on this machine: stop only the exact PID of a process you started."
 )
 
+// subcommand drops the options before a subcommand; the ones in values take the next word.
+func subcommand(args []string, values ...string) []string {
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		if slices.Contains(values, args[0]) && len(args) > 1 {
+			args = args[1:]
+		}
+		args = args[1:]
+	}
+	return args
+}
+
 func docker(args []string) verdict {
-	has := func(names ...string) bool {
-		return slices.ContainsFunc(args, func(a string) bool { return slices.Contains(names, a) })
+	args = subcommand(args, "-c", "--context", "-H", "--host", "--config", "-l", "--log-level")
+	if len(args) < 2 {
+		return verdict{}
+	}
+	if args[0] == "compose" {
+		return compose(args[1:])
 	}
 	filtered := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--filter") })
-	switch {
-	case has("prune") && !has("builder", "buildx") && !filtered:
+	if args[1] == "prune" && args[0] != "builder" && args[0] != "buildx" && !filtered {
 		return verdict{"docker prune reaches every project on this machine", "Filter it: --filter label=project=<project>"}
-	case has("compose") && has("down") && has("-v", "--volumes"):
+	}
+	return verdict{}
+}
+
+func compose(args []string) verdict {
+	args = subcommand(args, "-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory",
+		"--progress", "--parallel", "--ansi")
+	if len(args) > 0 && args[0] == "down" && (slices.Contains(args, "-v") || slices.Contains(args, "--volumes")) {
 		return verdict{"docker compose down -v deletes the volumes", "`docker compose stop` keeps the data."}
 	}
 	return verdict{}

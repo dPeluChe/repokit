@@ -85,8 +85,10 @@ func Install(file, matcher, bin string) (bool, error) {
 	mode := os.FileMode(0o600)
 	if info, err := os.Stat(file); err == nil {
 		mode = info.Mode()
-		if err := os.WriteFile(file+".before-repokit", old, mode); err != nil {
-			return false, err
+		if backup := file + ".before-repokit"; !exists(backup) { // the first copy is the one from before repokit
+			if err := os.WriteFile(backup, old, mode); err != nil {
+				return false, err
+			}
 		}
 	}
 	tmp := file + ".repokit-tmp"
@@ -95,6 +97,8 @@ func Install(file, matcher, bin string) (bool, error) {
 	}
 	return true, os.Rename(tmp, file)
 }
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func jsonPath(base string, parts ...any) string {
 	for _, p := range parts {

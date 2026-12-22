@@ -101,7 +101,7 @@ func Repo(out io.Writer, root, version string) error {
 	default:
 		r.line(true, "config", fmt.Sprintf("%d checks, %d on commit, %d on push", len(cfg.Checks), len(cfg.Commit), len(cfg.Push)), "")
 		if len(cfg.Commit)+len(cfg.Push) > 0 {
-			r.line(hooks.Trusted(root), "trust", "this clone may run them", "the hooks skip them: read "+config.File+", then `repokit trust`")
+			r.line(hooks.Trusted(root, cfg), "trust", "this clone may run them", "the hooks skip them: read "+config.File+", then `repokit trust`")
 		}
 	}
 	if migrate.Wired(root) {

@@ -1,13 +1,16 @@
 package hooks
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
@@ -16,15 +19,27 @@ var Events = []string{"pre-commit", "commit-msg", "pre-push"}
 const trustKey = "repokit.trusted"
 
 // Trusted lives in the clone's own git config, which a repository cannot ship: a global
-// hook must not run commands from a repo somebody just cloned.
-func Trusted(root string) bool {
-	v, _ := gitx.Run(root, "config", "--local", "--type=bool", trustKey)
-	return v == "true"
+// hook must not run commands from a repo somebody just cloned, or that a pull changed. Each
+// approved set of commands stays, so two branches do not ask in turns.
+func Trusted(root string, cfg *config.Config) bool {
+	v, _ := gitx.Run(root, "config", "--local", "--get-all", trustKey)
+	return slices.Contains(strings.Fields(v), commands(cfg))
 }
 
-func Trust(root string) error {
-	_, err := gitx.Run(root, "config", "--local", trustKey, "true")
+func Trust(root string, cfg *config.Config) error {
+	if Trusted(root, cfg) {
+		return nil
+	}
+	_, err := gitx.Run(root, "config", "--local", "--add", trustKey, commands(cfg))
 	return err
+}
+
+func commands(cfg *config.Config) string {
+	var all strings.Builder
+	for _, c := range cfg.Checks {
+		fmt.Fprintf(&all, "%q %q\n", c.Name, c.Cmd)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(all.String())))[:16]
 }
 
 // Install registers the hooks once per machine, next to whatever hooks a repo has.

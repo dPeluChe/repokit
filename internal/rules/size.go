@@ -3,7 +3,9 @@ package rules
 
 import (
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -70,6 +72,9 @@ lines:
 	return code
 }
 
+// WorkTree, as the after of Grown, is the files on disk.
+const WorkTree = "worktree"
+
 // Grown lists the files that pass the limit and that this change made longer: a legacy
 // file somebody only touched is not today's problem.
 func Grown(root, before, after string, files []string, limit int) ([]string, error) {
@@ -78,7 +83,10 @@ func Grown(root, before, after string, files []string, limit int) ([]string, err
 		return notCode.MatchString(f) || strings.Contains(f, "\n")
 	})
 	for _, f := range files {
-		specs = append(specs, after+":"+f, before+":"+f)
+		specs = append(specs, before+":"+f)
+		if after != WorkTree {
+			specs = append(specs, after+":"+f)
+		}
 	}
 	if len(specs) == 0 {
 		return nil, nil
@@ -89,7 +97,12 @@ func Grown(root, before, after string, files []string, limit int) ([]string, err
 	}
 	var out []string
 	for _, f := range files {
-		now := codeLines(f, blobs[after+":"+f])
+		text := blobs[after+":"+f]
+		if after == WorkTree {
+			b, _ := os.ReadFile(filepath.Join(root, f)) // a deleted file has no lines
+			text = string(b)
+		}
+		now := codeLines(f, text)
 		if was := codeLines(f, blobs[before+":"+f]); now > limit && now > was {
 			out = append(out, fmt.Sprintf("%s  %d lines of code, limit %d (+%d here)", f, now, limit, now-was))
 		}

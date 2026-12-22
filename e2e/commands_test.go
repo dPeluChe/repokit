@@ -88,7 +88,13 @@ func TestCleanRepo(t *testing.T) {
 	b.commit("lefthook.yml", wired, "x")
 	b.commit("CLAUDE.md", "# x\n\n## preship config\n\n```yaml\nlint: npm run lint   # all\ntypecheck:\ntest: npm test\nloc_limit: 700\nhooks_skip: pre-push: \"not yaml\"\n```\n", "x")
 	b.commit(".floor-guard-allow", "# c\nsrc/** * 2027-01-01 a port in progress\n", "x")
-	b.write(".git/hooks/pre-commit", "#!/bin/sh\nlefthook run pre-commit\n")
+	stub, err := os.ReadFile("testdata/lefthook-stub.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.write(".git/hooks/pre-commit", string(stub))
+	b.write(".git/hooks/post-checkout", "#!/bin/sh\nexec lefthook run post-checkout \"$@\"\n")
+	b.write(".git/hooks/pre-push", string(stub)+"./scripts/mine.sh\n")
 	b.write(".git/hooks/post-merge", "#!/bin/sh\necho mine\n")
 	b.write(".git/info/lefthook-remotes/skills/x", "")
 	b.must("git", "config", "core.hooksPath", filepath.Join(b.dir, ".git/hooks"))
@@ -97,14 +103,14 @@ func TestCleanRepo(t *testing.T) {
 	if !b.has("lefthook.yml") || b.has(".repokit.yml") {
 		t.Fatal("the dry run changed something")
 	}
-	b.must("repokit", "clean", "--apply")
+	b.says(b.must("repokit", "clean", "--apply"), ".git/hooks/pre-push also runs commands of its own")
 	b.says(b.read(".repokit.yml"), "lint: npm run lint\n", "test: npm test\n", "push: [lint]", "file_lines: 700", "rule: lowered-bar", "why: a port in progress")
-	for _, f := range []string{"lefthook.yml", ".floor-guard-allow", ".git/hooks/pre-commit", ".git/info/lefthook-remotes"} {
+	for _, f := range []string{"lefthook.yml", ".floor-guard-allow", ".git/hooks/pre-commit", ".git/hooks/post-checkout", ".git/info/lefthook-remotes"} {
 		if b.has(f) {
 			t.Errorf("%s is still there", f)
 		}
 	}
-	if !b.has(".git/hooks/post-merge") || !b.has(".git/repokit/flowkit/pre-commit") {
+	if !b.has(".git/hooks/post-merge") || !b.has(".git/hooks/pre-push") || !b.has(".git/repokit/flowkit/pre-commit") {
 		t.Error("the user's hook or the backup is missing")
 	}
 	if out, _ := b.run("git", "config", "--local", "core.hooksPath"); out != "" {
@@ -124,6 +130,35 @@ func TestCleanKeepsTheProjectsJobs(t *testing.T) {
 	if !b.has(".git/hooks/pre-commit") {
 		t.Error("the stub the project's jobs need is gone")
 	}
+}
+
+func TestCleanLosesNothing(t *testing.T) {
+	stub, err := os.ReadFile("testdata/lefthook-stub.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := sandbox(t)
+	b.commit(".lefthook.yml", "pre-commit:\n  commands:\n    fmt: {run: fmt}\n", "x")
+	b.write(".git/hooks/pre-commit", string(stub))
+	b.says(b.must("repokit", "clean", "--apply"), "nothing from flowkit") // lefthook alone is not flowkit
+
+	b.commit("lefthook.yml", "# about this file\n"+strings.TrimPrefix(wired, "# Managed by flowkit\n")+"pre-commit:\n  parallel: true\n  jobs:\n    - name: lock-root\n      run: exit 1\n  commands:\n    mylint: {run: mylint}\n", "x")
+	b.commit(".workspace-allowed", "docs\nREADME.md # the index\n", "x")
+	b.commit("docs/a.md", "x\n", "x")
+	b.must("repokit", "clean", "--apply")
+	b.says(b.read("lefthook.yml"), "mylint", "# about this file")
+	b.silent(b.read("lefthook.yml"), "lock-root", "dPeluChe")
+	b.says(b.read(".repokit.yml"), "- docs/\n", "- README.md\n")
+	b.commit("docs/b.md", "x\n", "a file in an allowed folder")
+
+	c := sandbox2(b, "edited")
+	c.commit("lefthook.yml", wired, "x")
+	c.write("lefthook.yml", wired+"# my edit\n")
+	c.must("repokit", "clean", "--apply")
+	if c.has("lefthook.yml") {
+		t.Fatal("still there")
+	}
+	c.says(c.read(".git/repokit/flowkit/lefthook.yml"), "# my edit")
 }
 
 func TestCleanWorkspaceRoot(t *testing.T) {
@@ -201,6 +236,10 @@ func TestAgentGuard(t *testing.T) {
 		if out, code := ask(json); code != want || strings.Contains(out, token) {
 			t.Errorf("%s: exit %d\n%s", json, code, out)
 		}
+	}
+	b.write(".repokit.yml", "off: [env-files]\n")
+	if out, code := ask(`{"tool_name":"Write","tool_input":{"file_path":"` + b.dir + `/new/dir/.env.development","content":"A=1"}}`); code != 0 {
+		t.Errorf("the repo has env-files off: %s", out)
 	}
 }
 

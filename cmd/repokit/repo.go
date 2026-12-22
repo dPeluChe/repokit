@@ -31,7 +31,7 @@ func initRepo(root string) error {
 		return err
 	}
 	fmt.Printf("Wrote %s from %s:\n\n%s\nReview it, then `repokit run`\n", config.File, source, text)
-	return hooks.Trust(root)
+	return hooks.Trust(root, cfg)
 }
 
 func load(root string) (*config.Config, error) {
@@ -51,7 +51,7 @@ func trust(root string) error {
 	for _, c := range cfg.Checks {
 		fmt.Printf("  %s: %s\n", c.Name, c.Cmd)
 	}
-	return hooks.Trust(root)
+	return hooks.Trust(root, cfg)
 }
 
 func runChecks(root string, names []string) error {
@@ -101,7 +101,7 @@ func status(root string) error {
 	if len(cfg.Off) > 0 {
 		fmt.Printf("off      %s\n", list(cfg.Off))
 	}
-	if len(cfg.Commit)+len(cfg.Push) > 0 && !hooks.Trusted(root) {
+	if len(cfg.Commit)+len(cfg.Push) > 0 && !hooks.Trusted(root, cfg) {
 		fmt.Println("trust    NO: the hooks skip this clone's checks until `repokit trust`")
 	}
 	return nil

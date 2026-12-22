@@ -70,6 +70,12 @@ func TestChecksOnCommitAndPush(t *testing.T) {
 	out := b.commit("a.ts", "let a = 1\n", "not trusted")
 	b.says(out, "quick did NOT run", "repokit trust")
 	b.must("repokit", "trust")
+	b.silent(b.must("repokit", "status"), "trust")
+	b.must("git", "switch", "-c", "changed")
+	b.write(".repokit.yml", "checks: {quick: echo other-command}\ncommit: [quick]\n")
+	b.must("git", "add", ".repokit.yml")
+	b.says(b.must("git", "commit", "-m", "a pull can change the commands"), "quick did NOT run", "or they changed")
+	b.must("git", "switch", "feat")
 	b.write("bad", "")
 	b.write("a.ts", "let a = 2\n")
 	b.must("git", "add", "a.ts")
@@ -112,10 +118,12 @@ func TestPushFindsASecretCommittedWithoutHooks(t *testing.T) {
 	b.must("git", "push", "origin", "--delete", "other")
 }
 
+var longFile = strings.Repeat("let a = 1\n", 501)
+
 func TestCommitNotes(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
-	long := strings.Repeat("let a = 1\n", 501)
+	long := longFile
 	out := b.commit("src/big.ts", long, "x")
 	b.says(out, "note default-branch", "note file-size", "src/big.ts  501 lines of code, limit 500 (+501 here)")
 	b.must("git", "switch", "-c", "feat")

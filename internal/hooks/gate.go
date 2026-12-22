@@ -3,12 +3,16 @@ package hooks
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/rules"
 	"github.com/dPeluChe/repokit/internal/runner"
+	"github.com/dPeluChe/repokit/internal/secrets"
 )
 
 // judge splits findings into the ones that block, the reasoned ones a reviewer should
@@ -44,19 +48,35 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("cannot compare with %s (in CI, check out with fetch-depth: 0): %w", base, err)
 	}
-	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, and for lowered-bar and the checks also what is not committed\n", base)
+	env, done, err := gitx.WithNewFiles(h.Root)
+	if err != nil {
+		return fmt.Errorf("could not read the files that are not committed: %w", err)
+	}
+	defer done()
+	loose, err := h.uncommitted()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
 	files, err := h.guardCommits(cfg, []string{fork + "..HEAD"})
-	switch {
-	case errors.Is(err, ErrBlocked):
-		failed = true
-	case err != nil:
-		return err
-	default:
+	if len(files)+len(loose) == 0 {
+		h.note("branch", "nothing differs from "+base+": there was nothing for the rules to review", nil)
+	}
+	looseErr := h.guardLoose(cfg, loose, env)
+	for _, err := range []error{err, looseErr} {
+		if errors.Is(err, ErrBlocked) {
+			failed = true
+		} else if err != nil {
+			return err
+		}
+	}
+	if !failed {
 		h.ok("secrets, env-files")
 	}
-	diff, err := rules.BranchDiff(h.Root, fork)
+	files = unique(append(files, loose...))
+	diff, err := rules.BranchDiff(h.Root, fork, env)
 	if err != nil {
 		return fmt.Errorf("the branch diff did not finish: %w", err)
 	}
@@ -64,7 +84,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		failed = true
 	}
 	if cfg.Enabled("file-size") {
-		if long, err := rules.Grown(h.Root, fork, "HEAD", files, cfg.FileLines()); err != nil {
+		if long, err := rules.Grown(h.Root, fork, rules.WorkTree, files, cfg.FileLines()); err != nil {
 			return err
 		} else if len(long) > 0 {
 			h.note("file-size", "split by responsibility", long)
@@ -72,7 +92,6 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 			h.ok("file-size")
 		}
 	}
-	files = append(files, h.uncommitted()...)
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit init` writes one", nil)
@@ -126,8 +145,25 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	return true
 }
 
-func (h Hook) uncommitted() []string {
-	changed, _ := gitx.Files(h.Root, "diff", "--name-only", "-z", "HEAD")
-	fresh, _ := gitx.Files(h.Root, "ls-files", "-o", "-z", "--exclude-standard")
-	return append(changed, fresh...)
+func (h Hook) uncommitted() ([]string, error) {
+	changed, err := gitx.Files(h.Root, "diff", "--name-only", "-z", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	fresh, err := gitx.NewFiles(h.Root)
+	return append(changed, fresh...), err
+}
+
+// guardLoose is the guard for what is not committed yet.
+func (h Hook) guardLoose(cfg *config.Config, files, env []string) error {
+	files = slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		_, err := os.Lstat(filepath.Join(h.Root, f))
+		return err != nil
+	})
+	if len(files) == 0 {
+		return nil
+	}
+	return h.guard(cfg, files, scope{scans: []secrets.Diff{{Args: []string{"diff", "HEAD"}, Env: env}},
+		env:    "It is not committed yet: add it to .gitignore.",
+		secret: "It is not committed yet: move the value to an environment variable."})
 }

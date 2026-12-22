@@ -69,6 +69,14 @@ func sandbox(t *testing.T) *box {
 	return b
 }
 
+// sandbox2 is another empty repo in the same home.
+func sandbox2(b *box, name string) *box {
+	c := *b
+	c.dir = filepath.Join(b.home, name)
+	b.must("git", "init", "-q", c.dir)
+	return &c
+}
+
 func (b *box) run(name string, args ...string) (string, error) {
 	b.t.Helper()
 	cmd := exec.Command(name, args...)

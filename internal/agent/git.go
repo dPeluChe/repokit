@@ -11,8 +11,9 @@ func hookSetting(s string) bool {
 }
 
 // flags splits arguments the way git does: long options, the letters of short clusters
-// and the rest. Letters in takesValue swallow what follows them.
-func flags(args []string, takesValue string) (long []string, short string, rest []string) {
+// and the rest. Letters in takesValue swallow what follows them; letters in attached only
+// what is in the same word.
+func flags(args []string, takesValue, attached string) (long []string, short string, rest []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -20,8 +21,14 @@ func flags(args []string, takesValue string) (long []string, short string, rest 
 			return long, short, append(rest, args[i+1:]...)
 		case strings.HasPrefix(a, "--"):
 			long = append(long, a)
+			if slices.Contains(longValues, a) {
+				i++
+			}
 		case len(a) > 1 && a[0] == '-':
 			for j, r := range a[1:] {
+				if strings.ContainsRune(attached, r) {
+					break
+				}
 				if strings.ContainsRune(takesValue, r) {
 					if j == len(a)-2 {
 						i++
@@ -37,29 +44,46 @@ func flags(args []string, takesValue string) (long []string, short string, rest 
 	return long, short, rest
 }
 
-func git(args []string) verdict {
+var (
+	longValues = []string{"--message", "--file", "--author", "--date", "--trailer", "--grep", "--template",
+		"--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup"}
+	// the commands that run hooks, so the ones where --no-verify means something
+	runHooks = []string{"commit", "push", "merge", "pull", "rebase", "am", "cherry-pick", "revert"}
+)
+
+// git also says whether the command writes commits or sends them.
+func git(args []string) (v verdict, writes bool) {
+	args, v = globalOptions(args)
+	if v.What != "" || len(args) == 0 {
+		return v, false
+	}
+	return gitSub(args[0], args[1:]), slices.Contains(runHooks, args[0])
+}
+
+func globalOptions(args []string) ([]string, verdict) {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch a := args[0]; {
 		case a == "-c" || a == "--config-env":
 			if len(args) > 1 && hookSetting(args[1]) {
-				return verdict{"git -c " + args[1] + " turns the hooks off", keepHooks}
+				return nil, verdict{"git -c " + args[1] + " turns the hooks off", keepHooks}
 			}
 			args = args[1:]
 		case a == "-C" || a == "--git-dir" || a == "--work-tree" || a == "--namespace":
 			args = args[1:]
 		case strings.HasPrefix(a, "-c") && hookSetting(a[2:]):
-			return verdict{"git " + a + " turns the hooks off", keepHooks}
+			return nil, verdict{"git " + a + " turns the hooks off", keepHooks}
 		}
 		if len(args) > 0 {
 			args = args[1:]
 		}
 	}
-	if len(args) == 0 {
-		return verdict{}
-	}
-	sub, args := args[0], args[1:]
-	values := map[string]string{"commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC"}
-	long, short, rest := flags(args, values[sub])
+	return args, verdict{}
+}
+
+func gitSub(sub string, args []string) verdict {
+	values := map[string]string{"commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC", "clean": "e", "log": "SGLn", "grep": "efABCm"}
+	attached := map[string]string{"commit": "uS"}
+	long, short, rest := flags(args, values[sub], attached[sub])
 	is := func(name string) bool { // git accepts a long option cut short: --forc, --no-veri
 		return slices.ContainsFunc(long, func(l string) bool {
 			l, _, _ = strings.Cut(l, "=")
@@ -68,7 +92,7 @@ func git(args []string) verdict {
 	}
 	has := func(letter string) bool { return strings.Contains(short, letter) }
 
-	if is("--no-verify") || sub == "commit" && has("n") {
+	if slices.Contains(runHooks, sub) && is("--no-verify") || sub == "commit" && has("n") {
 		return verdict{"git " + sub + " without the hooks", keepHooks}
 	}
 	switch sub {
@@ -88,7 +112,7 @@ func git(args []string) verdict {
 			return verdict{"git reset --hard loses uncommitted work", "Use `git stash`, or `git restore <file>` on what you mean to discard."}
 		}
 	case "clean":
-		if is("--force") || has("f") {
+		if (is("--force") || has("f")) && !is("--dry-run") && !has("n") {
 			return verdict{"git clean -f deletes files git does not have", "List them first with `git clean -n`."}
 		}
 	case "branch":

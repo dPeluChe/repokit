@@ -105,6 +105,9 @@ func run(args []string) error {
 		return noMore(args, func() error { return diagnose(lint) })
 	}
 	root, err := gitx.Root(".")
+	if err != nil && cmd == "hook" {
+		root, err = gitx.GitDir(".") // a push from a bare repo has no files, only commits to guard
+	}
 	if err != nil {
 		return err
 	}

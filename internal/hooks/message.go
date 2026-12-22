@@ -6,13 +6,19 @@ import (
 	"strings"
 )
 
-const agents = `claude|anthropic|devin|codex|openai|chatgpt|gpt-[0-9][0-9.]*|copilot|cursor|windsurf|gemini|agy|antigravity|opencode|kiro|aider`
+const (
+	agents = `claude|anthropic|devin|codex|openai|chatgpt|gpt-[0-9][0-9.]*|copilot|cursor|windsurf|gemini|agy|antigravity|opencode|kiro|aider`
+	// what follows an agent's name in its signature; a surname is none of these
+	product = `code|cli|agent|ai|bot|codex|swe|coding|integration|opus|sonnet|haiku|fable|mythos|pro|flash|max|v?[0-9][0-9.]*`
+	mails   = `noreply@anthropic\.com|cursoragent@cursor\.com|(?:codex|noreply)@openai\.com|devin-ai-integration\[bot\]@[^>]*|(?:[0-9]+\+)?copilot@users\.noreply\.github\.com`
+)
 
-// Whole-word names, so a surname like Agyei is never taken for an agent. A footer ends at
-// the agent's name plus a product word or a link: prose that goes on is kept.
+// A person called Claude Dupont stays: only a name that is the agent's and nothing else
+// counts, or the agent's own address. Prose that goes on after a footer's words is kept.
 var signature = regexp.MustCompile(`(?i)` +
-	`^\s*co-authored-by:.*(?:^|[^[:alnum:]])(?:` + agents + `)(?:[^[:alnum:]]|$)` +
-	`|^[^[:alnum:]]*(?:generated|created) (?:with|by)\s+\[?(?:` + agents + `)(?:\s+(?:code|cli|agent|codex|opus|sonnet|haiku)(?:\s+[0-9.]+)?)*\]?(?:\s*\([^)]*\))?\s*\.?\s*$` +
+	`^\s*co-authored-by:\s*(?:(?:github|google|openai|anthropic)[\s-]+)?(?:` + agents + `)(?:[\s-]+(?:` + product + `)|\s*\[bot\]|\s*\([^)]*\))*\s*(?:<.*)?$` +
+	`|^\s*co-authored-by:.*<(?:` + mails + `)>` +
+	`|^[^[:alnum:]]*(?:generated|created) (?:with|by)\s+\[?(?:` + agents + `)(?:\s+(?:` + product + `))*\]?(?:\s*\([^)]*\))?\s*\.?\s*$` +
 	`|^\s*🤖\s*generated with`)
 
 // stripSignatures removes the agent's signature lines and says how many there were. A

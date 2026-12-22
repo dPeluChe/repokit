@@ -59,10 +59,8 @@ func (h Hook) PreCommit() error {
 	if err != nil {
 		return err
 	}
-	if len(files) > 0 {
-		if err := h.guard(cfg, files, nil); err != nil {
-			return err
-		}
+	if err := h.guardStaged(cfg, files); err != nil {
+		return err
 	}
 	if cfgErr != nil {
 		return cfgErr
@@ -121,25 +119,45 @@ func (h Hook) PrePush(remote, stdin string) error {
 	return h.checks(cfg, cfg.Push, files)
 }
 
-// guardCommits returns every file the commits touch, deleted ones too: a deletion has
-// nothing to guard, but it can break the build.
+// guardStaged looks at what the next commit adds. In a merge, that is what neither side
+// had: somebody else's file is not this person's to fix.
+func (h Hook) guardStaged(cfg *config.Config, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	in := scope{scans: []secrets.Diff{{Args: []string{"diff", "--cached"}}},
+		env:    "Unstage it with `git restore --staged <file>`. A template can be named .env.example",
+		secret: "Move the value to an environment variable and stage the file again."}
+	if h.merging() {
+		own, err := gitx.Files(h.Root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z", "MERGE_HEAD")
+		if err != nil {
+			return err
+		}
+		files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !slices.Contains(own, f) })
+		in.scans = append(in.scans, secrets.Diff{Args: []string{"diff", "--cached", "MERGE_HEAD"}})
+	}
+	return h.guard(cfg, files, in)
+}
+
+// guardCommits returns every file the commits touch, deleted ones and both sides of a merge
+// too: there is nothing to guard in them, but they can break the build.
 func (h Hook) guardCommits(cfg *config.Config, commits []string) ([]string, error) {
-	args := append([]string{"log", "-m", "--no-renames", "--name-status", "--format=", "-z"}, commits...)
-	fields, err := gitx.Files(h.Root, append(args, "--")...)
+	list := func(args ...string) ([]string, error) {
+		args = append(append([]string{"log", "--no-renames", "--name-only", "--format=", "-z"}, args...), commits...)
+		files, err := gitx.Files(h.Root, append(args, "--")...)
+		return unique(files), err
+	}
+	all, err := list("-m")
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	added, err := list("--remerge-diff", "--diff-filter=ACMRT")
 	if err != nil {
 		return nil, err
 	}
-	var all, present []string
-	for i := 0; i+1 < len(fields); i += 2 {
-		all = append(all, fields[i+1])
-		if fields[i] != "D" {
-			present = append(present, fields[i+1])
-		}
-	}
-	if all = unique(all); len(all) == 0 {
-		return nil, nil
-	}
-	return all, h.guard(cfg, unique(present), commits)
+	return all, h.guard(cfg, added, scope{scans: []secrets.Diff{secrets.Commits(commits)},
+		env:    "It is in a commit not pushed yet: take it out of that commit, and change the keys if they were real.",
+		secret: "It is in a commit not pushed yet: change the key, then take it out of that commit."})
 }
 
 func unique(files []string) []string {
@@ -149,14 +167,39 @@ func unique(files []string) []string {
 
 var (
 	envFile     = regexp.MustCompile(`(^|/)\.env(\.[^/]+)?$`)
-	envTemplate = regexp.MustCompile(`(?i)\.env\.(example|ejemplo|sample|template|dist)$`)
+	envTemplate = regexp.MustCompile(`(?i)\.env(\.[^/]+)*\.(example|ejemplo|sample|template|dist)$`)
 )
 
 // IsEnv is true for a real .env file, false for a template.
 func IsEnv(file string) bool { return envFile.MatchString(file) && !envTemplate.MatchString(file) }
 
-// guard holds the rules that block; commits is nil for the staged changes.
-func (h Hook) guard(cfg *config.Config, files, commits []string) error {
+// scope is where guard looks and how to fix what it finds there.
+type scope struct {
+	scans       []secrets.Diff // a finding counts when all of them have it
+	env, secret string
+}
+
+// scan returns the findings that are in every diff of the scope. The line is the one in the
+// new file, so the same finding has the same place in each.
+func (h Hook) scan(diffs []secrets.Diff) ([]secrets.Finding, error) {
+	var found []secrets.Finding
+	for i, d := range diffs {
+		now, err := secrets.Scan(h.Root, d)
+		if err != nil {
+			return nil, fmt.Errorf("the secret scan did not finish: %w", err)
+		}
+		if i > 0 {
+			now = slices.DeleteFunc(now, func(f secrets.Finding) bool { return !slices.Contains(found, f) })
+		}
+		if found = now; len(found) == 0 {
+			return nil, nil
+		}
+	}
+	return found, nil
+}
+
+// guard holds the rules that block.
+func (h Hook) guard(cfg *config.Config, files []string, in scope) error {
 	var envs, outside []string
 	for _, f := range files {
 		if IsEnv(f) {
@@ -175,15 +218,11 @@ func (h Hook) guard(cfg *config.Config, files, commits []string) error {
 	if len(envs) > 0 && cfg.Enabled("env-files") {
 		blocked = true
 		h.block("env-files", ".env files never go into a commit", envs)
-		if commits == nil {
-			fmt.Fprintln(h.Out, "Unstage it with `git restore --staged <file>`. A template can be named .env.example")
-		} else {
-			fmt.Fprintln(h.Out, "It is in a commit not pushed yet: take it out of that commit, and change the keys if they were real.")
-		}
+		fmt.Fprintln(h.Out, in.env)
 	}
-	found, err := secrets.Scan(h.Root, commits)
+	found, err := h.scan(in.scans)
 	if err != nil {
-		return fmt.Errorf("the secret scan did not finish: %w", err)
+		return err
 	}
 	if len(found) > 0 {
 		blocked = true
@@ -192,11 +231,7 @@ func (h Hook) guard(cfg *config.Config, files, commits []string) error {
 			lines = append(lines, f.String())
 		}
 		h.block("secrets", "possible secrets", lines)
-		if commits == nil {
-			fmt.Fprintln(h.Out, "Move the value to an environment variable and stage the file again.")
-		} else {
-			fmt.Fprintln(h.Out, "It is in a commit not pushed yet: change the key, then take it out of that commit.")
-		}
+		fmt.Fprintln(h.Out, in.secret)
 		fmt.Fprintf(h.Out, "Only if it is not a secret, add this line to .gitleaksignore: %s\n", found[0].Fingerprint)
 	}
 	if blocked {
@@ -235,6 +270,10 @@ func (h Hook) quiet(cfg *config.Config) bool {
 	if cfg == nil && migrate.Wired(h.Root) {
 		return true
 	}
+	return h.merging()
+}
+
+func (h Hook) merging() bool {
 	_, err := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
 	return err == nil
 }
@@ -306,8 +345,8 @@ func (h Hook) checks(cfg *config.Config, names, files []string) error {
 	if len(names) == 0 {
 		return nil
 	}
-	if !Trusted(h.Root) {
-		h.say("%s did NOT run: this clone has not approved the commands in %s. Read them, then run `repokit trust`", strings.Join(names, ", "), config.File)
+	if !Trusted(h.Root, cfg) {
+		h.say("%s did NOT run: nobody approved the commands in %s for this clone, or they changed. Read them, then run `repokit trust`", strings.Join(names, ", "), config.File)
 		return nil
 	}
 	var cs []config.Check

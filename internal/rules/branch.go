@@ -1,15 +1,9 @@
 package rules
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
-
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
-
-const maxNewFile = 1 << 20
 
 var diffArgs = []string{"diff", "-U0", "--no-ext-diff"}
 
@@ -18,59 +12,9 @@ func StagedDiff(root string) (string, error) {
 	return gitx.Run(root, append(diffArgs, "--cached")...)
 }
 
-// BranchDiff is everything since base, files not added to git yet included. The repo's
-// own index is never written.
-func BranchDiff(root, base string) (string, error) {
-	tmp, err := os.MkdirTemp("", "repokit-index-")
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	index := filepath.Join(tmp, "index")
-	if err := copyIndex(root, index); err != nil {
-		return "", err
-	}
-	env := []string{"GIT_INDEX_FILE=" + index}
-	files, err := gitx.Files(root, "ls-files", "-o", "-z", "--exclude-standard")
-	if err != nil {
-		return "", err
-	}
-	var fresh []string
-	for _, f := range files {
-		if info, err := os.Lstat(filepath.Join(root, f)); err == nil && !info.IsDir() && info.Size() <= maxNewFile {
-			fresh = append(fresh, f)
-		}
-	}
-	if len(fresh) > 0 {
-		if _, err := gitx.RunWith(root, env, strings.Join(fresh, "\x00"), "--literal-pathspecs", "add", "-N",
-			"--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-			return "", err
-		}
-	}
+// BranchDiff is everything since base; env is the one of gitx.WithNewFiles.
+func BranchDiff(root, base string, env []string) (string, error) {
 	return gitx.RunWith(root, env, "", append(diffArgs, base)...)
-}
-
-func copyIndex(root, to string) error {
-	from, err := gitx.Path(root, "index")
-	if err != nil {
-		return err
-	}
-	b, err := os.ReadFile(from)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(to, b, 0o600); err != nil {
-		return err
-	}
-	// a fresh mtime would hide an edit made in the same second from git
-	info, err := os.Stat(from)
-	if err != nil {
-		return err
-	}
-	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
 
 // ConfigWeakened compares the repo's own rules: a change may add checks, but dropping or
