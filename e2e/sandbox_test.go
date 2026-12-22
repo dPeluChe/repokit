@@ -1,0 +1,172 @@
+// Package e2e runs the real binary through real git, in a home of its own.
+package e2e
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var binDir string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "repokit-e2e-")
+	if err != nil {
+		panic(err)
+	}
+	binDir = dir
+	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=1.0.0", "-o", filepath.Join(dir, "repokit"), "../cmd/repokit").CombinedOutput(); err != nil {
+		panic(string(out))
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// go test caches a pass by the files the tests open, and it does not see what `go build` reads.
+func TestCacheKnowsTheSources(t *testing.T) {
+	if err := filepath.WalkDir("..", func(p string, d os.DirEntry, err error) error {
+		if ext := filepath.Ext(p); err != nil || d.IsDir() || ext != ".go" && ext != ".toml" {
+			return err
+		}
+		_, err = os.ReadFile(p)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Put together at run time: this repo is scanned by the tool it tests.
+var token = "gh" + "p_x7Kq2mZ9vR4tB1nW8sD3fG6hJ5kL0pQaYcUe"
+
+type box struct {
+	t         *testing.T
+	home, dir string
+	env       []string
+}
+
+// sandbox is an empty repo with the hooks installed in a throwaway global config.
+func sandbox(t *testing.T) *box {
+	t.Helper()
+	t.Parallel()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &box{t: t, home: home, dir: filepath.Join(home, "repo")}
+	b.env = []string{"HOME=" + home, "GIT_CONFIG_GLOBAL=" + filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
+		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir()}
+	b.must("git", "config", "--global", "user.name", "t")
+	b.must("git", "config", "--global", "user.email", "t@example.org")
+	b.must("git", "config", "--global", "init.defaultBranch", "main")
+	// settings people have that change what git prints
+	b.must("git", "config", "--global", "color.ui", "always")
+	b.must("git", "config", "--global", "diff.noprefix", "true")
+	b.must("git", "init", "-q", b.dir)
+	b.must("repokit", "install")
+	return b
+}
+
+// sandbox2 is another empty repo in the same home.
+func sandbox2(b *box, name string) *box {
+	c := *b
+	c.dir = filepath.Join(b.home, name)
+	b.must("git", "init", "-q", c.dir)
+	return &c
+}
+
+func (b *box) run(name string, args ...string) (string, error) {
+	b.t.Helper()
+	cmd := exec.Command(name, args...)
+	if name == "repokit" {
+		cmd = exec.Command(filepath.Join(binDir, name), args...)
+	}
+	cmd.Dir, cmd.Env = b.dir, b.env
+	if _, err := os.Stat(b.dir); err != nil {
+		cmd.Dir = b.home
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (b *box) must(name string, args ...string) string {
+	b.t.Helper()
+	out, err := b.run(name, args...)
+	if err != nil {
+		b.t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+	}
+	return out
+}
+
+// fails wants an error that says every one of these.
+func (b *box) fails(says []string, name string, args ...string) string {
+	b.t.Helper()
+	out, err := b.run(name, args...)
+	if err == nil {
+		b.t.Fatalf("%s %v should fail\n%s", name, args, out)
+	}
+	b.says(out, says...)
+	return out
+}
+
+func (b *box) says(out string, want ...string) {
+	b.t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			b.t.Errorf("missing %q in:\n%s", w, out)
+		}
+	}
+}
+
+func (b *box) silent(out string, not ...string) {
+	b.t.Helper()
+	for _, w := range not {
+		if strings.Contains(out, w) {
+			b.t.Errorf("unexpected %q in:\n%s", w, out)
+		}
+	}
+}
+
+func (b *box) write(file, text string) {
+	b.t.Helper()
+	p := filepath.Join(b.dir, file)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func (b *box) read(file string) string {
+	b.t.Helper()
+	c, err := os.ReadFile(filepath.Join(b.dir, file))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return string(c)
+}
+
+func (b *box) has(file string) bool {
+	_, err := os.Stat(filepath.Join(b.dir, file))
+	return err == nil
+}
+
+func (b *box) commit(file, text, msg string) string {
+	b.t.Helper()
+	b.write(file, text)
+	b.must("git", "add", "-f", file)
+	return b.must("git", "commit", "-m", msg)
+}
+
+// remote gives the repo an origin that already has main.
+func (b *box) remote() {
+	b.t.Helper()
+	b.must("git", "init", "-q", "--bare", filepath.Join(b.home, "origin.git"))
+	b.must("git", "remote", "add", "origin", filepath.Join(b.home, "origin.git"))
+	b.commit("README.md", "# x\n", "start")
+	b.must("git", "push", "-u", "origin", "main")
+	b.must("git", "remote", "set-head", "origin", "main")
+}

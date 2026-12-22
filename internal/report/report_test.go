@@ -1,0 +1,66 @@
+package report
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Real output of each linter over the same kind of mistakes.
+func TestParseRealOutput(t *testing.T) {
+	for name, want := range map[string]struct {
+		findings, errors int
+		first            string
+	}{
+		"biome":    {3, 0, "src/a.ts:1 lint/correctness/noUnusedVariables: This variable n is unused."},
+		"clippy":   {3, 3, "src/main.rs:2 error: unused variable: `x`"},
+		"eslint":   {4, 3, "ts/src/pago.js:1 'total' is assigned a value but never used  no-unused-vars"},
+		"golangci": {2, 2, "main.go:9 Error return value of `os.Open` is not checked (errcheck)"},
+		"govet":    {1, 1, "main.go:10 fmt.Printf format %d has arg \"s\" of wrong type string"},
+		"mypy":     {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
+		"oxlint":   {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
+		"ruff":     {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
+		"ruffc":    {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
+		"sh":       {3, 0, "sh/a.sh:3 SC2086 (info): Double quote to prevent globbing and word splitting."},
+		"shgcc":    {3, 0, "sh/a.sh:3 note: Double quote to prevent globbing and word splitting. [SC2086]"},
+		"swiftc":   {2, 1, "sw/a.swift:2 error: cannot convert return expression of type 'String' to return type 'Int'"},
+		"tsc":      {2, 2, "src/a.ts:1 error TS2322: Type 'string' is not assignable to type 'number'."},
+		"tscp":     {2, 2, "src/a.ts:1 error TS2322: Type 'string' is not assignable to type 'number'."},
+	} {
+		b, err := os.ReadFile(filepath.Join("testdata", name+".out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := parse("/repo", string(b))
+		errs := 0
+		for _, f := range fs {
+			errs += 1 - rank(f)
+		}
+		first := ""
+		if len(fs) > 0 {
+			first = fs[0].File + ":" + fs[0].Line + " " + fs[0].Msg
+		}
+		if len(fs) != want.findings || errs != want.errors || first != want.first {
+			t.Errorf("%q: {%d, %d, %q},", name, len(fs), errs, first)
+		}
+	}
+}
+
+func TestFailureShowsTheTailWhenNothingIsRecognized(t *testing.T) {
+	got := Failure("test", "make test", "3s", "/repo", "one\n\x1b[31mpanic: it broke\x1b[0m\n", "repokit run test", "/repo/.git/repokit/test.log")
+	want := "FAIL test  3s  (make test)\n  | one\n  | panic: it broke\nRun again: repokit run test\nFull output: /repo/.git/repokit/test.log\n"
+	if got != want {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestFailureIsShort(t *testing.T) {
+	var out strings.Builder
+	for i := range 500 {
+		out.WriteString("src/a.go:" + strings.Repeat("1", i%3+1) + ":" + strings.Repeat("2", i%50+1) + ": undefined: x\n")
+	}
+	if n := strings.Count(Failure("lint", "x", "1s", "/repo", out.String(), "r", "l"), "\n"); n > maxFindings+4 {
+		t.Errorf("%d lines", n)
+	}
+}

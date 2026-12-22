@@ -1,0 +1,11 @@
+sw/a.swift:1:13: warning: forced cast of 'String' to same type has no effect
+1 | let x = "a" as! String
+  |             `- warning: forced cast of 'String' to same type has no effect
+2 | func f() -> Int { return "a" }
+3 | 
+
+sw/a.swift:2:26: error: cannot convert return expression of type 'String' to return type 'Int'
+1 | let x = "a" as! String
+2 | func f() -> Int { return "a" }
+  |                          `- error: cannot convert return expression of type 'String' to return type 'Int'
+3 | 

@@ -1,0 +1,114 @@
+// Package doctor proves that the checks really work, instead of reading that they should.
+package doctor
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/migrate"
+)
+
+type report struct {
+	out    io.Writer
+	failed bool
+}
+
+func (r *report) line(ok bool, name, good, bad string) {
+	if ok {
+		fmt.Fprintf(r.out, "ok    %-10s %s\n", name, good)
+		return
+	}
+	r.failed = true
+	fmt.Fprintf(r.out, "FAIL  %-10s %s\n", name, bad)
+}
+
+// Machine commits a fake secret in a throwaway repo, through your real git config.
+func Machine(out io.Writer) error {
+	r := &report{out: out}
+	cmd, installed := hooks.Installed("pre-commit")
+	r.line(installed, "hooks", "registered: "+strings.TrimSuffix(cmd, " hook pre-commit"), "not registered: `repokit install`")
+	if installed {
+		if err := probe(r); err != nil {
+			return err
+		}
+	}
+	if r.failed {
+		return hooks.ErrBlocked
+	}
+	return nil
+}
+
+func probe(r *report) error {
+	dir, err := os.MkdirTemp("", "repokit-doctor-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	git := func(args ...string) (string, error) {
+		c := exec.Command("git", append([]string{"-c", "user.name=repokit", "-c", "user.email=repokit@localhost", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Dir, c.Env = dir, gitx.CleanEnv(dir)
+		b, err := c.CombinedOutput()
+		return string(b), err
+	}
+	if out, err := git("init", "-q"); err != nil {
+		return errors.New(out)
+	}
+	try := func(name, text string) (string, error) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			return "", err
+		}
+		if out, err := git("add", "-f", name); err != nil {
+			return out, err
+		}
+		return git("commit", "-q", "-m", "probe\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+	}
+	// put together here so this file does not hold a secret itself
+	out, err := try("probe.txt", "key = \"gh"+"p_x7Kq2mZ9vR4tB1nW8sD3fG6hJ5kL0pQaYcUe\"\n")
+	r.line(err != nil && strings.Contains(out, "BLOCKED secrets"), "secrets", "a planted token was blocked", "a planted token got into a commit:\n"+out)
+	_, _ = git("rm", "-q", "-f", "--cached", "probe.txt")
+	out, err = try(".env", "A=1\n")
+	r.line(err != nil && strings.Contains(out, "BLOCKED env-files"), "env-files", "a planted .env was blocked", "a planted .env got into a commit:\n"+out)
+	_, _ = git("rm", "-q", "-f", "--cached", ".env")
+	out, err = try("ok.txt", "hello\n")
+	msg, _ := git("log", "-1", "--format=%B")
+	r.line(err == nil && !strings.Contains(msg, "Claude"), "signature", "a clean commit passed without the agent signature", "a clean commit failed or kept the agent signature:\n"+out+msg)
+	return nil
+}
+
+// Repo checks what this clone needs for the hooks to reach it.
+func Repo(out io.Writer, root, version string) error {
+	r := &report{out: out}
+	for _, e := range hooks.Events {
+		if list, err := gitx.Run(root, "hook", "list", e); err != nil || !slices.Contains(strings.Fields(strings.ReplaceAll(list, "\t", ":")), "repokit-"+e) { // "disabled<tab>name" is off
+			r.line(false, "this repo", "", "git does not run repokit on "+e+" here: look at `git hook list "+e+"`")
+		}
+	}
+	cfg, err := config.Load(root, version)
+	switch {
+	case err != nil:
+		r.line(false, "config", "", err.Error())
+	case cfg == nil:
+		fmt.Fprintf(out, "note  %-10s no %s: only the rules run. `repokit init` writes one\n", "config", config.File)
+	default:
+		r.line(true, "config", fmt.Sprintf("%d checks, %d on commit, %d on push", len(cfg.Checks), len(cfg.Commit), len(cfg.Push)), "")
+		if len(cfg.Commit)+len(cfg.Push) > 0 {
+			r.line(hooks.Trusted(root, cfg), "trust", "this clone may run them", "the hooks skip them: read "+config.File+", then `repokit trust`")
+		}
+	}
+	if migrate.Wired(root) {
+		fmt.Fprintf(out, "note  %-10s this repo still has flowkit: see `repokit clean`\n", "flowkit")
+	}
+	if r.failed {
+		return hooks.ErrBlocked
+	}
+	return nil
+}

@@ -3,7 +3,7 @@
 | Rule | When | What it does | `off` |
 |---|---|---|---|
 | `secrets` | commit, push, gate, agent writes | Blocks | Never |
-| `env-files` | commit, push, gate, agent writes | Blocks `.env*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
+| `env-files` | commit, push, gate, agent writes | Blocks `.env` and `.env.*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
 | `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml` | Remove the list |
 | `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
 | `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
@@ -13,10 +13,12 @@
 | `docs` | push | Note: code changed and no `.md` did | Yes |
 | `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
 
-A note is one line and never stops anything. During a merge there are no notes.
+A note never stops anything. During a merge there are no notes.
 
-A push looks at every commit the remote does not have, so a secret that was committed and deleted
-later is still found: it would stay in the history.
+A push looks at every commit that remote does not have, so a secret that was committed and deleted
+later is still found: it would stay in the history. In a merge, only what you wrote to resolve it
+counts, not what the other branch brought. For a remote this clone never fetched, such as a new
+fork, repokit asks it which branches it has.
 
 ## lowered-bar
 
@@ -41,7 +43,8 @@ When it is right, say so in the config with an end date: see `allow` in [CONFIG.
 shell does, so a word inside a commit message or a heredoc does not count. It stops:
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
-  `core.hooksPath` or the `hook.*` settings.
+  `core.hooksPath` or the `hook.*` settings, a commit or push with another `GIT_CONFIG_GLOBAL`,
+  `repokit uninstall`.
 - **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch,
   `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, forced checkout,
   `stash drop`, `worktree remove --force`, `update-ref -d`, history rewrites.

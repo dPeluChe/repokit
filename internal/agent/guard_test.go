@@ -1,0 +1,321 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCommandBlocks(t *testing.T) {
+	for _, c := range []string{
+		"git push --force origin main",
+		"GIT_CONFIG_GLOBAL=/dev/null git commit -m x",
+		"GIT_CONFIG_GLOBAL=/dev/null git push",
+		"repokit uninstall",
+		"trs err git push -f",
+		"trs proxy git push -f",
+		"trs --json git push -f",
+		"rtk proxy git push -f",
+		"sudo FOO=1 git push -f",
+		"sudo --user root git push -f",
+		"LEFTHOOK=false git commit -m x",
+		"docker-compose down -v",
+		"docker compose -f x.yml down --volumes",
+		"docker --context x system prune -af",
+		"PID=$(lsof -ti:3000); kill $PID",
+		"for p in $(pgrep node); do kill -9 $p; done",
+		"timeout 20 git push -f",
+		"timeout -k 5 20 git push -f",
+		"sudo -u me env A=1 git push -f",
+		"nice -n 5 git push -f",
+		"xargs -n 1 git branch -D < x",
+		"print -r -- ${(f)x}; git push --force",
+		"git push -f",
+		"git push --mirror",
+		"git reset --hard HEAD~3",
+		"git clean -fd",
+		"git branch -D feature-x",
+		"git stash drop",
+		"git stash clear",
+		"git checkout -- .",
+		"git checkout .",
+		"git update-ref -d refs/heads/x",
+		"git filter-branch --tree-filter true HEAD",
+		"git filter-repo --path x",
+		"git commit --no-verify -m wip",
+		"git commit --no-veri -m wip",
+		"git commit -n -m wip",
+		"git commit -anm wip",
+		"git push --no-verify",
+		"git merge --no-verify x",
+		"bash <<EOF\ngit commit --no-verify -m x\nEOF",
+		"cat <<EOF\nx\nEOF\ngit commit -n -m wip",
+		"LEFTHOOK=0 git commit -m wip",
+		"HUSKY=0 git commit -m wip",
+		"export HUSKY=0; git commit -m wip",
+		"env LEFTHOOK=0 git commit -m wip",
+		"git push origin +main",
+		"git push origin +HEAD:main",
+		"git push origin :old-branch",
+		"git push origin --delete old-branch",
+		"git push -d origin old-branch",
+		"git push -ud origin old-branch",
+		"git push origin \"+main\"",
+		"git push origin ':old-branch'",
+		"git -c core.hooksPath=/dev/null commit -m wip",
+		"git -ccore.hooksPath=/dev/null commit -m wip",
+		"git -c \"core.hooksPath=/dev/null\" commit -m wip",
+		"git -c hook.repokit-pre-commit.enabled=false commit -m wip",
+		"git -C repo -c core.hookspath=x push",
+		"git config core.hooksPath /dev/null",
+		"git config --local core.hooksPath=.nohooks",
+		"git config --unset core.hooksPath",
+		"git config unset core.hooksPath",
+		"git config set core.hooksPath x",
+		"git config core.hooksPath ''",
+		"git config --global --remove-section hook.repokit-pre-push",
+		"git config hook.repokit-pre-push.enabled false",
+		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m wip",
+		"git checkout -f main",
+		"git checkout --force",
+		"git restore .",
+		"git restore --staged --worktree -- .",
+		"git switch --discard-changes main",
+		"git switch -f main",
+		"git worktree remove --force ../wt",
+		"git worktree remove -f ../wt",
+		"git branch --delete --force feature-x",
+		"git branch -d -f feature-x",
+		"git branch -Df feature-x",
+		"git branch -df feature-x",
+		"cd /x && git push -f",
+		"(cd /x; git reset --hard)",
+		"if true; then git clean -fdx; fi",
+		"/usr/bin/git push -f",
+		"trs git push -f",
+		"sudo git push -f",
+		"bash -c 'git push -f'",
+		"sh -lc \"git reset --hard\"",
+		"echo x | xargs git push -f",
+		"eval 'git push -f'",
+		"echo $(git reset --hard)",
+		"g=1; git push \\\n  -f",
+		"pkill -f vite",
+		"killall node",
+		"ps aux | grep vite | awk '{print $2}' | xargs kill",
+		"kill -9 $(lsof -ti :3000)",
+		"kill `pgrep node`",
+		"docker system prune -af",
+		"docker volume prune -f",
+		"docker compose down -v",
+		"docker compose -f a.yml down --volumes",
+	} {
+		if v, stop := command(c); !stop || v.What == "" || v.Instead == "" {
+			t.Errorf("not blocked: %s", c)
+		}
+	}
+}
+
+func TestCommandPasses(t *testing.T) {
+	for _, c := range []string{
+		"git push --force-with-lease origin main",
+		"trs grep pkill src",
+		"git ls-files | xargs grep -n pkill",
+		"timeout 20 grep -rn killall scripts",
+		"command -v pkill",
+		"docker compose exec app npm prune",
+		"docker run --rm x npm prune",
+		"docker compose run -v ./x:/x app migrate down",
+		"git commit -uno -m x",
+		"git commit -SABCn -m x",
+		"git commit --message --no-verify",
+		"git log --grep \"--no-verify\"",
+		"git log -S \"--no-verify\"",
+		"git grep -e --no-verify",
+		"git clean -fdn",
+		"LEFTHOOK=1 git commit -m x",
+		"GIT_CONFIG_GLOBAL=/tmp/x git init y",
+		"npm run dev & PID=$!; lsof -i:3000; kill $PID",
+		"print -r -- ${(f)x}; git commit -m 'first\ngit push --force\nlast'",
+		"print -r -- ${(f)x}; git commit -F - <<'EOF'\ngit push --force\nEOF",
+		"print -r -- ${(f)x}; REPOKIT_GUARD=off git push --force",
+		"git push --force-if-includes --force-with-lease",
+		"git push origin main",
+		"git push -n origin main",
+		"git commit -m \"fix the -n flag\"",
+		"git commit -m 'say git push -f here'",
+		"git commit --no-edit",
+		"git commit -m \"mention --no-verify in prose\"",
+		"cat > m.txt <<'EOF'\ngit commit -n is the short form\nEOF\ngit commit -F m.txt",
+		"cat <<-EOF\n\tgit push --force\n\tEOF\ngit status",
+		"git checkout -- src/app.ts",
+		"git checkout -b feature-x",
+		"git checkout feature-x",
+		"git branch -d feature-x",
+		"git branch --delete feature-x",
+		"git branch -d a && git branch -f b main",
+		"git restore src/app.ts",
+		"git restore --staged .",
+		"git restore -S .",
+		"git switch main",
+		"git worktree remove ../wt",
+		"git push origin HEAD:main",
+		"git push -u origin feature-x",
+		"git config core.hooksPath",
+		"git config --get core.hooksPath",
+		"git config get core.hooksPath",
+		"git config --get-regexp hook.repokit",
+		"git -c user.name=x commit -m wip",
+		"git push -o title=\"a +b\" origin main",
+		"git log --format=%B -n 3",
+		"git clean -n",
+		"git reset HEAD~1",
+		"git stash",
+		"git stash pop",
+		"git rm -f x",
+		"gh pr create --body \"never run git -c core.hooksPath=/dev/null commit\"",
+		"gh pr create --body 'run git checkout -f now'",
+		"grep -rn 'git push --force' docs",
+		"echo git push -f",
+		"npm run build --force",
+		"kill 4242",
+		"kill $PID",
+		"kill \"$(cat server.pid)\"",
+		"docker compose stop",
+		"docker compose down",
+		"docker builder prune -f",
+		"docker image prune --filter label=project=x",
+		"rg pkill",
+		"REPOKIT_GUARD=off git push -f",
+		"",
+	} {
+		if v, stop := command(c); stop {
+			t.Errorf("blocked: %s (%s)", c, v.What)
+		}
+	}
+}
+
+func handle(t *testing.T, tool string, input map[string]any) (bool, string) {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"tool_name": tool, "tool_input": input, "cwd": "/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	stop, err := Handle(bytes.NewReader(b), &out, Scanner{
+		Secret: func(_, text string) (string, error) {
+			if strings.Contains(text, "SECRET") {
+				return "rule", nil
+			}
+			return "", nil
+		},
+		IsEnv: func(p string) bool { return filepath.Base(p) == ".env" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stop, out.String()
+}
+
+func TestHandle(t *testing.T) {
+	type in = map[string]any
+	for _, c := range []struct {
+		tool  string
+		input in
+		stop  bool
+	}{
+		{"Bash", in{"command": "git push -f"}, true},
+		{"Bash", in{"command": "git push"}, false},
+		{"Write", in{"file_path": "a.ts", "content": "k = SECRET"}, true},
+		{"Write", in{"file_path": "/r/.env", "content": "A=1"}, true},
+		{"Write", in{"file_path": "a.ts", "content": "ok"}, false},
+		{"Edit", in{"file_path": "a.ts", "old_string": "SECRET", "new_string": "env"}, false},
+		{"Edit", in{"file_path": "a.ts", "new_string": "SECRET"}, true},
+		{"MultiEdit", in{"file_path": "a.ts", "edits": []in{{"new_string": "a"}, {"new_string": "SECRET"}}}, true},
+		{"NotebookEdit", in{"notebook_path": "a.ipynb", "new_source": "SECRET"}, true},
+		{"apply_patch", in{"command": "*** Begin Patch\n*** Update File: a.ts\n-SECRET\n+ok\n*** End Patch"}, false},
+		{"apply_patch", in{"command": "*** Begin Patch\n*** Update File: a.ts\n+SECRET\n*** End Patch"}, true},
+		{"apply_patch", in{"command": "*** Begin Patch\n*** Add File: .env\n+A=1\n*** End Patch"}, true},
+		{"Read", in{"file_path": ".env"}, false},
+	} {
+		stop, out := handle(t, c.tool, c.input)
+		if stop != c.stop || stop == (out == "") {
+			t.Errorf("%s %v: stop=%v, said %q", c.tool, c.input, stop, out)
+		}
+	}
+}
+
+func TestInstall(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "settings.json")
+	const before = `{
+  "model": "x",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "trs rewrite"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.agents/hooks-harness/git-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.agents/hooks-harness/secret-guard.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "z": "<a&b>",
+  "a": []
+}
+`
+	if err := os.WriteFile(file, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := "'/opt/bin/repokit'"
+	for range 2 { // the second time changes nothing
+		if here, err := Install(file, "Bash", bin); err != nil || !here {
+			t.Fatal(here, err)
+		}
+	}
+	b, _ := os.ReadFile(file)
+	got := string(b)
+	if strings.Contains(got, "hooks-harness") || strings.Count(got, "repokit") != 1 || !strings.Contains(got, "trs rewrite") {
+		t.Errorf("after install:\n%s", got)
+	}
+	if !strings.HasPrefix(got, "{\n  \"model\": \"x\",") || !strings.Contains(got, `"z": "<a&b>",`) {
+		t.Errorf("other settings moved:\n%s", got)
+	}
+	if b, _ := os.ReadFile(file + ".before-repokit"); string(b) != before {
+		t.Errorf("the backup is not the original:\n%s", b)
+	}
+	if _, err := Install(file, "Bash", ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(file); strings.Contains(string(b), "repokit") || !strings.Contains(string(b), "trs rewrite") {
+		t.Errorf("after uninstall:\n%s", b)
+	}
+	if here, err := Install(filepath.Join(dir, "none", "hooks.json"), "Bash", bin); here || err != nil {
+		t.Errorf("an agent that is not here: %v %v", here, err)
+	}
+	if err := os.WriteFile(file, []byte("{ // comment\n}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(file, "Bash", bin); err == nil {
+		t.Error("broken JSON was rewritten")
+	}
+}

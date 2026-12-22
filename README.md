@@ -55,7 +55,7 @@ Then:
 | `repokit doctor --lint` | Plants a broken file of each kind to prove your lint sees it |
 
 A repo you just cloned cannot run its commands from the hooks until you say so with
-`repokit trust`.
+`repokit trust`. It asks again when those commands change.
 
 [Every setting](docs/GUIDES/CONFIG.md) · [Every rule, and how to turn it off](docs/GUIDES/RULES.md) ·
 [CI](docs/GUIDES/CONFIG.md#in-ci) · [Leaving flowkit](docs/GUIDES/FROM_FLOWKIT.md)

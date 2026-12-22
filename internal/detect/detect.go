@@ -1,0 +1,198 @@
+// Package detect proposes the checks of a repo from the files it already has.
+package detect
+
+import (
+	"encoding/json"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/gitx"
+)
+
+func Exists(root, name string) bool {
+	_, err := os.Stat(filepath.Join(root, name))
+	return err == nil
+}
+
+// Read is a file's text, empty when it is not there.
+func Read(root, name string) string {
+	b, _ := os.ReadFile(filepath.Join(root, name))
+	return string(b)
+}
+
+// Checks proposes commands for the stacks at the root; source says where they came from.
+func Checks(root string) (checks []config.Check, source string) {
+	stacks := []struct {
+		name string
+		find func(string) []config.Check
+	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}, {"shell", shell}}
+	var from []string
+	taken := map[string]bool{}
+	for _, s := range stacks {
+		if s.name == "shell" && len(checks) > 0 {
+			continue
+		}
+		found := s.find(root)
+		if len(found) > 0 {
+			from = append(from, s.name)
+		}
+		for _, c := range found {
+			if taken[c.Name] {
+				c.Name += "-" + s.name
+			}
+			taken[c.Name] = true
+			checks = append(checks, c)
+		}
+	}
+	return checks, strings.Join(from, ", ")
+}
+
+func node(root string) (cs []config.Check) {
+	var pkg struct {
+		Scripts         map[string]string
+		Dependencies    map[string]string
+		DevDependencies map[string]string
+	}
+	if json.Unmarshal([]byte(Read(root, "package.json")), &pkg) != nil {
+		return nil
+	}
+	run, exec := manager(root)
+	if pkg.Scripts["lint"] != "" {
+		cs = append(cs, config.Check{Name: "lint", Cmd: run + " lint"})
+	}
+	typecheck := ""
+	for _, s := range []string{"typecheck", "type-check", "check-types", "tsc"} {
+		if pkg.Scripts[s] != "" {
+			typecheck = run + " " + s
+			break
+		}
+	}
+	_, astro := pkg.DevDependencies["@astrojs/check"]
+	if _, dep := pkg.Dependencies["@astrojs/check"]; dep {
+		astro = true
+	}
+	switch {
+	case typecheck != "":
+	case astro:
+		typecheck = exec + " astro check"
+	case strings.Contains(Read(root, "tsconfig.json"), `"references"`):
+		typecheck = exec + " tsc -b --noEmit" // plain tsc checks no file in a solution tsconfig
+	case Exists(root, "tsconfig.json"):
+		typecheck = exec + " tsc --noEmit"
+	}
+	if typecheck != "" {
+		cs = append(cs, config.Check{Name: "typecheck", Cmd: typecheck})
+	}
+	if t := pkg.Scripts["test"]; t != "" && !strings.Contains(t, "no test specified") {
+		cs = append(cs, config.Check{Name: "test", Cmd: run + " test"})
+	}
+	return cs
+}
+
+func manager(root string) (run, exec string) {
+	switch {
+	case Exists(root, "pnpm-lock.yaml"):
+		return "pnpm run", "pnpm exec"
+	case Exists(root, "yarn.lock"):
+		return "yarn run", "yarn run"
+	case Exists(root, "bun.lock"), Exists(root, "bun.lockb"):
+		return "bun run", "bunx"
+	}
+	return "npm run", "npx"
+}
+
+// InstallCmd is the install that matches the lockfile.
+func InstallCmd(root string) string {
+	switch {
+	case Exists(root, "pnpm-lock.yaml"):
+		return "pnpm install --frozen-lockfile"
+	case Exists(root, "yarn.lock") && Exists(root, ".yarnrc.yml"):
+		return "yarn install --immutable"
+	case Exists(root, "yarn.lock"):
+		return "yarn install --frozen-lockfile"
+	case Exists(root, "bun.lock"), Exists(root, "bun.lockb"):
+		return "bun install"
+	case Exists(root, "package-lock.json"):
+		return "npm ci"
+	}
+	return "npm install"
+}
+
+func golang(root string) []config.Check {
+	if !Exists(root, "go.mod") {
+		return nil
+	}
+	lint := "go vet ./..."
+	if hasAny(root, ".golangci.yml", ".golangci.yaml", ".golangci.toml") {
+		lint = "golangci-lint run ./..."
+	}
+	return []config.Check{{Name: "lint", Cmd: lint}, {Name: "test", Cmd: "go test ./..."}}
+}
+
+func rust(root string) []config.Check {
+	if !Exists(root, "Cargo.toml") {
+		return nil
+	}
+	return []config.Check{
+		{Name: "lint", Cmd: "cargo clippy --all-targets -- -D warnings"},
+		{Name: "test", Cmd: "cargo test"},
+	}
+}
+
+func python(root string) (cs []config.Check) {
+	project := Read(root, "pyproject.toml")
+	prefix := ""
+	if Exists(root, "uv.lock") {
+		prefix = "uv run "
+	}
+	if strings.Contains(project, "ruff") || hasAny(root, "ruff.toml", ".ruff.toml") {
+		cs = append(cs, config.Check{Name: "lint", Cmd: prefix + "ruff check ."})
+	}
+	if strings.Contains(project, "[tool.mypy]") || Exists(root, "mypy.ini") {
+		cs = append(cs, config.Check{Name: "typecheck", Cmd: prefix + "mypy ."})
+	}
+	if strings.Contains(project, "pytest") || Exists(root, "pytest.ini") {
+		cs = append(cs, config.Check{Name: "test", Cmd: prefix + "pytest"})
+	}
+	return cs
+}
+
+func swift(root string) (cs []config.Check) {
+	if hasAny(root, ".swiftlint.yml", ".swiftlint.yaml") {
+		cs = append(cs, config.Check{Name: "lint", Cmd: "swiftlint lint --quiet --strict"})
+	}
+	if Exists(root, "Package.swift") {
+		cs = append(cs, config.Check{Name: "typecheck", Cmd: "swift build"}, config.Check{Name: "test", Cmd: "swift test"})
+	}
+	return cs
+}
+
+// shell counts only when it is the project: an app with two helper scripts is not one.
+func shell(root string) []config.Check {
+	files, err := gitx.Files(root, "ls-files", "-z")
+	scripts, code := 0, 0
+	for _, f := range files {
+		switch path.Ext(f) {
+		case ".sh", ".bash":
+			scripts++
+		case ".swift", ".go", ".rs", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".kt", ".java", ".c", ".cpp", ".cs", ".rb", ".php", ".dart":
+			code++
+		}
+	}
+	if err != nil || scripts == 0 || code > scripts {
+		return nil
+	}
+	return []config.Check{{Name: "lint", Cmd: "git ls-files -z '*.sh' | xargs -0 shellcheck"}}
+}
+
+func hasAny(root string, names ...string) bool {
+	for _, n := range names {
+		if Exists(root, n) {
+			return true
+		}
+	}
+	return false
+}

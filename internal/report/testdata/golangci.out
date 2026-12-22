@@ -1,0 +1,9 @@
+main.go:9:9: Error return value of `os.Open` is not checked (errcheck)
+	os.Open("x")
+	       ^
+main.go:10:14: printf: fmt.Printf format %d has arg "s" of wrong type string (govet)
+	fmt.Printf("%d\n", "s")
+	            ^
+2 issues:
+* errcheck: 1
+* govet: 1

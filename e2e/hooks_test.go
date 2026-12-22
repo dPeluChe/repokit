@@ -1,0 +1,210 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCommitRules(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "hello\n", "first") // a repo with no commits yet
+
+	b.write("conf.ts", "const k = \""+token+"\"\n")
+	b.must("git", "add", ".")
+	out := b.fails([]string{"BLOCKED secrets", "conf.ts:1", "github-pat", ".gitleaksignore: conf.ts:"}, "git", "commit", "-m", "x")
+	b.silent(out, token, "\x1b[")
+	b.must("git", "rm", "-q", "-f", "--cached", "conf.ts")
+
+	b.write("app/.env.local", "A=1\n")
+	b.must("git", "add", "-f", "app/.env.local")
+	b.fails([]string{"BLOCKED env-files", "app/.env.local"}, "git", "commit", "-m", "x")
+	b.must("git", "rm", "-q", "-f", "--cached", "app/.env.local")
+
+	if out := b.commit(".env.example", "A=\n", "template\n\nCo-Authored-By: Claude <noreply@anthropic.com>"); !strings.Contains(out, "removed the agent signature") {
+		t.Errorf("signature: %s", out)
+	}
+	if msg := b.must("git", "log", "-1", "--format=%B"); strings.Contains(msg, "Claude") {
+		t.Errorf("kept: %s", msg)
+	}
+	b.write("only-unstaged.txt", token)
+	b.commit("b.txt", "fine\n", "the working tree is not the commit")
+}
+
+func TestFalsePositiveHasAWayOut(t *testing.T) {
+	b := sandbox(t)
+	b.write("conf.ts", "const k = \""+token+"\"\n")
+	b.must("git", "add", ".")
+	out := b.fails(nil, "git", "commit", "-m", "x")
+	_, line, _ := strings.Cut(out, ".gitleaksignore: ")
+	line, _, _ = strings.Cut(line, "\n")
+	b.commit(".gitleaksignore", line+"\n", "listed")
+}
+
+func TestRepoAndMachineSecretRules(t *testing.T) {
+	b := sandbox(t)
+	rule := func(id, re string) string {
+		return "[extend]\nuseDefault = true\n[[rules]]\nid = \"" + id + "\"\nregex = '''" + re + "'''\n"
+	}
+	b.commit(".gitleaks.toml", rule("ours", "zz_[0-9]{6}"), "rules")
+	if err := os.MkdirAll(filepath.Join(b.home, ".config/repokit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.home, ".config/repokit/gitleaks.toml"), []byte(rule("mine", "yy_[0-9]{6}")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.write("a.txt", "zz_123456\n")
+	b.write("b.txt", "yy_123456\n")
+	b.write("c.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.fails([]string{"ours", "mine", "github-pat"}, "git", "commit", "-m", "x")
+}
+
+func TestChecksOnCommitAndPush(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-c", "feat")
+	b.commit(".repokit.yml", "checks:\n  quick: test ! -f bad\n  lint: \"test ! -f lint-bad || { echo 'src/a.ts:4:2: error: no'; exit 1; }\"\n  proof: {run: echo proof-ran && false, when: \"api/**\"}\ncommit: [quick]\npush: [lint, proof]\n", "config")
+
+	out := b.commit("a.ts", "let a = 1\n", "not trusted")
+	b.says(out, "quick did NOT run", "repokit trust")
+	b.must("repokit", "trust")
+	b.silent(b.must("repokit", "status"), "trust")
+	b.must("git", "switch", "-c", "changed")
+	b.write(".repokit.yml", "checks: {quick: echo other-command}\ncommit: [quick]\n")
+	b.must("git", "add", ".repokit.yml")
+	b.says(b.must("git", "commit", "-m", "a pull can change the commands"), "quick did NOT run", "or they changed")
+	b.must("git", "switch", "feat")
+	b.write("bad", "")
+	b.write("a.ts", "let a = 2\n")
+	b.must("git", "add", "a.ts")
+	b.fails([]string{"FAIL quick", "Run again: repokit run quick"}, "git", "commit", "-m", "x")
+	b.must("rm", "bad")
+	b.must("git", "commit", "-m", "fine")
+
+	b.write("lint-bad", "")
+	b.fails([]string{"FAIL lint  1 error", "  src/a.ts:4:2  error: no", "Full output: "}, "git", "push", "-u", "origin", "feat")
+	b.must("rm", "lint-bad")
+	out = b.must("git", "push", "-u", "origin", "feat")
+	b.says(out, "repokit ok: lint in ", "note docs")
+	b.silent(out, "proof-ran")
+
+	b.commit("api/x.ts", "let b = 1\n", "api")
+	b.fails([]string{"FAIL proof", "proof-ran"}, "git", "push")
+	b.must("git", "reset", "-q", "--soft", "HEAD~1")
+	b.must("git", "rm", "-q", "-f", "--cached", "api/x.ts")
+
+	b.commit("NOTES.md", "x\n", "docs")
+	b.write("lint-bad", "")
+	b.says(b.must("git", "push"), "only .md files")
+}
+
+func TestPushFindsASecretCommittedWithoutHooks(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-c", "feat")
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "sneaky")
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "removed later")
+	b.fails([]string{"BLOCKED secrets", "(commit ", "change the key"}, "git", "push", "-u", "origin", "feat")
+	b.must("git", "switch", "-c", "other", "main")
+	b.fails([]string{"BLOCKED secrets"}, "git", "push", "origin", "feat")
+	b.must("git", "push", "-u", "origin", "other")
+	b.must("git", "tag", "v1")
+	b.must("git", "push", "origin", "v1")
+	b.must("git", "push", "origin", "--delete", "other")
+}
+
+var longFile = strings.Repeat("let a = 1\n", 501)
+
+func TestCommitNotes(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	long := longFile
+	out := b.commit("src/big.ts", long, "x")
+	b.says(out, "note default-branch", "note file-size", "src/big.ts  501 lines of code, limit 500 (+501 here)")
+	b.must("git", "switch", "-c", "feat")
+	out = b.commit("src/big.ts", strings.Replace(long, "1", "2", 1), "touched, not longer")
+	b.silent(out, "note")
+	out = b.commit("src/a.ts", "// @ts-ignore\nlet a = 1\n", "x")
+	b.says(out, "note lowered-bar", "src/a.ts:1  suppression")
+	b.silent(out, "default-branch")
+	b.says(b.commit("package-lock.json", "{}", "x"), "note lockfile", "doctor --lint")
+
+	b.commit(".repokit.yml", "off: [file-size, lowered-bar, lockfile]\n", "x")
+	b.silent(b.commit("src/b.ts", "// @ts-ignore\n"+long, "x"), "note")
+}
+
+func TestFlowkitRepoIsQuiet(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit("lefthook.yml", "remotes:\n  - git_url: https://github.com/dPeluChe/skills\n", "x")
+	b.silent(b.commit("a.ts", "// @ts-ignore\n", "x"), "note")
+}
+
+func TestDoneTasksOnceADay(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-c", "feat")
+	b.commit("docs/TASK_TODO.md", "- [x] a\n- [ ] b\n", "x")
+	b.says(b.must("git", "push", "-u", "origin", "feat"), "note done-tasks  1 finished")
+	b.commit("docs/x.md", "x\n", "x")
+	b.silent(b.must("git", "push"), "done-tasks")
+}
+
+func TestWorkspaceRoot(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".repokit.yml", "only: [README.md, docs/]\n", "x")
+	b.commit("docs/a.md", "x\n", "x")
+	b.write("app/index.ts", "x\n")
+	b.must("git", "add", ".")
+	b.fails([]string{"BLOCKED only", "app/index.ts"}, "git", "commit", "-m", "x")
+}
+
+func TestOwnHooksAndWorktrees(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "x\n", "x")
+	b.must("git", "config", "core.hooksPath", ".husky")
+	b.write(".husky/pre-commit", "#!/bin/sh\necho own-hook\n")
+	b.must("chmod", "+x", ".husky/pre-commit")
+	b.says(b.commit("b.txt", "x\n", "x"), "own-hook")
+
+	wt := *b
+	wt.dir = filepath.Join(b.home, "wt")
+	b.must("git", "worktree", "add", "-q", "-b", "wt", wt.dir)
+	wt.write("k.txt", token)
+	wt.must("git", "add", ".")
+	wt.fails([]string{"BLOCKED secrets"}, "git", "commit", "-m", "x")
+	sub := *b
+	sub.dir = filepath.Join(b.dir, "deep")
+	b.write("deep/k.txt", token)
+	sub.must("git", "add", ".")
+	sub.fails([]string{"BLOCKED secrets", "deep/k.txt"}, "git", "commit", "-m", "x")
+}
+
+func TestBrokenConfigStopsButStillGuards(t *testing.T) {
+	b := sandbox(t)
+	b.write(".repokit.yml", "chekcs: {}\n")
+	b.write("k.txt", token)
+	b.must("git", "add", ".")
+	b.fails([]string{"BLOCKED secrets"}, "git", "commit", "-m", "x")
+	b.must("git", "rm", "-q", "-f", "--cached", "k.txt")
+	b.fails([]string{"chekcs"}, "git", "commit", "-m", "x")
+	b.write(".repokit.yml", "min_version: 9.0.0\nfuture: 1\n")
+	b.fails([]string{"needs repokit 9.0.0", "repokit update"}, "git", "commit", "-am", "x")
+}
+
+func TestMergeBringsOthersWorkQuietly(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-c", "feat")
+	b.commit("b.ts", "let b = 1\n", "x")
+	b.must("git", "switch", "main")
+	b.commit("src/a.ts", "// @ts-ignore\n", "x")
+	b.must("git", "switch", "feat")
+	b.must("git", "merge", "--no-commit", "main")
+	b.silent(b.must("git", "commit", "-m", "merge"), "note")
+}

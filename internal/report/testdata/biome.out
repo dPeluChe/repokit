@@ -1,0 +1,61 @@
+src/a.ts:1:7 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This variable n is unused.
+  
+  > 1 │ const n: number = "a";
+      │       ^
+    2 │ foo();
+    3 │ export {};
+  
+  i Unused variables are often the result of an incomplete refactoring, typos, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend n with an underscore.
+  
+    1   │ - const·n:·number·=·"a";
+      1 │ + const·_n:·number·=·"a";
+    2 2 │   foo();
+    3 3 │   export {};
+  
+
+src/pago.js:1:5 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This variable total is unused.
+  
+  > 1 │ var total = 1;
+      │     ^^^^^
+    2 │ const b = 2;
+    3 │ cliente();
+  
+  i Unused variables are often the result of an incomplete refactoring, typos, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend total with an underscore.
+  
+    1   │ - var·total·=·1;
+      1 │ + var·_total·=·1;
+    2 2 │   const b = 2;
+    3 3 │   cliente();
+  
+
+src/pago.js:2:7 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This variable b is unused.
+  
+    1 │ var total = 1;
+  > 2 │ const b = 2;
+      │       ^
+    3 │ cliente();
+    4 │ 
+  
+  i Unused variables are often the result of an incomplete refactoring, typos, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend b with an underscore.
+  
+    1 1 │   var total = 1;
+    2   │ - const·b·=·2;
+      2 │ + const·_b·=·2;
+    3 3 │   cliente();
+    4 4 │   
+  
+
+Checked 2 files in 5ms. No fixes applied.
+Found 3 warnings.

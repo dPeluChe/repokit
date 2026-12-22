@@ -1,0 +1,11 @@
+a.py:1:8: F401 [*] `os` imported but unused
+a.py:2:8: F401 [*] `sys` imported but unused
+a.py:7:7: F821 Undefined name `undefined`
+Found 3 errors.
+[*] 2 fixable with the `--fix` option.
+a.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+a.py:1:8: F401 [*] `os` imported but unused
+a.py:2:8: F401 [*] `sys` imported but unused
+a.py:7:7: F821 Undefined name `undefined`
+Found 4 errors.
+[*] 3 fixable with `--fix`.

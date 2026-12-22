@@ -25,17 +25,25 @@ gitleaks as a library leaves one file to install. gitleaks counts config extensi
 variable, so a second config in the same process loses the default rules: each extra config runs
 in a process of its own.
 
-**Git with its default output.** gitleaks reads the text of `git diff`. With `color.ui = always` or
-`diff.noprefix` it finds nothing and says nothing, so repokit sets the format for every git it
-starts.
+**repokit reads the diff, gitleaks only judges the text.** The git reader of gitleaks stops without
+an error at any warning git prints, at a color, or at a file marked `binary` in `.gitattributes`.
+repokit sets git's output format, reads attributes from an empty tree and counts the lines of each
+hunk, so a diff it cannot read is an error and not a clean result.
+
+**A merge is judged by its resolution.** What came from the other branch is already published, and
+the person merging cannot fix it. The scan of a merge is `--remerge-diff` on push and, on commit,
+what neither parent has. A push is compared only with the remote it goes to: what a private remote
+has can still be new to a public one.
 
 **Commands of a clone are not trusted.** The hooks are global and `.repokit.yml` comes with the
 repo: without `repokit trust`, cloning a repo and committing in it would run its author's
-commands. The mark lives in the clone's own git config, which a repo cannot ship.
+commands. The mark lives in the clone's own git config, which a repo cannot ship, and it is a hash
+of the commands: if a pull changes them, they wait for a new `repokit trust`. It does not see a
+change inside what they call, such as a script in `package.json`.
 
 **The commit is fast, the gate is complete.** On commit there are rules and notes, in well under a
-second. The gate runs everything, also on files not committed yet, and shows every problem in one
-run.
+second. The gate runs everything and shows every problem in one run. It
+also looks at what is not committed yet, except new files over 1 MB.
 
 **The scan fails closed, the guard fails open.** If the secret scan cannot finish, the commit
 stops. If the agent guard cannot read a call, the agent keeps working and sees the error: the

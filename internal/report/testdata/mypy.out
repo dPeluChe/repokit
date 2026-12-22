@@ -1,0 +1,6 @@
+Downloading mypy (13.7MiB)
+ Downloading mypy
+Installed 6 packages in 15ms
+a.py:5: error: Incompatible return value type (got "int", expected "str")  [return-value]
+a.py:7: error: Name "undefined" is not defined  [name-defined]
+Found 2 errors in 1 file (checked 1 source file)
