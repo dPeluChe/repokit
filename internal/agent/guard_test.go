@@ -39,6 +39,7 @@ func TestCommandBlocks(t *testing.T) {
 		"git push --mirror",
 		"F=--force; git push $F",
 		"S=; $S git push -f",
+		"${GIT:-git} push -f",
 		"for f in --tags --force; do git push $f; done",
 		"X='push --force'; git $X",
 		"git push {origin,--force}",

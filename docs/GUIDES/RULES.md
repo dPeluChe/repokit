@@ -93,9 +93,12 @@ shell does, so a word inside a commit message or a heredoc does not count. It st
 repos inside, the folder the session works in, the home folder, or anything outside that repo
 or workspace. Temporary folders, caches and what is inside the repo go without a question. It
 follows `cd`, variables, loops, conditions and functions of the same command, and where a command
-may be in two folders it looks at both. A variable set somewhere else, or names that come through
-a pipe to `xargs`, cannot be read: that `rm` passes. A command that nests or repeats too much to
-read it all asks too. If the same command also has something the guard stops, it stops.
+may be in two folders it looks at both. A command that nests or repeats too much to read it all
+asks too. If the same command also has something the guard stops, it stops.
+
+It cannot read a variable set somewhere else, or names that come through a pipe to `xargs`: that
+`rm` passes. Nor does it follow `break 2`, another `IFS`, arrays or `${x/a/b}`, and it takes it
+that a `cd` works unless an `||` follows.
 
 In Claude Code the question is its own permission prompt, in auto mode too. Codex has no such
 prompt, and a session that skips permissions would not stop for it: there the command is

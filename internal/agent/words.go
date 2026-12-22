@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -16,73 +15,7 @@ const (
 	unknown   = "\x00" // what only the shell can tell: a value, or the folder we are in
 	space     = "\x01" // where the shell cuts an unquoted variable into words
 	maxValues = 512    // a word can take, before giving up on it
-	maxDirs   = 64
 )
-
-// state is what running a command can change for the next one.
-type state struct {
-	dirs  []string
-	vars  map[string][]string
-	args  [][]string // of the function we are in
-	funcs map[string][]function
-	over  bool // it left: nothing after it runs
-}
-
-func (s state) fork() state {
-	return state{slices.Clone(s.dirs), maps.Clone(s.vars), slices.Clone(s.args), maps.Clone(s.funcs), s.over}
-}
-
-// nowhere is no way at all: joined with another one, it leaves that one.
-func nowhere() state {
-	return state{vars: map[string][]string{}, funcs: map[string][]function{}, over: true}
-}
-
-func either[T comparable](a, b []T) []T {
-	a = slices.Clone(a)
-	for _, v := range b {
-		if !slices.Contains(a, v) {
-			a = append(a, v)
-		}
-	}
-	return a
-}
-
-// join is where we stand after one of two ways, not knowing which.
-func join(a, b state) state {
-	if b.over {
-		return a
-	}
-	if a.over {
-		return b
-	}
-	out := state{dirs: either(a.dirs, b.dirs), vars: map[string][]string{}, funcs: maps.Clone(a.funcs)}
-	if len(out.dirs) > maxDirs {
-		out.dirs = append(out.dirs[:maxDirs], unknown)
-	}
-	for _, m := range []map[string][]string{a.vars, b.vars} {
-		for name := range m {
-			x, y := a.vars[name], b.vars[name]
-			if len(x) == 0 || len(y) == 0 {
-				y = append(slices.Clone(y), unknown)
-			}
-			out.vars[name] = either(x, y)
-		}
-	}
-	for name, f := range b.funcs {
-		out.funcs[name] = either(out.funcs[name], f)
-	}
-	for i := range max(len(a.args), len(b.args)) {
-		var values []string
-		if i < len(a.args) {
-			values = a.args[i]
-		}
-		if i < len(b.args) {
-			values = either(values, b.args[i])
-		}
-		out.args = append(out.args, values)
-	}
-	return out
-}
 
 func (p *parser) set(a *syntax.Assign) {
 	if a.Append || a.Array != nil || a.Index != nil {
@@ -288,26 +221,72 @@ func (p *parser) expand(w *syntax.Word) []string {
 	return all
 }
 
+// param is what a variable holds, with the few operators that appear in everyday paths.
 func (p *parser) param(e *syntax.ParamExp) []string {
-	plain := e.Param != nil && !e.Length && !e.Width && !e.Excl && e.Index == nil && e.Slice == nil && e.Repl == nil && e.Names == 0
-	if plain && e.Exp != nil {
-		plain = slices.Contains([]syntax.ParExpOperator{syntax.ErrorUnset, syntax.ErrorUnsetOrNull, syntax.DefaultUnset, syntax.DefaultUnsetOrNull}, e.Exp.Op)
+	if e.Param == nil || e.Length || e.Width || e.Excl || e.Index != nil || e.Slice != nil || e.Repl != nil || e.Names != 0 {
+		return []string{unknown}
 	}
-	if plain && e.Param.Value == "PWD" {
-		return p.dirs
+	name := e.Param.Value
+	values := p.vars[name]
+	if name == "PWD" {
+		values = p.dirs
+	} else if i, err := strconv.Atoi(name); err == nil && i > 0 && i <= len(p.args) {
+		values = p.args[i-1]
+	} else if name == "@" || name == "*" {
+		values = slices.Concat(p.args...)
 	}
-	if plain && len(p.args) > 0 {
-		if e.Param.Value == "@" || e.Param.Value == "*" {
-			return slices.Concat(p.args...)
-		}
-		if i, err := strconv.Atoi(e.Param.Value); err == nil && i > 0 && i <= len(p.args) {
-			return p.args[i-1]
-		}
+	if len(values) == 0 {
+		values = []string{unknown}
 	}
-	if plain {
-		if v := p.vars[e.Param.Value]; len(v) > 0 {
-			return v
+	if e.Exp == nil {
+		return values
+	}
+	word := p.expand(e.Exp.Word)
+	switch op := e.Exp.Op; op {
+	case syntax.ErrorUnset, syntax.ErrorUnsetOrNull:
+		return values
+	case syntax.AlternateUnset, syntax.AlternateUnsetOrNull:
+		return append(word, "")
+	case syntax.DefaultUnset, syntax.DefaultUnsetOrNull, syntax.AssignUnset, syntax.AssignUnsetOrNull:
+		empty := func(v string) bool { return v == "" || v == unknown }
+		if slices.ContainsFunc(values, empty) {
+			values = either(word, slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" }))
 		}
+		if op == syntax.AssignUnset || op == syntax.AssignUnsetOrNull {
+			p.vars[name] = values
+		}
+		return values
+	case syntax.RemSmallSuffix, syntax.RemLargeSuffix, syntax.RemSmallPrefix, syntax.RemLargePrefix:
+		var out []string
+		for _, v := range values {
+			for _, w := range word {
+				if strings.Contains(v+w, unknown) {
+					v = unknown
+				} else {
+					v = trim(v, w, op)
+				}
+				out = append(out, v)
+			}
+		}
+		return out
 	}
 	return []string{unknown}
+}
+
+// trim is ${v%w}, ${v%%w}, ${v#w} and ${v##w}. There `*` takes slashes too, unlike in path.Match.
+func trim(v, w string, op syntax.ParExpOperator) string {
+	flat := func(s string) string { return strings.ReplaceAll(s, "/", "\x02") }
+	for n := range len(v) + 1 {
+		if op == syntax.RemLargeSuffix || op == syntax.RemLargePrefix {
+			n = len(v) - n
+		}
+		gone, rest := v[:n], v[n:]
+		if op == syntax.RemSmallSuffix || op == syntax.RemLargeSuffix {
+			rest, gone = v[:len(v)-n], v[len(v)-n:]
+		}
+		if ok, _ := path.Match(flat(w), flat(gone)); ok {
+			return rest
+		}
+	}
+	return v
 }

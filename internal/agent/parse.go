@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"maps"
 	"path"
 	"reflect"
 	"regexp"
@@ -101,26 +102,7 @@ func (p *parser) add(k call) {
 	k.dirs = p.dirs
 	k.off = p.off || slices.Contains(k.env, Off)
 	p.calls = append(p.calls, k)
-	switch k.name() {
-	case "cd", "pushd":
-		p.dirs = p.place.cd(k)
-	case "popd":
-		p.dirs = []string{unknown}
-	case "read", "unset":
-		for _, a := range k.args[1:] {
-			p.vars[a] = []string{unknown}
-		}
-	case "shift":
-		p.args = p.args[min(1, len(p.args)):]
-	case "return":
-		p.back = join(p.back, p.fork())
-		p.over = true
-	case "break", "continue":
-		p.broke = join(p.broke, p.fork())
-		p.over = true
-	case "exit":
-		p.over = true
-	}
+	p.builtin(k)
 }
 
 func (p *parser) parse(src string) {
@@ -375,12 +357,24 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 	k = p.calls[len(p.calls)-1]
 	off := p.off
 	p.off = k.off
+	before := p.fork()
+	var scoped []string // D=x in front counts for this command only
+	for i, e := range k.env {
+		name, value, _ := strings.Cut(e, "=")
+		scoped = append(scoped, name)
+		if i < len(c.Assigns) {
+			p.set(c.Assigns[i])
+		} else { // of `env D=x`
+			p.vars[name] = []string{value}
+		}
+	}
 	switch name := k.name(); {
 	case name == "eval":
 		p.parse(strings.Join(k.args[1:], " "))
 	case isShell(name):
 		p.apart(func() {
 			if i := slices.IndexFunc(k.args, func(a string) bool { return regexp.MustCompile(`^-[a-z]*c$`).MatchString(a) }); i > 0 && i+1 < len(k.args) {
+				p.args = k.full[min(i+3, len(k.full)):] // the word after the script is its $0
 				p.parse(k.args[i+1])
 			}
 			for _, r := range n.Redirs {
@@ -394,6 +388,7 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 	default:
 		p.run(p.funcs[name], k.full[1:])
 	}
+	p.restore(scoped, before)
 	p.off = off
 }
 
@@ -418,13 +413,7 @@ func (p *parser) run(funcs []function, args [][]string) {
 			delete(p.running, f.body)
 			p.state = join(p.state, p.back)
 			p.args = before.args
-			for name := range p.local {
-				if v, ok := before.vars[name]; ok {
-					p.vars[name] = v
-				} else {
-					delete(p.vars, name)
-				}
-			}
+			p.restore(slices.Collect(maps.Keys(p.local)), before)
 		}
 		after = join(after, p.state)
 	}
