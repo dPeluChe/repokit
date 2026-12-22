@@ -35,6 +35,15 @@ and does not report an unknown key.
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
 as `lint-web`, with `when: web/**`.
 
+## A lint that already fails
+
+Do not leave it out: let it fail on new errors only. Linters do this themselves, and better than a
+copy of it here.
+
+- **ESLint** 9.24 or later: `npx eslint . --suppress-all` once. It writes `eslint-suppressions.json`; commit
+  it, and `--prune-suppressions` takes out what gets fixed.
+- **golangci-lint**: `golangci-lint run --new-from-merge-base=main`.
+
 ## Secrets
 
 The rules are the ones of [gitleaks](https://github.com/gitleaks/gitleaks), which is built in, plus

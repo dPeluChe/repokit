@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,18 +28,21 @@ func (l Lowered) String() string {
 const Reasoned = "suppression-reasoned"
 
 var (
-	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$`)
+	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|(^|/)\w*Tests?/|Tests?\.(swift|kt|java|cs)$`)
 	docPath  = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
 	gatePath = regexp.MustCompile(`eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|codecov|coveragerc|package\.json|Makefile|\.ya?ml$|\.toml$`)
 	shPath   = regexp.MustCompile(`\.(sh|bash)$`)
 	tsPath   = regexp.MustCompile(`\.tsx?$`)
 
-	suppress  = regexp.MustCompile(`eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|# *noqa|# *type: *ignore|#!?\[allow\(|// *nolint|@SuppressWarnings|pylint: *disable|rubocop: *disable|swiftlint:disable|biome-ignore|istanbul ignore|c8 ignore|pragma: no cover|shellcheck disable=`)
-	reason    = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
-	anyType   = regexp.MustCompile(`:\s*any\b|\bas any\b|<any>|any\[\]`)
-	comment   = regexp.MustCompile(`(^|\s)//.*$|^\s*/?\*.*$`)
-	skipTest  = regexp.MustCompile(`\.(skip|only)\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|t\.Skip\(|test\.todo\(`)
-	skipAny   = regexp.MustCompile(`\b(describe|it|test|context|suite)\.(skip|only)\(|@pytest\.mark\.(skip|xfail)|@unittest\.skip|#\[ignore\]|@Disabled`)
+	suppress = regexp.MustCompile(`eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|# *noqa|# *type: *ignore|#!?\[allow\(|// *nolint|@SuppressWarnings|pylint: *disable|rubocop: *disable|swiftlint:disable|biome-ignore|istanbul ignore|c8 ignore|pragma: no cover|shellcheck disable=`)
+	reason   = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
+	anyType  = regexp.MustCompile(`:\s*any\b|\bas any\b|<any>|any\[\]`)
+	comment  = regexp.MustCompile(`(^|\s)//.*$|^\s*/?\*.*$`)
+	jsPath   = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+	skipJS   = regexp.MustCompile(`(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|\btest\.todo\(`)
+	skipGo   = regexp.MustCompile(`\bt\.Skip\(`)
+	// named, because .skip( alone is also a page of a query or of a stream
+	skipAny   = regexp.MustCompile(`(^|[^\w.])(describe|it|test|context|suite)(\.(describe|concurrent|sequential|serial|parallel))*\.(skip|only)(\.each)?\(|@pytest\.mark\.(skip|xfail)|@unittest\.skip|#\[ignore\]|@Disabled`)
 	assertion = regexp.MustCompile(`expect\(|assert|\.should|t\.(Error|Fatal)|require\.`)
 	loosened  = regexp.MustCompile(`"(strict|noImplicitAny|strictNullChecks)"\s*:\s*false`)
 	softGate  = regexp.MustCompile(`continue-on-error:\s*true|(lint|test|check|tsc|mypy|ruff|clippy|vet|audit|build)\b.*\|\| *true|--passWithNoTests|--max-warnings[= ]*-1`)
@@ -50,7 +54,7 @@ var (
 	lowerIsBar = regexp.MustCompile(`(?i)max|limit|budget|cap|complexity|depth|warnings|file_lines`)
 	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
 	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off|[012])["']?\s*([,\]].*)?$`)
-	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)`)
+	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))?`)
 )
 
 const lostAssertions = 3 // fewer is a refactor
@@ -161,7 +165,11 @@ func (b *bar) added(s string) {
 	if tsPath.MatchString(b.file) && !strings.HasSuffix(b.file, ".d.ts") && anyType.MatchString(comment.ReplaceAllString(s, "")) {
 		b.emit("any", s)
 	}
-	if b.test && skipTest.MatchString(s) || skipAny.MatchString(s) {
+	live := comment.ReplaceAllString(s, "")
+	if path.Ext(b.file) == ".py" && strings.HasPrefix(strings.TrimSpace(s), "#") {
+		live = ""
+	}
+	if b.test && (jsPath.MatchString(b.file) && skipJS.MatchString(live) || skipGo.MatchString(live)) || skipAny.MatchString(live) {
 		b.emit("test-skipped", s)
 	}
 	if b.test && assertion.MatchString(s) {
@@ -218,4 +226,75 @@ func level(s string) (string, int) {
 		return m[1], 1
 	}
 	return m[1], 0
+}
+
+// addedLines are the ranges of new lines of each file in a -U0 diff.
+func addedLines(diff string) map[string][][2]int {
+	out, file := map[string][][2]int{}, ""
+	for l := range strings.SplitSeq(diff, "\n") {
+		if name, ok := strings.CutPrefix(l, "+++ "); ok {
+			file = strings.TrimPrefix(strings.TrimSuffix(name, "\t"), "b/")
+		} else if m := hunk.FindStringSubmatch(l); m != nil {
+			first, _ := strconv.Atoi(m[1])
+			n := 1
+			if m[2] != "" {
+				n, _ = strconv.Atoi(m[2])
+			}
+			if n > 0 {
+				out[file] = append(out[file], [2]int{first, first + n - 1})
+			}
+		}
+	}
+	return out
+}
+
+// testCase is the line that starts a test in each language.
+var testCase = map[string]*regexp.Regexp{
+	"js":     regexp.MustCompile("^\\s*(it|test)(\\.(only|skip|todo|fixme|fail|fails|failing|concurrent|sequential|serial))*\\(\\s*['\"`]"),
+	".go":    regexp.MustCompile(`^func (\(\w+ \*?\w+\) )?Test([^a-z]\w*)?\(`),
+	".py":    regexp.MustCompile(`^\s*(async )?def test_`),
+	".rs":    regexp.MustCompile(`^\s*#\[(\w+::)?test\b`),
+	".swift": regexp.MustCompile(`\bfunc test\w*\(\s*\)|^\s*@Test\b`),
+	".java":  junit,
+	".kt":    junit,
+	".cs":    regexp.MustCompile(`^\s*\[(Fact|Theory|Test|TestCase|TestMethod)\b`),
+	".bats":  regexp.MustCompile(`^@test `),
+}
+
+var junit = regexp.MustCompile(`^\s*@(Test|ParameterizedTest|RepeatedTest)\b`)
+
+func startsTest(file, line string) bool {
+	kind := path.Ext(file)
+	if jsPath.MatchString(file) {
+		kind = "js"
+	}
+	re := testCase[kind]
+	return re != nil && testPath.MatchString(file) && re.MatchString(line)
+}
+
+// FewerTests says when a branch leaves fewer tests than it found, and where they were.
+func FewerTests(diff string) (gone int, where []string) {
+	lost, file := map[string]int{}, ""
+	for l := range strings.SplitSeq(diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
+			if name := strings.TrimSuffix(l[4:], "\t"); name != "/dev/null" {
+				file = name[min(2, len(name)):] // a/ or b/
+			}
+		case l == "" || !startsTest(file, l[1:]):
+		case l[0] == '-':
+			lost[file]++
+			gone++
+		case l[0] == '+':
+			lost[file]--
+			gone--
+		}
+	}
+	for f, n := range lost {
+		if n > 0 {
+			where = append(where, fmt.Sprintf("%s  %d fewer", f, n))
+		}
+	}
+	slices.Sort(where)
+	return gone, where
 }

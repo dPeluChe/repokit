@@ -9,6 +9,10 @@
 - The agent guard asks the person before a recursive `rm` of a whole repo, its `.git`, the home folder or
   anything outside the repo or workspace. It also stops `gh repo delete`, `gh pr merge --admin` and deleting
   a remote branch with `gh api`. In Claude Code, `REPOKIT_GUARD=off` now needs the person's yes too.
+- The gate notes two more things: errors that a branch catches and says nothing about (`swallowed-errors`),
+  and how many tests there are fewer than before it. Neither blocks. `AppTests/` and `LoginTests.swift` now
+  count as tests, so deleting one blocks like in any other language.
+- `repokit setup` says how to start with a lint that already fails: on new errors only.
 - `repokit doctor --lint` also proves Go, Swift and shell. It runs `lint` and every `lint-...` check,
   proves each package that has its own `when`, and works with a lint that asks git for its files. A
   language that is a small part of the code, such as the two scripts of a web app, is only a note.

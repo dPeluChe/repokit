@@ -67,6 +67,16 @@ turn it still follows. A reminder that repeats itself is ignored, so it speaks o
 change to code, and any error inside it is silence. The names of the checks are shown only in a clone somebody
 trusted: they are text from the repo, and the agent would read them as instructions.
 
+**The guard asks, it does not forbid, when the folder is the question.** Agents delete build folders and
+temporary files all day, and a guard that stops that gets turned off. So a recursive `rm` is judged by
+where it lands: inside the repo or workspace, a temporary folder or a cache it passes, and anywhere else
+the person decides. To know where it lands, the guard follows the command as the shell would: folders,
+variables, functions. What it cannot know, such as a path that another command prints, passes, and
+[RULES.md](../GUIDES/RULES.md) lists those cases. Codex has no question to ask, so there it blocks.
+
+**Linters keep their own debt.** ESLint and golangci-lint already fail on new errors only. A baseline in
+repokit would be a second copy of that, matched worse, so `repokit setup` says how to use theirs.
+
 **The scan fails closed, the guard fails open.** If the secret scan cannot finish, the commit
 stops. If the agent guard cannot read a call, the agent keeps working and sees the error: the
 hooks are still behind it.

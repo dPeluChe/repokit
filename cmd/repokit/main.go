@@ -34,7 +34,7 @@ This repo
 
 This machine
   install [--agents]   register the git hooks for every repo; --agents also adds the
-                       guard to Claude Code and Codex
+                       guard and the reminders to Claude Code and Codex
   uninstall            take both out
   update               get the latest version (it also happens once a day, on push)
   repos [folder]       which repos use repokit, flowkit or nothing

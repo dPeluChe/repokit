@@ -14,6 +14,7 @@
 | `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
 | `doc-links` | gate | Note: what this branch broke in a doc: a link that now points at nothing, or a path or command it took away | Yes |
 | `orphans` | gate | Note: a file that nobody uses, new or in use before this branch | Yes |
+| `swallowed-errors` | gate | Note: this branch adds a `catch` or `except` that says nothing. See below | Yes |
 | `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
 A note never stops anything. During a merge there are no notes.
@@ -39,6 +40,17 @@ for the ways that happens:
 | `config` | A check removed, changed or no longer run, or a rule turned off, in `.repokit.yml` itself |
 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
+
+The gate also adds up the tests of the whole branch and notes when there are fewer than before, and in
+which files. That does not block: joining tests is a normal refactor. It counts them in JavaScript,
+TypeScript, Python, Go, Rust, Swift, Java, Kotlin, C# and Bats.
+
+## swallowed-errors
+
+An empty `catch {}` or `.catch(() => {})`, and in Python an `except:` or `except Exception:` with only a
+`pass`. An error nobody hears about is found later, by a user. Handle it, report it, or write in a comment
+inside why it can be ignored: the comment is enough for the rule. It leaves out tests, compiled files,
+browser storage and cleaning up (`unlink`, `close`, `kill`), and code that only moved.
 
 ## Orphans
 
