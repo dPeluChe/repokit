@@ -66,17 +66,8 @@ func loadedByName(f string) bool {
 	if rootNames[stem] {
 		return true
 	}
-	switch ext {
-	case ".json", ".jsonc":
-		return rootJSON[stem] || routes.MatchString(f)
-	case ".yml", ".yaml":
-		return rootYAML[stem] || routes.MatchString(f)
-	case ".py":
-		return rootPython[stem]
-	case ".rs":
-		return rootRust[stem]
-	}
-	return routes.MatchString(f)
+	byExt := map[string]map[string]bool{".json": rootJSON, ".jsonc": rootJSON, ".yml": rootYAML, ".yaml": rootYAML, ".py": rootPython, ".rs": rootRust}
+	return byExt[ext][stem] || routes.MatchString(f)
 }
 
 var (

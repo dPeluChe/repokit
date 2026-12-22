@@ -78,7 +78,7 @@ func TestOrphans(t *testing.T) {
 			files: map[string]string{
 				"pyproject.toml": "[project]\nname='x'\n[project.scripts]\nx='app.main:run'", "app/__init__.py": "",
 				"app/main.py": "from .db import query\nfrom app.core import (\n  a,\n  b,\n)\n", "app/db/__init__.py": "", "app/db/query.py": "",
-				"app/core/a.py": "", "app/core/b.py": "", "app/old.py": "",
+				"app/core/a.py": "", "app/core/b.py": "", "app/old.py": "", "app/management/commands/doit.py": "",
 			},
 			want: map[string]Why{"app/old.py": Nobody},
 		},
@@ -86,7 +86,7 @@ func TestOrphans(t *testing.T) {
 			files: map[string]string{
 				"go.mod": "module example.org/x\n", "main.go": "package main\nimport \"example.org/x/internal/a\"\n",
 				"internal/a/a.go": "package a\n", "internal/b/b.go": "package b\n", "internal/b/b_test.go": "package b\n",
-				"r/Cargo.toml": "", "r/src/main.rs": "mod used;\n", "r/src/used.rs": "", "r/src/lost.rs": "",
+				"r/Cargo.toml": "", "r/src/main.rs": "mod used;\n", "r/src/used.rs": "", "r/src/lost.rs": "", "r/src/bin/tool.rs": "",
 			},
 			want: map[string]Why{"internal/b/b.go": Nobody, "r/src/lost.rs": Nobody},
 		},

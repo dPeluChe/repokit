@@ -79,11 +79,20 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	modes, err := gitx.Files(t.root, "ls-tree", "-r", "-z", "--full-tree", commit)
+	if err != nil {
+		return nil, err
+	}
+	links := map[string]bool{}
+	for _, l := range modes {
+		if mode, f, _ := strings.Cut(l, "\t"); strings.HasPrefix(mode, "120000 ") {
+			links[f] = true
+		}
+	}
 	old := empty(t.root)
 	for i, f := range changed {
 		if text, was := blobs[specs[i]]; was {
-			j, is := t.index[f]
-			old.add(f, text, is && t.links[j])
+			old.add(f, text, links[f])
 		}
 	}
 	for i, f := range t.Files {
