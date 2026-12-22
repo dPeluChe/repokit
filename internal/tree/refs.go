@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"net/url"
 	"path"
 	"regexp"
 	"runtime"
@@ -16,9 +17,8 @@ var (
 	styles   = regexp.MustCompile(`\.(css|scss|sass|less|styl)$`)
 	settings = regexp.MustCompile(`(^|/)[^/]+\.config\.[^/]+$|(^|/)([jt]sconfig|\.eslintrc|\.prettierrc)[^/]*$`)
 	// they name files to leave them out, or to list them all
-	lists = regexp.MustCompile(`(^|/)(\.[^/]*ignore|CODEOWNERS|\.repokit\.yml|\.gitattributes|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|[^/]+\.map)$|_generated/|\.gen\.[^/]+$|(^|/)TASK_[^/]*\.md$`)
+	lists = regexp.MustCompile(`(^|/)(\.[^/]*ignore|CODEOWNERS|\.repokit\.yml|\.gitattributes|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|[^/]+\.map)$`)
 
-	anyPath   = regexp.MustCompile(`[\w@~#$.+%\-\x{80}-\x{10ffff}]+(?:/[\w@~#$.+%\-\x{80}-\x{10ffff}]+)*`)
 	quoted    = regexp.MustCompile("[\"'`]([^\"'`\\s]{1,300})[\"'`]")
 	inserted  = regexp.MustCompile(`\$\{[^}]*\}`)
 	built     = regexp.MustCompile(`[\w./%\-]*%[\w./%\-]*\.\w+`) // $DIR/$name.json, each variable as a %
@@ -32,10 +32,42 @@ var (
 	codeExt   = regexp.MustCompile(`\.([cm]?[jt]sx?|vue|svelte|astro|py|rs|dart|scss|sass|css|less|json|mdx?)$`)
 	base      = regexp.MustCompile(`\bbase:\s*["'` + "`" + `]([^"'` + "`" + `\s]+)["'` + "`" + `]`)
 	shellGlob = regexp.MustCompile(`[\w./\-]+/[\w.\-]*\*[\w.*/\-]*`)
-	// what code says when it opens a whole folder
-	readsAll = regexp.MustCompile(`(?i)readdir|listdir|scandir|iterdir|\bglob|\bwalk|ReadDir|WalkDir|fast-glob|contentsOfDirectory|express\.static|FileResponse|StaticFiles`)
-	jsExt    = regexp.MustCompile(`\.[cm]?jsx?$`)
+	jsExt     = regexp.MustCompile(`\.[cm]?jsx?$`)
 )
+
+// readsAll: what code says, in lower case, when it opens a whole folder.
+var (
+	readsAll  = []string{"readdir", "listdir", "scandir", "iterdir", "walkdir", "contentsofdirectory", "express.static", "fileresponse", "staticfiles"}
+	globWords = regexp.MustCompile(`\b(glob|walk)`)
+)
+
+func opensFolders(text string) bool {
+	text = strings.ToLower(text)
+	return slices.ContainsFunc(readsAll, func(w string) bool { return strings.Contains(text, w) }) ||
+		(strings.Contains(text, "glob") || strings.Contains(text, "walk")) && globWords.MatchString(text)
+}
+
+var pathByte = func() (is [256]bool) {
+	for c := range is {
+		is[c] = c >= 0x80 || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_@~#$.+%-", byte(c)) >= 0
+	}
+	return is
+}()
+
+// paths are the words of a text that can be a path. It reads every byte of the repo, and a
+// regexp takes ten times longer.
+func paths(text string, yield func(string)) {
+	for i := 0; i < len(text); i++ {
+		if !pathByte[text[i]] {
+			continue
+		}
+		start := i
+		for i < len(text) && (pathByte[text[i]] || text[i] == '/' && i+1 < len(text) && pathByte[text[i+1]]) {
+			i++
+		}
+		yield(text[start:i])
+	}
+}
 
 // graph says who names whom. names has every tail of every path: "c.ts", "b/c.ts", "b/c".
 type graph struct {
@@ -45,10 +77,11 @@ type graph struct {
 	from    []map[int]bool      // file -> the files that name it
 	reads   map[string]int      // folder -> a file that names the folder itself
 	globs   sync.Map            // pattern -> []int
+	modules map[int]bool        // what module answered
 }
 
 func newGraph(t *Tree) *graph {
-	g := &graph{Tree: t, names: map[string][]int{}, folders: map[string][]string{}, from: make([]map[int]bool, len(t.Files)), reads: map[string]int{}}
+	g := &graph{Tree: t, names: map[string][]int{}, folders: map[string][]string{}, from: make([]map[int]bool, len(t.Files)), reads: map[string]int{}, modules: map[int]bool{}}
 	for i, f := range t.Files {
 		g.from[i] = map[int]bool{}
 		keys := []string{f}
@@ -91,14 +124,14 @@ func (g *graph) scanAll() {
 	free := make(chan struct{}, runtime.NumCPU())
 	for i, text := range g.text {
 		f := g.Files[i]
-		if lists.MatchString(f) || history.MatchString(f) {
+		if g.silent(f) {
 			continue
 		}
 		wg.Add(1)
 		free <- struct{}{}
 		go func() {
 			defer func() { <-free; wg.Done() }()
-			s := &scan{graph: g, f: f, text: text}
+			s := &scan{graph: g, f: f, text: text, doc: doc.MatchString(f), settings: settings.MatchString(f)}
 			s.all()
 			mu.Lock()
 			defer mu.Unlock()
@@ -117,12 +150,28 @@ func (g *graph) scanAll() {
 	wg.Wait()
 }
 
+// silent files name others and use none.
+func (g *graph) silent(f string) bool {
+	return lists.MatchString(f) || history.MatchString(f) || generated.MatchString(f) || taskFile.MatchString(f)
+}
+
 // scan is what one file names.
 type scan struct {
 	*graph
-	f, text string
-	found   []int
-	opens   []string
+	f, text       string
+	doc, settings bool
+	found         []int
+	opens         []string // folders whose files it may read without their names
+	reader        *bool
+}
+
+// isReader is asked only when the file names a folder: most never do.
+func (s *scan) isReader() bool {
+	if s.reader == nil {
+		is := s.doc || opensFolders(s.text)
+		s.reader = &is
+	}
+	return *s.reader
 }
 
 func (s *scan) add(to []int) bool {
@@ -132,16 +181,18 @@ func (s *scan) add(to []int) bool {
 
 func (s *scan) all() {
 	f, text := s.f, s.text
-	for _, ref := range anyPath.FindAllString(text, -1) {
+	paths(text, func(ref string) {
 		if ref = strings.TrimRight(ref, ".-"); strings.ContainsAny(ref, "./") {
 			s.name(ref)
-			if doc.MatchString(f) && strings.Contains(ref, "/") {
+			if s.doc && strings.Contains(ref, "/") {
 				s.folder(ref)
 			}
 		}
-	}
-	for _, m := range convexRun.FindAllStringSubmatch(text, -1) {
-		s.add(s.names["convex/"+m[1]])
+	})
+	if strings.Contains(text, "convex run") {
+		for _, m := range convexRun.FindAllStringSubmatch(text, -1) {
+			s.add(s.names["convex/"+m[1]])
+		}
 	}
 	if script.MatchString(f) || strings.HasSuffix(f, "package.json") {
 		for _, ref := range shellGlob.FindAllString(text, -1) {
@@ -160,7 +211,7 @@ func (s *scan) all() {
 		}
 	}
 	switch {
-	case webCode.MatchString(f):
+	case webCode.MatchString(f) && len(s.folders["convex"]) > 0:
 		for _, m := range convexAPI.FindAllStringSubmatch(text, -1) {
 			for p := "convex" + strings.ReplaceAll(m[1], ".", "/"); p != "convex" && !s.add(s.names[p]); {
 				p = path.Dir(p)
@@ -184,16 +235,26 @@ func (s *scan) all() {
 func (s *scan) quoted(ref string, code bool) {
 	switch {
 	case !strings.Contains(ref, "*"):
-		if s.name(ref); !settings.MatchString(s.f) {
+		if s.name(ref); !s.settings {
 			s.folder(ref)
 		}
 	case strings.HasPrefix(path.Base(s.f), "content.config."): // Astro resolves it from the root
 		for _, b := range base.FindAllStringSubmatch(s.text, -1) {
 			s.glob("", path.Join(b[1], ref))
 		}
-	case code && !settings.MatchString(s.f):
+	case code && !s.settings:
 		s.glob(s.f, ref)
 	}
+}
+
+// decoded undoes %20 and the like; what is not an encoded URL stays as it is.
+func decoded(ref string) string {
+	if strings.Contains(ref, "%") {
+		if plain, err := url.PathUnescape(ref); err == nil {
+			return plain
+		}
+	}
+	return ref
 }
 
 // name follows one reference: from the folder of the file first, then the longest tail of it
@@ -203,7 +264,7 @@ func (s *scan) name(ref string) {
 	if at := strings.LastIndex(ref, "#"); at > 0 {
 		ref = ref[:at]
 	}
-	ref = strings.ReplaceAll(ref, "%20", " ")
+	ref = decoded(ref)
 	alias := slices.ContainsFunc([]string{"./", "../", "@/", "~/", "/", "$lib/", "#"}, func(p string) bool { return strings.HasPrefix(ref, p) })
 	plain := path.Join(".", strings.TrimLeft(strings.TrimPrefix(ref, "$lib/"), "@~#/"))
 	for strings.HasPrefix(plain, "../") {
@@ -269,7 +330,7 @@ func (s *scan) folder(ref string) {
 			}
 		}
 	}
-	if len(found) > 0 && (doc.MatchString(s.f) || readsAll.MatchString(s.text)) {
+	if len(found) > 0 && s.isReader() {
 		s.opens = append(s.opens, found...)
 	}
 }
@@ -344,16 +405,23 @@ func (s *scan) python() {
 
 // oddNames looks for the names no pattern above can read, such as "my photo (1).png".
 func (g *graph) oddNames() {
+	var read []int
 	for to, f := range g.Files {
 		base := path.Base(f)
 		if len(g.from[to]) > 0 || !strings.ContainsAny(base, " ()[]{}&,;'!=") {
 			continue
 		}
+		if read == nil {
+			for i := range g.text {
+				if !g.silent(g.Files[i]) {
+					read = append(read, i)
+				}
+			}
+		}
 		spaces := strings.ReplaceAll(base, " ", "%20")
-		escaped := strings.NewReplacer("(", "%28", ")", "%29").Replace(spaces)
-		for i, text := range g.text {
-			if i != to && !lists.MatchString(g.Files[i]) && !history.MatchString(g.Files[i]) &&
-				(strings.Contains(text, base) || strings.Contains(text, spaces) || strings.Contains(text, escaped)) {
+		spelled := slices.Compact([]string{base, spaces})
+		for _, i := range read {
+			if i != to && slices.ContainsFunc(spelled, func(s string) bool { return strings.Contains(g.text[i], s) }) {
 				g.from[to][i] = true
 			}
 		}

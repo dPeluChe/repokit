@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -129,7 +128,10 @@ func run(args []string) error {
 	h := hooks.Hook{Root: root, Version: version, Out: os.Stderr}
 	switch cmd {
 	case "hook":
-		return remember(root, os.Stderr, "repokit "+strings.Join(append([]string{"hook"}, args[:min(1, len(args))]...), " "), func(w io.Writer) error { h.Out = w; return hook(h, args) })
+		if len(args) == 0 {
+			return errors.New("missing hook name")
+		}
+		return remember(root, os.Stderr, "repokit hook "+args[0], func(w io.Writer) error { h.Out = w; return hook(h, args) })
 	case "setup":
 		return noMore(args, func() error { return setup(root) })
 	case "docs":
@@ -177,9 +179,6 @@ func noMore(args []string, do func() error) error {
 }
 
 func hook(h hooks.Hook, args []string) error {
-	if len(args) == 0 {
-		return errors.New("missing hook name")
-	}
 	switch {
 	case args[0] == "pre-commit":
 		return h.PreCommit()

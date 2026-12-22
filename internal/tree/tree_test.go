@@ -67,6 +67,13 @@ func TestOrphans(t *testing.T) {
 			keep: []string{"press/**"},
 			want: map[string]Why{"docs/lost.md": Nobody},
 		},
+		"odd names and encoded URLs": {
+			files: map[string]string{
+				"index.html":       `<img src="a/img%5Bfinal%5D.png"><img src="a/my%20photo%20(1).png"><img src="a/x%28y%29.png">`,
+				"a/img[final].png": "", "a/my photo (1).png": "", "a/x(y).png": "", "a/z(y).png": "",
+			},
+			want: map[string]Why{"a/z(y).png": Nobody},
+		},
 		"python": {
 			files: map[string]string{
 				"pyproject.toml": "[project]\nname='x'\n[project.scripts]\nx='app.main:run'", "app/__init__.py": "",
@@ -111,10 +118,11 @@ func TestOrphans(t *testing.T) {
 
 func TestDocs(t *testing.T) {
 	tr := repo(t, map[string]string{
-		"package.json": `{"scripts":{"dev":"x"}}`, "Makefile": "up down: x\n\techo\n", "src/a.ts": "", "docs/Guide.md": "",
+		"package.json": `{"scripts":{"dev":"x"}}`, "Makefile": "up down: x\n\techo\n", "src/a.ts": "", "docs/Guide.md": "", "docs/f(x).md": "", "docs/g[1].md": "", "docs/h i.md": "",
 		"README.md": strings.Join([]string{
 			"[ok](docs/Guide.md#top) [web](https://x.org/a.md) [gone](docs/GONE.md) [case](docs/guide.md)",
 			"`npm run dev` `npm run nope` `make up` `make nope` `src/a.ts` `src/b.ts` `other/x.ts`",
+			"[a](docs/f%28x%29.md) [b](docs/f(x).md) [c](docs/g%5B1%5D.md) [d](<docs/h i.md>) [e](docs/h%20i.md \"title\")",
 			"````", "```", "[in code](nope.md)", "```", "[in code](nope.md)", "````", "`[span](nope.md)`",
 		}, "\n"),
 		"docs/JOURNAL/2611.md":   "[old](gone.md)",

@@ -4,9 +4,7 @@ package runner
 import (
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -58,11 +56,8 @@ func seconds(t time.Time) string { return fmt.Sprintf("%.0fs", time.Since(t).Sec
 
 // The log lives in the git folder: never in a commit, and replaced on every run.
 func save(root, name string, out []byte) string {
-	p, err := gitx.Path(root, "repokit/"+unsafeName.ReplaceAllString(name, "_")+".log")
+	p, err := gitx.Save(root, "repokit/"+unsafeName.ReplaceAllString(name, "_")+".log", out)
 	if err != nil {
-		return ""
-	}
-	if os.MkdirAll(filepath.Dir(p), 0o755) != nil || os.WriteFile(p, out, 0o600) != nil {
 		return ""
 	}
 	return p

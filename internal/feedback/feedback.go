@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +34,7 @@ func File() (string, error) {
 }
 
 func Add(e Entry) (int, error) {
+	e.When = time.Now().Format(time.DateTime)
 	file, err := File()
 	if err != nil {
 		return 0, err
@@ -47,22 +50,19 @@ func Add(e Entry) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		return 0, errors.Join(err, f.Close())
-	}
-	if err := f.Close(); err != nil {
+	_, err = f.Write(append(b, '\n'))
+	end, seekErr := f.Seek(0, io.SeekCurrent) // after this line, also when somebody else writes now
+	if err := errors.Join(err, seekErr, f.Close()); err != nil {
 		return 0, err
 	}
-	all, err := All()
-	for _, a := range all {
-		if a.When == e.When && a.Text == e.Text {
-			return a.ID, err
-		}
-	}
-	return 0, err
+	all, err := read(end)
+	return len(all), err
 }
 
-func All() ([]Entry, error) {
+func All() ([]Entry, error) { return read(math.MaxInt64) }
+
+// read takes the first bytes of the file.
+func read(end int64) ([]Entry, error) {
 	file, err := File()
 	if err != nil {
 		return nil, err
@@ -76,12 +76,12 @@ func All() ([]Entry, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var all []Entry
-	s := bufio.NewScanner(f)
+	s := bufio.NewScanner(io.LimitReader(f, end))
 	s.Buffer(nil, 1<<20)
 	for n := 1; s.Scan(); n++ {
 		var e Entry
-		if err := json.Unmarshal(s.Bytes(), &e); err != nil {
-			return nil, fmt.Errorf("%s:%d: %w", file, n, err)
+		if json.Unmarshal(s.Bytes(), &e) != nil {
+			e = Entry{Text: fmt.Sprintf("(line %d of the file cannot be read)", n)} // the rest still can
 		}
 		if e.Done == 0 {
 			e.ID = len(all) + 1
@@ -95,26 +95,18 @@ func All() ([]Entry, error) {
 
 const recent = time.Hour
 
-func lastFile(root string) string {
-	p, err := gitx.Path(root, "repokit/last-block.txt")
-	if err != nil {
-		return ""
-	}
-	return p
-}
+const lastFile = "repokit/last-block.txt"
 
 // Remember keeps the last thing repokit stopped in this clone.
 func Remember(root, command, output string) {
-	if p := lastFile(root); p != "" && os.MkdirAll(filepath.Dir(p), 0o755) == nil {
-		_ = os.WriteFile(p, []byte(command+"\n"+output), 0o600)
-	}
+	_, _ = gitx.Save(root, lastFile, []byte(command+"\n"+output)) // feedback works without it
 }
 
 const maxBlock = 12
 
 // LastBlock is what repokit stopped here in the last hour, cut to its first lines.
 func LastBlock(root string) string {
-	p := lastFile(root)
+	p, _ := gitx.Path(root, lastFile)
 	info, err := os.Stat(p)
 	if err != nil || time.Since(info.ModTime()) > recent {
 		return ""

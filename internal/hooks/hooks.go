@@ -15,6 +15,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/migrate"
+	"github.com/dPeluChe/repokit/internal/report"
 	"github.com/dPeluChe/repokit/internal/rules"
 	"github.com/dPeluChe/repokit/internal/runner"
 	"github.com/dPeluChe/repokit/internal/secrets"
@@ -33,25 +34,15 @@ func (h Hook) say(format string, a ...any) { fmt.Fprintf(h.Out, "repokit: "+form
 
 func (h Hook) note(rule, why string, lines []string) {
 	fmt.Fprintf(h.Out, "note %s  %s\n", rule, why)
-	h.list(lines)
+	report.List(h.Out, lines, maxListed)
 }
 
 func (h Hook) block(rule, why string, lines []string) {
 	fmt.Fprintf(h.Out, "BLOCKED %s  %s\n", rule, why)
-	h.list(lines)
+	report.List(h.Out, lines, maxListed)
 }
 
 const maxListed = 10
-
-func (h Hook) list(lines []string) {
-	for i, l := range lines {
-		if i == maxListed {
-			fmt.Fprintf(h.Out, "  ... %d more\n", len(lines)-i)
-			return
-		}
-		fmt.Fprintf(h.Out, "  %s\n", l)
-	}
-}
 
 func (h Hook) PreCommit() error {
 	cfg, cfgErr := config.Load(h.Root, h.Version)
@@ -380,8 +371,7 @@ func (h Hook) firstToday(name string) bool {
 	if b, _ := os.ReadFile(p); string(b) == today {
 		return false
 	}
-	_ = os.MkdirAll(path.Dir(p), 0o755)
-	_ = os.WriteFile(p, []byte(today), 0o600)
+	_, _ = gitx.Save(h.Root, "repokit/"+name, []byte(today)) // it only means one more reminder
 	return true
 }
 

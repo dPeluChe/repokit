@@ -12,8 +12,8 @@
 | `lockfile` | commit | Note: a new linter version can leave files out | Yes |
 | `docs` | push | Note: code changed and no `.md` did | Yes |
 | `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
-| `doc-links` | gate | Note: a doc this branch changed, or that points at something it removed, has a link or command that is not there | Yes |
-| `orphans` | gate | Note: nobody uses a file that this branch adds, changes or stops importing | Yes |
+| `doc-links` | gate | Note: a link or command in a doc that was fine before this branch and now points at nothing | Yes |
+| `orphans` | gate | Note: a file that nobody uses, new or in use before this branch | Yes |
 
 A note never stops anything. During a merge there are no notes.
 

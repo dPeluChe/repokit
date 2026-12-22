@@ -3,6 +3,7 @@ package detect
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/tree"
 )
 
 func Exists(root, name string) bool {
@@ -35,9 +37,13 @@ func Checks(root string) (checks []config.Check, source string) {
 	for _, dir := range Projects(root) {
 		found, stack := stacks(filepath.Join(root, dir))
 		for _, c := range found {
-			c.Name += "-" + strings.ReplaceAll(dir, "/", "-")
+			name := c.Name + "-" + strings.ReplaceAll(dir, "/", "-")
+			c.Name = name
+			for n := 2; slices.ContainsFunc(checks, func(o config.Check) bool { return o.Name == c.Name }); n++ {
+				c.Name = fmt.Sprintf("%s-%d", name, n) // a/b and a-b
+			}
 			c.Cmd = "cd " + quote(dir) + " && " + c.Cmd
-			c.When = dir + "/**"
+			c.When = globSign.ReplaceAllString(dir, `\$0`) + "/**"
 			checks = append(checks, c)
 		}
 		if len(found) > 0 {
@@ -59,9 +65,9 @@ func Member(root, dir string) bool {
 
 // Projects are the folders that hold a project of their own, outermost first.
 func Projects(root string) (dirs []string) {
-	files, _ := gitx.Files(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	files, _ := gitx.AllFiles(root)
 	for _, f := range files {
-		if m := manifest.FindStringSubmatch(f); m != nil && !notOurs.MatchString("/"+f) && !slices.Contains(dirs, m[1]) {
+		if m := manifest.FindStringSubmatch(f); m != nil && !tree.Borrowed(f) && !aside.MatchString(f) && !slices.Contains(dirs, m[1]) {
 			dirs = append(dirs, m[1])
 		}
 	}
@@ -75,14 +81,18 @@ func Projects(root string) (dirs []string) {
 	return out
 }
 
-var notOurs = regexp.MustCompile(`/(node_modules|vendor|templates?|_template|examples?|fixtures?|testdata|evals?|\.[^/]+)/`)
+var (
+	aside     = regexp.MustCompile(`(^|/)(examples?|\.[^/]+)/`)
+	globSign  = regexp.MustCompile(`[\\*?\[\]{}]`)
+	plainName = regexp.MustCompile(`^[\w./@-]+$`)
+)
 
 // quote leaves plain names alone: the command is read by people.
 func quote(s string) string {
-	if regexp.MustCompile(`^[\w./@-]+$`).MatchString(s) {
+	if plainName.MatchString(s) {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return gitx.Quote(s)
 }
 
 func stacks(root string) (checks []config.Check, source string) {

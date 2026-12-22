@@ -51,7 +51,7 @@ func Orphans(t *Tree, keep []string) Result {
 	for i, f := range t.Files {
 		kept := slices.ContainsFunc(keep, func(p string) bool { return config.Match(p, f) })
 		switch {
-		case kept || t.links[i] || t.isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
+		case kept || t.links[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
 			inUse[i] = true
 		case unknown.MatchString(f):
 			r.Unknown[path.Ext(f)]++
@@ -98,9 +98,17 @@ func (g *graph) uses(from, to int) bool {
 }
 
 func (g *graph) module(i int) bool {
-	f := g.Files[i]
+	is, known := g.modules[i]
+	if !known {
+		is = isModule(g.Files[i], g.text[i])
+		g.modules[i] = is
+	}
+	return is
+}
+
+func isModule(f, text string) bool {
 	return (webCode.MatchString(f) && !strings.HasSuffix(f, ".mdx") || styles.MatchString(f) || strings.HasSuffix(f, ".py") || strings.HasSuffix(f, ".rs")) &&
-		!script.MatchString(f) && !strings.Contains("/"+f, "/convex/") && !byHand.MatchString(g.text[i])
+		!script.MatchString(f) && !strings.Contains("/"+f, "/convex/") && !byHand.MatchString(text)
 }
 
 func (g *graph) explain(i int, f string, judged []bool) Orphan {
@@ -151,10 +159,8 @@ func (g *graph) goPackages() map[string]bool {
 		}
 		for _, m := range goImport.FindAllStringSubmatch(text, -1) {
 			tails(m[1], func(tail string) {
-				for _, d := range g.folders[tail] {
-					if d == tail && d != dir {
-						used[d] = true
-					}
+				if g.dirs[tail] && tail != dir {
+					used[tail] = true
 				}
 			})
 		}

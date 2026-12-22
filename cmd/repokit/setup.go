@@ -55,20 +55,23 @@ func setup(root string) error {
 	if err != nil {
 		return err
 	}
+	known := cfg
 	if cfg != nil {
 		fmt.Printf("\nThis repo already has %s: %s\n", config.File, list(names(cfg)))
 		first = "Compare it with the commands the project has today"
 	} else if found, source := migrate.Propose(root); source == "" {
+		known = found
 		fmt.Printf("\nNo known project here. Look for how it is checked (README, CI, scripts/) and write\n%s by hand.\n", config.File)
 		first = "Write " + config.File
 	} else {
+		known = found
 		text, err := migrate.Render(version, found)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("\nFound here, from %s:\n\n%s", source, indent(text))
 	}
-	if others := unlisted(root, cfg); len(others) > 0 {
+	if others := unlisted(root, known); len(others) > 0 {
 		fmt.Printf("\nOther projects in folders, without a check: %s\n", list(others))
 		fmt.Println("Add theirs as `cd <folder> && <command>`, with `when: <folder>/**`")
 	}
@@ -86,9 +89,6 @@ func names(cfg *config.Config) (out []string) {
 
 // unlisted are the projects in folders that no check mentions.
 func unlisted(root string, cfg *config.Config) []string {
-	if cfg == nil {
-		cfg, _ = migrate.Propose(root)
-	}
 	return slices.DeleteFunc(detect.Projects(root), func(dir string) bool {
 		return detect.Member(root, dir) || slices.ContainsFunc(cfg.Checks, func(c config.Check) bool { return strings.Contains(c.Cmd, dir) })
 	})

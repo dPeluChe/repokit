@@ -25,6 +25,19 @@ func checkSkills(update bool) error {
 	if err != nil {
 		return err
 	}
+	ok := true
+	if update {
+		moved := false
+		for _, c := range r.Clones {
+			news, fine := updateClone(home, r, c)
+			moved, ok = moved || news, ok && fine
+		}
+		if moved {
+			if r, err = skills.Read(home); err != nil {
+				return err
+			}
+		}
+	}
 	total := 0
 	for _, f := range r.Folders {
 		total += len(f.Skills)
@@ -38,51 +51,12 @@ func checkSkills(update bool) error {
 			fmt.Printf("ok    %-11s  %d skills in %s\n", f.Agent, len(f.Skills), short(home, f.Dir))
 		}
 	}
-	failed := false
-	fail := func(format string, a ...any) {
-		failed = true
-		fmt.Printf("FAIL  "+format+"\n", a...)
-	}
+	ok = ok && len(r.Broken) == 0
 	for _, b := range r.Broken {
-		fail("%s", short(home, b))
+		fmt.Println("FAIL  " + short(home, b))
 	}
 	for _, c := range r.Clones {
-		s, err := c.State()
-		if err != nil {
-			fail("%s  %v", c.Name, err)
-			continue
-		}
-		from := fmt.Sprintf("%s (%s)", c.Name, short(home, c.Root))
-		if update && s.Behind > 0 {
-			linked, err := c.Update(r.Folders, s)
-			if err != nil {
-				fail("%s was not updated: %v", from, err)
-				continue
-			}
-			fmt.Printf("ok    %s  %d new commits\n", from, s.Behind)
-			for _, l := range linked {
-				fmt.Println("ok    new skill linked: " + short(home, l))
-			}
-			s.Behind = 0
-		}
-		fine := s.Unknown == ""
-		if s.Main != "" && s.Branch != s.Main {
-			fine = false
-			fail("%s is on %s, and that is what every agent loads: go back to %s", from, orNone(s.Branch), s.Main)
-		}
-		if s.Behind > 0 {
-			fine = false
-			fail("%s is %d commits behind: `repokit skills --update`", from, s.Behind)
-		}
-		if s.Unknown != "" {
-			fmt.Printf("note  %s may be old, %s\n", from, s.Unknown)
-		}
-		if s.Changed > 0 {
-			fmt.Printf("note  %s has %d files with changes nobody committed, and agents already load them\n", from, s.Changed)
-		}
-		if fine {
-			fmt.Printf("ok    %s  %d skills in use, up to date\n", from, len(c.Skills))
-		}
+		ok = checkClone(home, c) && ok
 	}
 	for _, n := range r.Notes {
 		fmt.Println("note  " + short(home, n))
@@ -94,17 +68,60 @@ func checkSkills(update bool) error {
 		}
 		fmt.Println()
 	}
-	if failed {
+	if !ok {
 		return hooks.ErrBlocked
 	}
 	return nil
 }
 
-func orNone(branch string) string {
-	if branch == "" {
-		return "a commit without a branch"
+// updateClone says whether the clone moved, and whether all went well.
+func updateClone(home string, r *skills.Report, c *skills.Clone) (moved, ok bool) {
+	s, err := c.State()
+	if err != nil || s.Behind == 0 {
+		return false, true // checkClone tells the rest
 	}
-	return branch
+	linked, failed, err := c.Update(r.Folders, s)
+	if err != nil {
+		fmt.Printf("FAIL  %s was not updated: %v\n", c.Name, err)
+		return false, false
+	}
+	fmt.Printf("ok    %s  %d new commits\n", c.Name, s.Behind)
+	for _, l := range linked {
+		fmt.Println("ok    new skill linked: " + short(home, l))
+	}
+	for _, f := range failed {
+		fmt.Println("FAIL  new skill not linked: " + short(home, f))
+	}
+	return true, len(failed) == 0
+}
+
+func checkClone(home string, c *skills.Clone) bool {
+	from := fmt.Sprintf("%s (%s)", c.Name, short(home, c.Root))
+	s, err := c.State()
+	if err != nil {
+		fmt.Printf("FAIL  %s  %v\n", from, err)
+		return false
+	}
+	away := s.Main != "" && s.Branch != s.Main
+	if away {
+		fmt.Printf("FAIL  %s is on %s, and that is what every agent loads: go back to %s\n", from, s.On(), s.Main)
+	}
+	if s.Behind > 0 {
+		fmt.Printf("FAIL  %s is %d commits behind: `repokit skills --update`\n", from, s.Behind)
+	}
+	if s.Unknown != "" {
+		fmt.Printf("note  %s may be old, %s\n", from, s.Unknown)
+	}
+	if s.Changed > 0 {
+		fmt.Printf("note  %s has %d files with changes nobody committed, and agents already load them\n", from, s.Changed)
+	}
+	if away || s.Behind > 0 {
+		return false
+	}
+	if s.Unknown == "" {
+		fmt.Printf("ok    %s  %d skills in use, up to date\n", from, len(c.Skills))
+	}
+	return true
 }
 
 func short(home, text string) string { return strings.ReplaceAll(text, home+"/", "~/") }

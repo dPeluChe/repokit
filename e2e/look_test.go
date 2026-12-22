@@ -97,6 +97,47 @@ func TestGateSaysWhatTheBranchLeftBehind(t *testing.T) {
 	b.silent(b.must("repokit", "gate"), "note orphans", "note doc-links")
 }
 
+// A word that goes away with a comment says nothing about the file that has that name.
+func TestGateDoesNotBlameTheBranchForOldOrphans(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write("package.json", `{"main":"src/index.ts"}`)
+	b.write("src/index.ts", "// logger is useful here\n")
+	b.commit("src/logger.ts", "export const l = 1\n", "x")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "push")
+	b.must("git", "switch", "-c", "feat")
+	b.write("src/index.ts", "export {}\n")
+	b.write("src/logger.ts", "export const l = 2\n")
+	b.says(b.must("repokit", "gate"), "ok   orphans", "ok   doc-links")
+}
+
+func TestFeedbackFileWithABadLine(t *testing.T) {
+	b := sandbox(t)
+	b.must("repokit", "feedback", "the first one")
+	f, err := os.OpenFile(filepath.Join(b.home, ".config/repokit/feedback.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString("not json\n")
+	_ = f.Close()
+	b.says(b.must("repokit", "feedback", "the first one"), "number 3")
+	b.says(b.must("repokit", "feedback", "list"), "the first one", "line 2 of the file cannot be read", "3 open")
+}
+
+func TestInitWithOddFolders(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	for _, dir := range []string{"a-b", "a/b", "app[1]", "we're here"} {
+		b.write(dir+"/package.json", `{"scripts":{"lint":"false"}}`)
+	}
+	b.says(b.must("repokit", "init"), "lint-a-b:", "lint-a-b-2:", "app\\[1\\]/**")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "-m", "x")
+	b.fails([]string{"FAIL lint-app[1]", "FAIL lint-we're here"}, "git", "push")
+}
+
 func TestSkills(t *testing.T) {
 	b := sandbox(t)
 	b.says(b.must("repokit", "skills"), "No agent has skills")
@@ -125,6 +166,13 @@ func TestSkills(t *testing.T) {
 	b.fails([]string{"FAIL", "is 1 commits behind"}, "repokit", "skills")
 	b.says(b.must("repokit", "skills", "--update"), "1 new commits", "new skill linked: ~/.agents/skills/two", "new skill linked: ~/.claude/skills/two")
 	b.says(b.must("repokit", "skills"), "Cursor       2 skills", "2 skills in use, up to date")
+
+	// a link that cannot be made does not hide that the clone moved
+	up.commit("skills/three/SKILL.md", "---\nname: three\ndescription: a third\n---\n", "three")
+	b.must("chmod", "555", filepath.Join(b.home, ".claude/skills"))
+	b.fails([]string{"1 new commits", "FAIL  new skill not linked", "ln -s", "3 skills in use, up to date"}, "repokit", "skills", "--update")
+	b.must("chmod", "755", filepath.Join(b.home, ".claude/skills"))
+	b.must("ln", "-s", filepath.Join(clone, "skills/three"), filepath.Join(b.home, ".claude/skills/three"))
 
 	// one that a person chose not to link is not linked for them
 	b.must("rm", filepath.Join(b.home, ".claude/skills/two"))

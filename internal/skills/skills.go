@@ -35,6 +35,7 @@ type Skill struct {
 
 type Folder struct {
 	Agent, Dir string
+	real       string
 	Skills     []Skill
 }
 
@@ -53,7 +54,7 @@ func Read(home string) (*Report, error) {
 	r := &Report{}
 	seen := map[string]bool{} // an agent's whole folder can be a link to the shared one
 	versions := map[string][]string{}
-	clones := map[string]*Clone{}
+	clones, repos := map[string]*Clone{}, tracked{}
 	locked := lock(home)
 	for _, a := range agents {
 		dir := filepath.Join(home, a.dir)
@@ -67,7 +68,7 @@ func Read(home string) (*Report, error) {
 		if err != nil {
 			return nil, err
 		}
-		f := Folder{Agent: a.name, Dir: dir}
+		f := Folder{Agent: a.name, Dir: dir, real: real}
 		entries, err := os.ReadDir(real)
 		if err != nil {
 			return nil, err
@@ -81,8 +82,8 @@ func Read(home string) (*Report, error) {
 				r.judge(*s)
 				if !slices.Contains(versions[s.Name], s.Real) {
 					versions[s.Name] = append(versions[s.Name], s.Real)
-					if c := cloneOf(clones, home, s.Real); c != nil {
-						c.add(*s)
+					if c := cloneOf(clones, repos, home, s.Real); c != nil {
+						c.Skills = append(c.Skills, *s)
 					} else if r.Copies++; locked[s.Name] {
 						r.Lock++
 					}
@@ -103,10 +104,8 @@ func Read(home string) (*Report, error) {
 		}
 	}
 	for _, root := range slices.Sorted(maps.Keys(clones)) {
-		if c := clones[root]; c != nil {
-			r.Clones = append(r.Clones, c)
-			r.missing(c)
-		}
+		r.Clones = append(r.Clones, clones[root])
+		r.missing(clones[root])
 	}
 	return r, nil
 }
@@ -163,24 +162,15 @@ func (r *Report) judge(s Skill) {
 // link. Taking only some can be on purpose, so it is a note.
 func (r *Report) missing(c *Clone) {
 	for _, f := range r.Folders {
-		if real, err := filepath.EvalSymlinks(f.Dir); err != nil || slices.ContainsFunc(r.Folders, func(o Folder) bool { return o.Dir != f.Dir && o.Dir == real }) {
+		whole := slices.ContainsFunc(r.Folders, func(o Folder) bool { return o.Dir != f.Dir && o.real == f.real && o.Dir == o.real })
+		if whole || !c.in(f) {
 			continue
 		}
 		here := map[string]bool{}
-		linked := false
 		for _, s := range f.Skills {
 			here[s.Name] = true
-			linked = linked || c.has(s.Real)
 		}
-		if !linked {
-			continue
-		}
-		var out []string
-		for _, s := range c.All() {
-			if !here[s.Name] {
-				out = append(out, s.Name)
-			}
-		}
+		out := slices.DeleteFunc(c.names(), func(n string) bool { return here[n] })
 		if len(out) > 0 {
 			r.Notes = append(r.Notes, fmt.Sprintf("%s does not have %s, from %s: `ln -s %s/<name> %s/`", f.Agent, strings.Join(out, ", "), c.Name, c.home(), f.Dir))
 		}
@@ -199,13 +189,32 @@ func lock(home string) map[string]bool {
 	return names
 }
 
-// cloneOf keeps nil for a folder that no repo tracks.
-func cloneOf(clones map[string]*Clone, home, real string) *Clone {
-	root, err := gitx.Root(real)
-	if err != nil || strings.HasPrefix(home+"/", root+"/") { // dotfiles are not a clone of skills
+// tracked remembers, per folder, its repo and the SKILL.md files in it that git knows.
+type tracked map[string]struct {
+	root  string
+	files []string
+}
+
+// cloneOf returns nil for a folder that no repo tracks.
+func cloneOf(clones map[string]*Clone, seen tracked, home, real string) *Clone {
+	dir := filepath.Dir(real)
+	if _, err := os.Stat(filepath.Join(real, ".git")); err == nil {
+		dir = real
+	}
+	t, known := seen[dir]
+	if !known {
+		if root, err := gitx.Root(dir); err == nil {
+			t.root = root
+			t.files, _ = gitx.Files(root, "ls-files", "-z", "--", filepath.Join(dir, "*SKILL.md"))
+		}
+		seen[dir] = t
+	}
+	root := t.root
+	if root == "" || strings.HasPrefix(home+"/", root+"/") { // dotfiles are not a clone of skills
 		return nil
 	}
-	if files, err := gitx.Files(root, "ls-files", "-z", "--", filepath.Join(real, "SKILL.md")); err != nil || len(files) == 0 {
+	file, err := filepath.Rel(root, filepath.Join(real, "SKILL.md"))
+	if err != nil || !slices.Contains(t.files, filepath.ToSlash(file)) {
 		return nil
 	}
 	if clones[root] == nil {

@@ -25,11 +25,11 @@ var (
 	markdown = regexp.MustCompile(`(?i)\.mdx?$`)
 	routed   = regexp.MustCompile(`(^|/)(content|pages|routes|blog|posts)/`) // there a link is a URL
 	// a study, a plan or a skill talks about other repos and about what may come
-	aside     = regexp.MustCompile(`(?i)(^|/)(research|plans?|rfcs?|adrs?|decisions|\.agents|\.claude|\.codex|\.github|skills|_generated)/|(^|/)[^/]*(TASK_|FEEDBACK|REVIEW|PLAN|ROADMAP|BACKLOG|IDEAS?)[^/]*$`)
+	aside     = regexp.MustCompile(`(?i)(^|/)(research|plans?|rfcs?|adrs?|decisions|\.agents|\.claude|\.codex|\.github|skills)/|(^|/)[^/]*(FEEDBACK|REVIEW|PLAN|ROADMAP|BACKLOG|IDEAS?)[^/]*$`)
 	sample    = regexp.MustCompile(`YYMM|YYYY|NNN|XXX|(?i)example|ejemplo|foo\b`)
 	fence     = regexp.MustCompile("^\\s*(`{3,}|~{3,})")
 	codeSpan  = regexp.MustCompile("`([^`]+)`")
-	link      = regexp.MustCompile(`\]\(\s*<?([^)>\s]+)>?[^)]*\)|^\s*\[[^\]]+\]:\s+<?([^>\s]+)|\b(?:src|href)="([^"]+)"`)
+	link      = regexp.MustCompile(`\]\(\s*(?:<([^>]+)>|((?:[^()<>\s]|\([^()\s]*\))+))|^\s*\[[^\]]+\]:\s+<?([^>\s]+)|\b(?:src|href)="([^"]+)"`)
 	external  = regexp.MustCompile(`^([a-zA-Z][\w+.-]*:|#|/|\?)|[{}$<>*]|\.\.\.`)
 	localPath = regexp.MustCompile(`^(\./)?[\w.@-]+(/[\w.@+-]+)+/?$`)
 	runs      = regexp.MustCompile(`^(?:(npm|pnpm|yarn|bun) run|(make)) ([\w:.-]+)(?:\s|$)`)
@@ -46,7 +46,7 @@ func Docs(t *Tree) (out []Broken) {
 		}
 	}
 	missing := func(p string) string {
-		if t.has(p) {
+		if t.Has(p) {
 			return ""
 		}
 		if folded[strings.ToLower(p)] {
@@ -62,6 +62,7 @@ func Docs(t *Tree) (out []Broken) {
 		if !ok || !markdown.MatchString(f) || history.MatchString(f) || vendor.MatchString(f) || fixture.MatchString(f) {
 			continue
 		}
+		about := !aside.MatchString(f) && !taskFile.MatchString(f) && !generated.MatchString(f)
 		dir, fenced := path.Dir(f), "" // the mark that opened it: only one as long closes it
 		for n, l := range strings.Split(text, "\n") {
 			if m := fence.FindStringSubmatch(l); m != nil {
@@ -80,9 +81,13 @@ func Docs(t *Tree) (out []Broken) {
 					out = append(out, Broken{f, target, problem, n + 1, note})
 				}
 			}
+			spans := strings.Contains(l, "`")
+			if !spans && !strings.ContainsAny(l, "](=") {
+				continue
+			}
 			for _, m := range codeSpan.FindAllStringSubmatch(l, -1) {
 				span := m[1]
-				if aside.MatchString(f) || sample.MatchString(span) {
+				if !about || sample.MatchString(span) {
 					continue
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
@@ -98,15 +103,18 @@ func Docs(t *Tree) (out []Broken) {
 					add(span, missing(path.Clean(span)), true)
 				}
 			}
-			for _, m := range link.FindAllStringSubmatch(codeSpan.ReplaceAllString(l, ""), -1) {
-				ref := m[1] + m[2] + m[3]
+			if spans {
+				l = codeSpan.ReplaceAllString(l, "")
+			}
+			for _, m := range link.FindAllStringSubmatch(l, -1) {
+				ref := m[1] + m[2] + m[3] + m[4]
 				if external.MatchString(ref) {
 					continue
 				}
 				ref, _, _ = strings.Cut(ref, "#")
 				ref, _, _ = strings.Cut(ref, "?")
-				p := path.Join(dir, strings.ReplaceAll(ref, "%20", " "))
-				if path.Ext(p) == "" && (routed.MatchString(f) || t.has(p+".md") || t.has(p+".mdx")) {
+				p := path.Join(dir, decoded(ref))
+				if path.Ext(p) == "" && (routed.MatchString(f) || t.Has(p+".md") || t.Has(p+".mdx")) {
 					continue
 				}
 				add(ref, missing(p), false)
@@ -115,8 +123,6 @@ func Docs(t *Tree) (out []Broken) {
 	}
 	return out
 }
-
-var fixture = regexp.MustCompile(`(^|/)(templates?|_template|fixtures?|testdata|evals?|__fixtures__)/`)
 
 // commands are the scripts and make targets of every project in the repo; nil when there is none.
 func (t *Tree) commands() (scripts, targets map[string]bool) {

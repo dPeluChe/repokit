@@ -4,17 +4,18 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/report"
 	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/tree"
 )
@@ -34,28 +35,18 @@ func docs(root string) error {
 	}
 	if len(notes) > 0 {
 		fmt.Printf("note  %d paths in the text of a doc are not here: an old name, a plan, or another repo\n", len(notes))
-		some(notes, false)
+		report.List(os.Stdout, notes, maxSome)
 	}
 	if len(broken) == 0 {
 		fmt.Println("repokit ok: every link and command in the docs is there")
 		return nil
 	}
 	fmt.Printf("FAIL docs  %d links or commands point at something that is not there\n", len(broken))
-	some(broken, true)
+	report.List(os.Stdout, broken, len(broken))
 	return hooks.ErrBlocked
 }
 
 const maxSome = 20
-
-func some(lines []string, all bool) {
-	for i, l := range lines {
-		if i == maxSome && !all {
-			fmt.Printf("  ... %d more\n", len(lines)-i)
-			return
-		}
-		fmt.Println("  " + l)
-	}
-}
 
 var whyOrphan = []string{
 	tree.Nobody:   "Nobody names them",
@@ -90,11 +81,20 @@ func orphans(root string, all bool) error {
 		fmt.Println("ok    somebody names every file")
 		return nil
 	}
+	most := maxSome
+	if all {
+		most = len(r.Orphans)
+	}
+	var files []string
+	for _, o := range r.Orphans {
+		files = append(files, o.File)
+	}
+	days := tree.LastCommits(root, files)
 	for why, title := range whyOrphan {
 		found := slices.DeleteFunc(slices.Clone(r.Orphans), func(o tree.Orphan) bool { return int(o.Why) != why })
 		if len(found) > 0 {
 			fmt.Printf("\n%s (%d)\n", title, len(found))
-			some(describe(root, found, all), all)
+			report.List(os.Stdout, describe(found, days, all), most)
 		}
 	}
 	fmt.Print(howToDecide)
@@ -104,21 +104,21 @@ func orphans(root string, all bool) error {
 const together = 6
 
 // describe puts many files of one folder in one line: they were born, and will go, together.
-func describe(root string, found []tree.Orphan, all bool) (lines []string) {
+func describe(found []tree.Orphan, days map[string]string, all bool) (lines []string) {
 	in := map[string]int{}
 	for _, o := range found {
 		in[path.Dir(o.File)]++
 	}
 	var each []tree.Orphan
-	var names []string
+	folded := map[string]bool{}
 	for _, o := range found {
 		if dir := path.Dir(o.File); all || in[dir] < together {
-			each, names = append(each, o), append(names, o.File)
-		} else if in[dir] > 0 && !slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, dir+"/  ") }) {
+			each = append(each, o)
+		} else if !folded[dir] {
+			folded[dir] = true
 			lines = append(lines, fmt.Sprintf("%s/  %d files, such as %s", dir, in[dir], path.Base(o.File)))
 		}
 	}
-	days := tree.LastCommits(root, names)
 	for _, o := range each {
 		l := o.File
 		if o.Lines > 0 {
@@ -153,12 +153,12 @@ func giveFeedback(args []string) error {
 		if err != nil || id < 1 || id > len(all) {
 			return fmt.Errorf("there is no feedback number %s", args[1])
 		}
-		_, err = feedback.Add(feedback.Entry{When: now(), Done: id})
+		_, err = feedback.Add(feedback.Entry{Done: id})
 		return err
 	case len(args) > 1:
 		return errors.New("put the text in quotes: repokit feedback \"...\"")
 	}
-	e := feedback.Entry{When: now(), Version: version, Text: strings.TrimSpace(args[0])}
+	e := feedback.Entry{Version: version, Text: strings.TrimSpace(args[0])}
 	if e.Text == "" || strings.HasPrefix(e.Text, "-") || !strings.Contains(e.Text, " ") {
 		return fmt.Errorf("%q does not say much: write what happened and what you expected", args[0])
 	}
@@ -180,8 +180,6 @@ func giveFeedback(args []string) error {
 	fmt.Printf("Saved as number %d on this machine; it is not sent anywhere\n", id)
 	return nil
 }
-
-func now() string { return time.Now().Format("2006-01-02 15:04:05") }
 
 func listFeedback(all bool) error {
 	entries, err := feedback.All()
