@@ -23,6 +23,8 @@ func TestSwallowed(t *testing.T) {
 		{"src/a.ts", "try { localStorage.setItem(k, v) } catch {}\n", false},
 		{"src/a.ts", "try { localStorage.setItem(k, entry) } catch {}\n", false},
 		{"src/a.ts", "await unlink(tmp).catch(() => {})\n", false},
+		{"src/a.ts", "await unlink(tmp)\n  .then(next)\n  .catch(() => {})\n", false},
+		{"src/a.ts", "close()\nawait send()\n  .catch(() => {})\n", true},
 		{"src/a.test.ts", "try { send() } catch {}\n", false},
 		{"public/sdk/a.js", "try { send() } catch {}\n", false},
 		{"Sources/A.swift", "do { try send() } catch {}\n", true},
@@ -93,14 +95,16 @@ func swallowed(t *testing.T, before, after map[string]string) []string {
 
 func TestFewerTests(t *testing.T) {
 	diff := diffOf("src/a.test.ts", `-it("adds", () => {`, `-  test.each([1])("x", f)`, "-test('b', () => {", `+it("adds two", () => {`) +
-		diffOf("a_test.go", "-func TestA(t *testing.T) {", "-func helper() {") +
+		diffOf("a_test.go", "-func TestA(t *testing.T) {", "-func testHelper() {") +
+		diffOf("ATests.cs", "-    [Fact]", "-    public void Adds() {") +
+		diffOf("ATests.java", "-  @ParameterizedTest", "-  void adds() {") +
 		diffOf("b_test.go", "+func TestB(t *testing.T) {") +
 		diffOf("AppTests/A.swift", "-    func testLogin() {") +
 		diffOf("src/a.ts", `-test("not a test file")`) +
 		"--- a/tests/test_c.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-def test_c():\n-    pass\n"
 	gone, where := FewerTests(diff)
-	want := "AppTests/A.swift  1 fewer, a_test.go  1 fewer, src/a.test.ts  1 fewer, tests/test_c.py  1 fewer"
-	if gone != 3 || strings.Join(where, ", ") != want {
+	want := "ATests.cs  1 fewer, ATests.java  1 fewer, AppTests/A.swift  1 fewer, a_test.go  1 fewer, src/a.test.ts  1 fewer, tests/test_c.py  1 fewer"
+	if gone != 5 || strings.Join(where, ", ") != want {
 		t.Errorf("%d %v", gone, where)
 	}
 }

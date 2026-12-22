@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -37,7 +38,9 @@ var (
 	reason    = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
 	anyType   = regexp.MustCompile(`:\s*any\b|\bas any\b|<any>|any\[\]`)
 	comment   = regexp.MustCompile(`(^|\s)//.*$|^\s*/?\*.*$`)
-	skipTest  = regexp.MustCompile(`\.(skip|only)\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|t\.Skip\(|test\.todo\(`)
+	jsPath    = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+	skipJS    = regexp.MustCompile(`\.(skip|only)\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|test\.todo\(`) // elsewhere .skip( is a stream
+	skipGo    = regexp.MustCompile(`\bt\.Skip\(`)
 	skipAny   = regexp.MustCompile(`\b(describe|it|test|context|suite)\.(skip|only)\(|@pytest\.mark\.(skip|xfail)|@unittest\.skip|#\[ignore\]|@Disabled`)
 	assertion = regexp.MustCompile(`expect\(|assert|\.should|t\.(Error|Fatal)|require\.`)
 	loosened  = regexp.MustCompile(`"(strict|noImplicitAny|strictNullChecks)"\s*:\s*false`)
@@ -51,7 +54,6 @@ var (
 	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
 	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off|[012])["']?\s*([,\]].*)?$`)
 	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))?`)
-	testCase   = regexp.MustCompile("^\\s*(export\\s+)?((it|test)(\\.\\w+)*\\(\\s*['\"`]|func (\\([^)]*\\) )?[Tt]est\\w*\\(|(async )?def test_|#\\[(\\w+::)?test\\b|@Test\\b|@test )")
 )
 
 const lostAssertions = 3 // fewer is a refactor
@@ -162,7 +164,7 @@ func (b *bar) added(s string) {
 	if tsPath.MatchString(b.file) && !strings.HasSuffix(b.file, ".d.ts") && anyType.MatchString(comment.ReplaceAllString(s, "")) {
 		b.emit("any", s)
 	}
-	if b.test && skipTest.MatchString(s) || skipAny.MatchString(s) {
+	if b.test && (jsPath.MatchString(b.file) && skipJS.MatchString(s) || skipGo.MatchString(s)) || skipAny.MatchString(s) {
 		b.emit("test-skipped", s)
 	}
 	if b.test && assertion.MatchString(s) {
@@ -241,6 +243,30 @@ func addedLines(diff string) map[string][][2]int {
 	return out
 }
 
+// testCase is the line that starts a test in each language.
+var testCase = map[string]*regexp.Regexp{
+	"js":     regexp.MustCompile("^\\s*(it|test)(\\.\\w+)*\\(\\s*['\"`]"),
+	".go":    regexp.MustCompile(`^func Test([^a-z]\w*)?\(`),
+	".py":    regexp.MustCompile(`^\s*(async )?def test_`),
+	".rs":    regexp.MustCompile(`^\s*#\[(\w+::)?test\b`),
+	".swift": regexp.MustCompile(`\bfunc test\w*\(|^\s*@Test\b`),
+	".java":  junit,
+	".kt":    junit,
+	".cs":    regexp.MustCompile(`^\s*\[(Fact|Theory|Test|TestCase|TestMethod)\b`),
+	".bats":  regexp.MustCompile(`^@test `),
+}
+
+var junit = regexp.MustCompile(`^\s*@(Test|ParameterizedTest|RepeatedTest)\b`)
+
+func startsTest(file, line string) bool {
+	kind := path.Ext(file)
+	if jsPath.MatchString(file) {
+		kind = "js"
+	}
+	re := testCase[kind]
+	return re != nil && testPath.MatchString(file) && re.MatchString(line)
+}
+
 // FewerTests says when a branch leaves fewer tests than it found, and where they were.
 func FewerTests(diff string) (gone int, where []string) {
 	lost, file := map[string]int{}, ""
@@ -250,7 +276,7 @@ func FewerTests(diff string) (gone int, where []string) {
 			if name := strings.TrimSuffix(l[4:], "\t"); name != "/dev/null" {
 				file = name[min(2, len(name)):] // a/ or b/
 			}
-		case l == "" || !testPath.MatchString(file) || !testCase.MatchString(l[1:]):
+		case l == "" || !startsTest(file, l[1:]):
 		case l[0] == '-':
 			lost[file]++
 			gone++

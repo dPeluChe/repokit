@@ -79,10 +79,17 @@ func silent(file string, b []byte) [][]int {
 	return slices.DeleteFunc(swallows(file).FindAllIndex(b, -1), func(at []int) bool { return harmless.Match(tried(b, at)) })
 }
 
-// tried is the code whose error is caught: back to its `try`, or the line of a `.catch(`.
+// tried is the code whose error is caught: back to its `try`, or the chain of a `.catch(`.
 func tried(b []byte, at []int) []byte {
 	if tries := try.FindAllIndex(b[:at[0]], -1); b[at[0]] != '.' && len(tries) > 0 {
 		return b[tries[len(tries)-1][0]:at[0]]
 	}
-	return b[bytes.LastIndexByte(b[:at[0]], '\n')+1 : at[0]]
+	from := at[0]
+	for {
+		line := bytes.LastIndexByte(b[:from], '\n') + 1
+		if line == 0 || !bytes.HasPrefix(bytes.TrimLeft(b[line:], " \t"), []byte(".")) {
+			return b[line:at[0]]
+		}
+		from = line - 1
+	}
 }

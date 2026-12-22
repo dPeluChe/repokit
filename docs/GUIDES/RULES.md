@@ -42,7 +42,8 @@ for the ways that happens:
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
 
 The gate also adds up the tests of the whole branch and notes when there are fewer than before, and in
-which files. That does not block: joining tests is a normal refactor.
+which files. That does not block: joining tests is a normal refactor. It counts them in JavaScript,
+TypeScript, Python, Go, Rust, Swift, Java, Kotlin, C# and Bats.
 
 ## swallowed-errors
 
