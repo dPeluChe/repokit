@@ -123,16 +123,17 @@ func (c Call) Guard(out io.Writer, s Scanner, p Place) (blocked bool, question s
 		return false, "", fmt.Errorf("agent guard could not read the %s call: %w", c.Tool, c.unread)
 	}
 	if c.Tool == "Bash" {
-		v, off := command(c.in.Command, c.Dir, p)
-		switch {
-		case v.What == "" || off && !c.asks():
-			return false, "", nil
-		case off:
-			return false, "repokit: the agent asks to go past a rule. " + v.What + ". " + v.Instead, nil
-		case v.Ask && c.asks():
-			return false, "repokit: " + v.What + ". Say yes only if it can go for good.", nil
+		blocked, asked, let := command(c.in.Command, c.Dir, p)
+		if blocked.What == "" && c.asks() {
+			return false, toAsk(asked, let), nil
 		}
-		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves this exact command: put %s in front of it.\n", v.What, v.Instead, Off)
+		if blocked.What == "" && len(asked) > 0 {
+			blocked = asked[0]
+		}
+		if blocked.What == "" {
+			return false, "", nil
+		}
+		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves it: put %s right in front of that command.\n", blocked.What, blocked.Instead, Off)
 		return true, "", nil
 	}
 	for _, w := range c.writes() {
@@ -150,6 +151,17 @@ func (c Call) Guard(out io.Writer, s Scanner, p Place) (blocked bool, question s
 		}
 	}
 	return false, "", nil
+}
+
+func toAsk(asked, let []verdict) string {
+	var say []string
+	for _, v := range asked {
+		say = append(say, "repokit: "+v.What+". Say yes only if it can go for good.")
+	}
+	for _, v := range let {
+		say = append(say, "repokit: the agent asks to go past a rule. "+v.What+". "+v.Instead)
+	}
+	return strings.Join(slices.Compact(say), "\n")
 }
 
 func (c Call) writes() (ws []write) {

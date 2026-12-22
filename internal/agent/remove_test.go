@@ -11,13 +11,16 @@ func TestRemove(t *testing.T) {
 	root := t.TempDir()
 	for _, d := range []string{
 		"home/ws/.git", "home/ws/app/.git", "home/ws/app/dist", "home/ws/app/a b", "home/ws/lib/src", "home/ws/many/x/.git",
-		"home/other/.git", "home/other/src", "home/.cache/tool", "home/Library/Caches/x", "home/docs", "tmp/x/.git", "opt/y",
+		"home/ws/deep/a/b/.git", "home/ws/app/.build/checkouts/x/.git", "home/other/.git", "home/other/sub", "home/ws/app/.git/hooks", "home/other/src", "home/.cache/tool", "home/Library/Caches/x", "home/docs", "tmp/x/.git", "opt/y",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := os.Symlink(filepath.Join(root, "home/other"), filepath.Join(root, "home/ws/link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "home/other/sub"), filepath.Join(root, "home/ws/app/sub")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(root, "tmp"), filepath.Join(root, "t")); err != nil {
@@ -48,49 +51,69 @@ func TestRemove(t *testing.T) {
 		"(cd ~/other) ; rm -rf dist":            "",
 		"for d in dist lib; do rm -rf $d; done": "",
 
-		"rm -rf .":                               "whole repo",
-		"rm -rf ./*":                             "whole repo",
-		"rm -rf * .[!.]*":                        "whole repo",
-		"rm -rf .git":                            "history",
-		"rm -r --force ../app":                   "whole repo",
-		"rm -Rf ../app/":                         "whole repo",
-		"rm -rf ..":                              "whole repo",
-		"rm -rf ../many":                         "whole repos inside",
-		"rm -rf ../a*":                           "whole repo",
-		"rm -rf ~":                               "home folder",
-		"rm -rf ~/":                              "home folder",
-		"rm -rf $HOME/*":                         "home folder",
-		"rm -rf \"${HOME}\"":                     "home folder",
-		"rm -rf /":                               "home folder",
-		"rm -rf ROOT/tmp":                        "temporary files",
-		"rm -rf ROOT/t/*":                        "temporary files",
-		"rm -rf ~/docs":                          "outside",
-		"rm -rf ~/other/src":                     "outside",
-		"D=~/other; export D; rm -rf \"$D\"/src": "outside",
-		"D=~/other; bash -c \"rm -rf $D/src\"":   "outside",
-		"bash -c 'cd ROOT/tmp/x'; rm -rf .git":   "history",
-		"F=-rf; rm $F ~":                         "home folder",
-		"rm -rf ../link/":                        "whole repo",
-		"rm -rf ../link/*":                       "whole repo",
-		"rm -rf ../link/src":                     "outside",
-		"sudo rm -rf ROOT/opt/y":                 "outside",
-		"cd ~/other && rm -rf src":               "outside",
-		"D=~/other; rm -rf \"$D\"/src":           "outside",
-		"export D=~/other; rm -rf ${D:?}/src":    "outside",
-		"for d in src docs; do rm -rf ~/other/$d; done": "outside",
-		"bash -c 'cd ~/other; rm -rf src'":              "outside",
-		"print ${(f)x}; rm -rf ROOT/opt/y":              "outside",
+		"rm -rf .":                                "whole repo",
+		"rm -rf ./*":                              "whole repo",
+		"rm -rf * .[!.]*":                         "whole repo",
+		"rm -rf .git":                             "history",
+		"rm -r --force ../app":                    "whole repo",
+		"rm -Rf ../app/":                          "whole repo",
+		"rm -rf ..":                               "whole repo",
+		"rm -rf ../many":                          "whole repos inside",
+		"rm -rf ../a*":                            "whole repo",
+		"rm -rf ~":                                "home folder",
+		"rm -rf ~/":                               "home folder",
+		"rm -rf $HOME/*":                          "home folder",
+		"rm -rf \"${HOME}\"":                      "home folder",
+		"rm -rf /":                                "home folder",
+		"rm -rf ROOT/tmp":                         "temporary files",
+		"rm -rf ROOT/t/*":                         "temporary files",
+		"rm -rf ~/docs":                           "outside",
+		"rm -rf ~/other/src":                      "outside",
+		"D=~/other; export D; rm -rf \"$D\"/src":  "outside",
+		"D=~/other; bash -c \"rm -rf $D/src\"":    "outside",
+		"bash -c 'cd ROOT/tmp/x'; rm -rf .git":    "history",
+		"F=-rf; rm $F ~":                          "home folder",
+		"D='ROOT/opt/y dist'; rm -rf $D":          "outside",
+		"rm -rf {dist,ROOT/opt/y}":                "outside",
+		"rm -rf ~other":                           "",
+		"cd ~/other || cd ROOT/tmp/x; rm -rf src": "outside",
+		"cd ~/other; f() { cd ROOT/tmp/x; }; rm -rf src":       "outside",
+		"cd ~/other; f() { cd ROOT/tmp/x; }; f; rm -rf .git":   "",
+		"cd ~/other; if x; then cd ROOT/tmp/x; fi; rm -rf src": "outside",
+		"cd ~/other | cd ROOT/tmp/x; rm -rf .git":              "history",
+		"D=$PWD; cd ROOT/tmp/x; rm -rf $D/.git":                "history",
+		"cd ROOT/tmp/x || exit 1; rm -rf .git":                 "",
+		"if ! cd ROOT/tmp/x; then exit 1; fi; rm -rf .git":     "",
+		"mkdir -p x && cd ROOT/tmp/x && rm -rf .git":           "",
+		"X=dist; if y; then X=~/docs; fi; rm -rf $X":           "outside",
+		"del() { rm -rf \"$@\"; }; del dist ~/docs":            "outside",
+		"del() { rm -rf \"$1\"; }; del dist ~/docs":            "",
+		"rm -rf sub/../src":                                    "outside",
+		"rm -rf .git/hooks":                                    "history",
+		"rm -rf .build":                                        "",
+		"rm -rf ../deep":                                       "whole repos inside",
+		"go() { ls; } && cd ~/other && rm -rf src":             "outside",
+		"rm -rf ../link/":                                      "whole repo",
+		"rm -rf ../link/*":                                     "whole repo",
+		"rm -rf ../link/src":                                   "outside",
+		"sudo rm -rf ROOT/opt/y":                               "outside",
+		"cd ~/other && rm -rf src":                             "outside",
+		"D=~/other; rm -rf \"$D\"/src":                         "outside",
+		"export D=~/other; rm -rf ${D:?}/src":                  "outside",
+		"for d in src docs; do rm -rf ~/other/$d; done":        "outside",
+		"bash -c 'cd ~/other; rm -rf src'":                     "outside",
+		"print ${(f)x}; rm -rf ROOT/opt/y":                     "outside",
 	} {
-		v, _ := command(strings.ReplaceAll(cmd, "ROOT", root), home+"/ws/app", p)
-		if want == "" && v.What != "" || !strings.Contains(v.What, want) || v.What != "" && !v.Ask {
-			t.Errorf("%s: want %q, said %q", cmd, want, v.What)
+		blocked, asked, _ := command(strings.ReplaceAll(cmd, "ROOT", root), home+"/ws/app", p)
+		if blocked.What != "" || len(asked) > 0 != (want != "") || want != "" && !strings.Contains(asked[0].What, want) {
+			t.Errorf("%s: want %q, said %v", cmd, want, asked)
 		}
 	}
-	if v, _ := command("rm -rf ~; git push -f", home, p); v.Ask || !strings.Contains(v.What, "push") {
+	if v, _, _ := command("rm -rf ~; git push -f", home, p); !strings.Contains(v.What, "push") {
 		t.Errorf("a yes to the delete would let the push through: %+v", v)
 	}
 	p.Work = []string{home}
-	if v, _ := command("rm -rf docs", home, p); !strings.Contains(v.What, "outside") {
-		t.Errorf("a session that starts at home does not own it: %q", v.What)
+	if _, asked, _ := command("rm -rf docs", home, p); len(asked) == 0 || !strings.Contains(asked[0].What, "outside") {
+		t.Errorf("a session that starts at home does not own it: %v", asked)
 	}
 }

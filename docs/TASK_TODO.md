@@ -17,7 +17,7 @@ Van en este orden, un PR por punto.
 
 - [x] **Rodeos con `gh`**: borrar una rama remota o un repo con `gh api`, `gh repo delete` y `gh pr merge --admin`. `added: 2026-12-22` `completed: 2026-12-22`
 - [x] **`REPOKIT_GUARD=off` lo confirma la persona** en Claude Code, con la regla que se salta. En Codex se queda como estaba. `added: 2026-12-22` `completed: 2026-12-22`
-- [x] **`rm -rf` fuera de lugar pide autorización**: decidido por el dueño el 22 dic 2026. Repo completo o su `.git`, carpeta con repos, carpeta de trabajo completa, carpeta personal y lo que está fuera del repo o workspace. Medido con la regla ya hecha sobre 60 días: unas 125 preguntas, 2 al día. `added: 2026-12-22` `completed: 2026-12-22`
+- [x] **`rm -rf` fuera de lugar pide autorización**: decidido por el dueño el 22 dic 2026. Repo completo o su `.git`, carpeta con repos, carpeta de trabajo completa, carpeta personal y lo que está fuera del repo o workspace. Medido con la regla ya hecha sobre 60 días: unas 120 preguntas, 2 al día. `added: 2026-12-22` `completed: 2026-12-22`
 
 ### 3. Que el gate diga más
 

@@ -20,19 +20,25 @@ type verdict struct {
 func stop(what, instead string) verdict { return verdict{What: what, Instead: instead} }
 
 // command reads the shell command the way a shell does, so text inside quotes, a commit
-// message or a heredoc is never taken for a command. off says it carries the way out.
-func command(src, dir string, p Place) (v verdict, off bool) {
-	all := parser{place: p, dir: dir, vars: map[string][]string{"HOME": {p.Home}, "PWD": {"."}, "TMPDIR": {os.TempDir()}}}
-	all.parse(src)
-	for _, c := range all.calls {
-		if next := judge(c, p); next.What != "" && (v.What == "" || v.Ask) {
-			v = next
-		}
-		if v.What != "" && !v.Ask { // a yes to one part must not carry this one along
-			break
+// message or a heredoc is never taken for a command. It returns what stops it, or else what a
+// person has to agree to: asked for a delete, let for a rule that REPOKIT_GUARD=off goes past.
+func command(src, dir string, place Place) (blocked verdict, asked, let []verdict) {
+	p := parser{place: place, funcs: map[string]*function{}, state: state{
+		dirs: []string{dir}, vars: map[string][]string{"HOME": {place.Home}, "TMPDIR": {os.TempDir()}},
+	}}
+	p.parse(src)
+	for _, c := range p.calls {
+		switch v := judge(c, place); {
+		case v.What == "":
+		case c.off:
+			let = append(let, v)
+		case v.Ask:
+			asked = append(asked, v)
+		default: // a yes to another part must not carry this one along
+			return v, nil, nil
 		}
 	}
-	return v, all.off
+	return verdict{}, asked, let
 }
 
 func judge(c call, p Place) verdict {
@@ -45,7 +51,7 @@ func judge(c call, p Place) verdict {
 	if len(c.args) == 0 {
 		return verdict{}
 	}
-	switch args := c.args[1:]; path.Base(c.args[0]) {
+	switch args := c.args[1:]; c.name() {
 	case "git":
 		v, writes := git(args)
 		if writes && slices.ContainsFunc(c.env, func(e string) bool { return strings.HasPrefix(e, "GIT_CONFIG_GLOBAL=") }) {
@@ -125,6 +131,8 @@ func gh(args []string) verdict {
 		return stop("gh repo delete", "A person deletes a repo, on purpose.")
 	case sub == "pr merge" && slices.ContainsFunc(args, func(a string) bool { return a == "--admin" || a == "--admin=true" }):
 		return stop("gh pr merge --admin skips the checks and reviews of the branch", "Wait for them: `gh pr checks --watch`.")
+	case sub == "api graphql" && slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "deleteRef") }):
+		return stop("gh api deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
 	case args[0] == "api" && strings.EqualFold(option(args, "-X", "--method"), "DELETE"):
 		for _, a := range args {
 			a = strings.Trim(a, "/")

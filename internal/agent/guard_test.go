@@ -36,6 +36,18 @@ func TestCommandBlocks(t *testing.T) {
 		"git push -f",
 		"git push --mirror",
 		"F=--force; git push $F",
+		"X='push --force'; git $X",
+		"git push {origin,--force}",
+		"f() { git push \"$@\"; }; f -f",
+		"unused() { git push -f; }",
+		"f() { git push \"$1\"; } && f x && f -f",
+		"if x; then git push -f; fi",
+		"case $x in a) git push -f;; esac",
+		"while x; do git push -f; done",
+		"x && git push -f &",
+		"x | git push -f",
+		"REPOKIT_GUARD=off echo hi; git push -f",
+		"gh api graphql -f query='mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }'",
 		"for b in a b; do git push origin +$b; done",
 		"gh api -Xdelete repos/o/r/git/refs/heads/x",
 		"gh repo delete o/r --yes",
@@ -121,7 +133,7 @@ func TestCommandBlocks(t *testing.T) {
 		"docker compose down -v",
 		"docker compose -f a.yml down --volumes",
 	} {
-		if v, off := command(c, "/x", Place{}); off || v.What == "" || v.Instead == "" {
+		if v, _, _ := command(c, "/x", Place{}); v.What == "" || v.Instead == "" {
 			t.Errorf("not blocked: %s", c)
 		}
 	}
@@ -202,9 +214,14 @@ func TestCommandPasses(t *testing.T) {
 		"docker image prune --filter label=project=x",
 		"rg pkill",
 		"REPOKIT_GUARD=off git push -f",
+		"REPOKIT_GUARD=off bash -c 'cd x && git push -f'",
+		"x='eval $x'; eval \"$x\"",
+		"f() { f; }; f",
+		"f() { git status; } && f a && f b && f c && f d && f e && f g && f h && f i && f j && f k",
+		"a() { b; b; b; }; b() { c; c; c; }; c() { d; d; d; }; d() { e; e; e; }; e() { g; g; g; }; g() { h; h; h; }; h() { i; i; i; }; a; a; a",
 		"",
 	} {
-		if v, off := command(c, "/x", Place{}); v.What != "" && !off {
+		if v, _, _ := command(c, "/x", Place{}); v.What != "" {
 			t.Errorf("blocked: %s (%s)", c, v.What)
 		}
 	}

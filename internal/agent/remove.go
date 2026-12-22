@@ -28,26 +28,32 @@ func PlaceOf(c Call) Place {
 	return p
 }
 
-// cd is the folder a command moves to; "" when only the shell knows.
-func (p Place) cd(c call) string {
-	if len(c.args) < 2 {
-		return p.Home
+// cd is where a command may move to; "" when only the shell knows. As in a shell, `cd link/..`
+// comes back to the folder of the link.
+func (p Place) cd(c call) (dirs []string) {
+	words := c.full[1:]
+	for len(words) > 1 && strings.HasPrefix(words[0][0], "-") {
+		words = words[1:]
 	}
-	to := c.full[1]
-	if len(to) != 1 || strings.Contains(to[0], unknown) || strings.HasPrefix(to[0], "-") {
-		return ""
+	if len(words) == 0 {
+		return []string{p.Home}
 	}
-	return from(c.dir, to[0])
-}
-
-func from(dir, file string) string {
-	if filepath.IsAbs(file) {
-		return filepath.Clean(file)
+	for _, to := range words[0] {
+		for _, dir := range c.dirs {
+			switch {
+			case strings.Contains(to, unknown) || strings.HasPrefix(to, "-") || dir == "" && !filepath.IsAbs(to):
+				dir = ""
+			case filepath.IsAbs(to):
+				dir = filepath.Clean(to)
+			default:
+				dir = filepath.Join(dir, to)
+			}
+			if !slices.Contains(dirs, dir) {
+				dirs = append(dirs, dir)
+			}
+		}
 	}
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, file)
+	return dirs
 }
 
 // remove judges `rm -r`. What it cannot read, such as a variable set in another command, passes.
@@ -57,32 +63,52 @@ func (p Place) remove(c call) verdict {
 		return verdict{}
 	}
 	p = p.resolved()
-	for _, t := range targets {
-		file := from(c.dir, t)
-		if file == "" || strings.Contains(t, unknown) {
-			continue
-		}
-		all := strings.Trim(filepath.Base(file), "*.[]!{},?") == "" // `x/*` empties x
-		if all {
-			file = filepath.Dir(file)
-		}
-		if info, err := os.Lstat(file); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			if !all && !strings.HasSuffix(t, "/") {
-				continue // only the link goes
+	for _, dir := range c.dirs {
+		for _, t := range targets {
+			if t == "" || strings.Contains(t, unknown) || dir == "" && !filepath.IsAbs(t) {
+				continue
 			}
-			file, _ = filepath.EvalSymlinks(file)
-		}
-		found := []string{file}
-		if strings.ContainsAny(file, "*?[") {
-			found, _ = filepath.Glob(file)
-		}
-		for _, f := range found {
-			if why := p.outOfPlace(f); why != "" {
-				return verdict{What: "rm -r " + f + ": " + why, Instead: "Delete only what this task made, by its exact path.", Ask: true}
+			if !filepath.IsAbs(t) {
+				t = dir + "/" + t // not Join: it would drop `link/..` before following the link
+			}
+			for _, f := range matches(t) {
+				if why := p.outOfPlace(f); why != "" {
+					return verdict{What: "rm -r " + f + ": " + why, Instead: "Delete only what this task made, by its exact path.", Ask: true}
+				}
 			}
 		}
 	}
 	return verdict{}
+}
+
+// matches are the real paths that a target takes away.
+func matches(target string) []string {
+	up, base := cut(target)
+	all := base != "." && base != ".." && strings.Trim(base, "*.[]!?") == "" // `x/*` empties x
+	if all {
+		target = up
+	}
+	if info, err := os.Lstat(strings.TrimRight(target, "/")); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if !all && !strings.HasSuffix(target, "/") {
+			return nil // only the link goes
+		}
+		return []string{folder(target)}
+	}
+	found := []string{target}
+	if strings.ContainsAny(target, "*?[") {
+		found, _ = filepath.Glob(target)
+	}
+	for i, f := range found {
+		found[i] = actual(f)
+	}
+	return found
+}
+
+// cut takes the last name off a path and leaves the rest as it was written.
+func cut(file string) (dir, base string) {
+	file = strings.TrimRight(file, "/")
+	i := strings.LastIndexByte(file, '/')
+	return file[:max(i, 0)] + "/", file[i+1:]
 }
 
 // resolved has the real folders, to compare with a real path.
@@ -103,7 +129,6 @@ func (p Place) outOfPlace(file string) string {
 	if _, err := os.Lstat(file); err != nil {
 		return "" // nothing to lose
 	}
-	file = actual(file)
 	if inside(p.Home, file) {
 		return "your home folder is in it"
 	}
@@ -114,14 +139,13 @@ func (p Place) outOfPlace(file string) string {
 			return ""
 		}
 	}
-	if filepath.Base(file) == ".git" {
+	if strings.Contains(file+"/", "/.git/") {
 		return "it is the history of a repo"
 	}
 	if isRepo(file) {
 		return "it is a whole repo"
 	}
-	entries, _ := os.ReadDir(file)
-	if slices.ContainsFunc(entries, func(e os.DirEntry) bool { return isRepo(filepath.Join(file, e.Name())) }) {
+	if left := maxLook; holdsRepo(file, 3, &left) {
 		return "it has whole repos inside"
 	}
 	for _, w := range p.Work {
@@ -149,9 +173,34 @@ func inside(file, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+const maxLook = 5000 // files, before giving up on finding a repo inside a folder
+
+// package managers clone in these, and build them again
+var rebuilt = []string{"node_modules", ".build"}
+
+func holdsRepo(dir string, depth int, left *int) bool {
+	if depth == 0 || slices.Contains(rebuilt, filepath.Base(dir)) {
+		return false
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if *left--; *left < 0 {
+			return false
+		}
+		if sub := filepath.Join(dir, e.Name()); e.IsDir() && (isRepo(sub) || holdsRepo(sub, depth-1, left)) {
+			return true
+		}
+	}
+	return false
+}
+
 // actual follows the links on the way to a file, not the file: `rm` on a link removes the link.
 func actual(file string) string {
-	return filepath.Join(folder(filepath.Dir(file)), filepath.Base(file))
+	up, base := cut(file)
+	if base == "" || base == "." || base == ".." {
+		return folder(file)
+	}
+	return filepath.Join(folder(up), base)
 }
 
 // folder is where a folder really is, even when its last parts are gone: /tmp is /private/tmp.
@@ -159,8 +208,9 @@ func folder(dir string) string {
 	if to, err := filepath.EvalSymlinks(dir); err == nil {
 		return to
 	}
-	if up := filepath.Dir(dir); up != dir {
-		return filepath.Join(folder(up), filepath.Base(dir))
+	up, base := cut(dir)
+	if base == "" {
+		return "/"
 	}
-	return dir
+	return filepath.Join(folder(up), base) // Join takes `..` back from a folder that is real by now
 }
