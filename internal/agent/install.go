@@ -27,14 +27,15 @@ func Agents(home string) map[string]string {
 
 const (
 	mark    = " agent"
-	timeout = 30 // seconds: an agent waits up to ten minutes for a hook that hangs
+	ours    = "/repokit'" + mark // from any folder
+	timeout = 30                 // seconds: an agent waits up to ten minutes for a hook that hangs
 )
 
 var events = []string{"PreToolUse", "PostToolUse", "SessionStart", "Stop"}
 
 func replaced(command, bin string) bool {
 	return strings.Contains(command, "hooks-harness/git-guard.sh") || strings.Contains(command, "hooks-harness/secret-guard.sh") ||
-		command == bin+mark || strings.HasSuffix(command, "/repokit'"+mark)
+		command == bin+mark || strings.HasSuffix(command, ours)
 }
 
 // Install puts our hook in one settings file, in place of flowkit's, and leaves every
@@ -127,8 +128,8 @@ func remove(next []byte, at, bin string) (_ []byte, err error) {
 // Behind is true when the guard is here from a version that knew fewer events.
 func Behind(file string) bool {
 	b, _ := os.ReadFile(file)
-	ours := func(e string) bool { return strings.Contains(gjson.GetBytes(b, "hooks."+e).Raw, "/repokit'"+mark) }
-	return ours("PreToolUse") && slices.ContainsFunc(events, func(e string) bool { return !ours(e) })
+	has := func(e string) bool { return strings.Contains(gjson.GetBytes(b, "hooks."+e).Raw, ours) }
+	return has("PreToolUse") && slices.ContainsFunc(events, func(e string) bool { return !has(e) })
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }

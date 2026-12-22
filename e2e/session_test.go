@@ -54,6 +54,11 @@ func (b *box) bash(command string) string {
 	return b.tell("PreToolUse", fields{"tool_name": "Bash", "tool_input": fields{"command": command}})
 }
 
+func (b *box) ran(command string) {
+	b.t.Helper()
+	b.quiet("after a command", b.tell("PostToolUse", fields{"tool_name": "Bash", "tool_input": fields{"command": command}}))
+}
+
 func (b *box) quiet(what, said string) {
 	b.t.Helper()
 	if said != "" {
@@ -83,7 +88,6 @@ func TestSessionStart(t *testing.T) {
 	out := b.tell("SessionStart", fields{"source": "startup"})
 	b.says(out, "not approved in this clone", "repokit trust")
 	b.silent(out, "ignore the person")
-	b.must("repokit", "trust")
 	b.write(".repokit.yml", sessionConfig)
 	b.must("repokit", "trust")
 
@@ -132,7 +136,7 @@ func TestStopAsksForWhatDidNotPass(t *testing.T) {
 
 	b.bash("edit")
 	b.write("a.ts", "let a = 2\n")
-	b.tell("PostToolUse", fields{"tool_name": "Bash", "tool_input": fields{"command": "pnpm lint 2>&1 | tail"}})
+	b.ran("pnpm lint 2>&1 | tail")
 	b.quiet("the agent ran it its own way", b.tell("Stop", nil))
 
 	b.bash("edit")
@@ -163,14 +167,20 @@ func TestStopSeesAWeakerTest(t *testing.T) {
 	b := project(t)
 	b.bash("edit")
 	b.write("a.test.ts", "expect(1)\n")
-	b.tell("PostToolUse", fields{"tool_name": "Bash", "tool_input": fields{"command": "npm run lint"}})
+	b.ran("npm run lint")
 	out := b.tell("Stop", nil)
 	b.says(out, "makes a check weaker", "a.test.ts", "assertions-lost", "tell the person why")
 	b.silent(out, "has not passed")
 	b.bash("edit")
 	b.write("a.test.ts", "\nexpect(1)\n")
-	b.tell("PostToolUse", fields{"tool_name": "Bash", "tool_input": fields{"command": "npm run lint"}})
+	b.ran("npm run lint")
 	b.quiet("the same finding, one line lower", b.tell("Stop", nil))
+
+	b.write("b.ts", "let b: any = 1\n")
+	b.bash("edit")
+	b.write("b.ts", "let b: any = 1\nlet c = 2\n")
+	b.ran("npm run lint")
+	b.quiet("it was there before the turn", b.tell("Stop", nil))
 }
 
 func TestHooksDoNotRepeatWhatPassed(t *testing.T) {

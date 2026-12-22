@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -15,23 +14,6 @@ import (
 	"github.com/dPeluChe/repokit/internal/runner"
 	"github.com/dPeluChe/repokit/internal/secrets"
 )
-
-// Judge splits findings into the ones that block, the reasoned ones a reviewer should
-// read, and how many a dated exception covers.
-func Judge(cfg *config.Config, found []rules.Lowered) (strict, reasoned []string, allowed int) {
-	today := time.Now().Format(time.DateOnly)
-	for _, f := range found {
-		switch {
-		case f.Kind == rules.Reasoned:
-			reasoned = append(reasoned, f.String())
-		case cfg.Allowed(f.Kind, f.File, today):
-			allowed++
-		default:
-			strict = append(strict, f.String())
-		}
-	}
-	return strict, reasoned, allowed
-}
 
 // Gate is the whole review of a branch: every rule on what it changes, then every check.
 // It runs the same in a terminal and in CI, and one run shows every problem.
@@ -98,15 +80,11 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit setup` explains how to write it", nil)
 	case !rulesOnly:
-		var cs []config.Check
-		for _, c := range cfg.Checks {
-			if c.Applies(files) {
-				cs = append(cs, c)
-			} else {
-				fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
-			}
+		cs, skip := config.Needed(cfg.Checks, files)
+		for _, c := range skip {
+			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if !runner.Run(h.Out, h.Root, cs, true) {
+		if !runner.Run(h.Out, h.Root, cs, runner.Evidence) {
 			failed = true
 		}
 	}
@@ -124,7 +102,7 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	if !cfg.Enabled("lowered-bar") {
 		return true
 	}
-	strict, reasoned, allowed := Judge(cfg, h.Weaker(cfg, fork, diff))
+	strict, reasoned, allowed := rules.Judge(cfg, rules.Weaker(h.Root, h.Version, cfg, fork, diff))
 	if len(reasoned) > 0 {
 		h.note("lowered-bar", "suppressions with a reason, for the reviewer", reasoned)
 	}
@@ -138,18 +116,6 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	}
 	h.ok("lowered-bar")
 	return true
-}
-
-// Weaker finds what the diff since fork does to make a check pass without fixing the code.
-func (h Hook) Weaker(cfg *config.Config, fork, diff string) []rules.Lowered {
-	found := rules.Bar(diff)
-	if before, err := gitx.Run(h.Root, "show", fork+":"+config.File); err == nil {
-		// a config this version cannot read has nothing to compare
-		if old, err := config.Parse([]byte(before), h.Version); err == nil {
-			found = append(found, rules.ConfigWeakened(old, cfg)...)
-		}
-	}
-	return found
 }
 
 func (h Hook) uncommitted() ([]string, error) {

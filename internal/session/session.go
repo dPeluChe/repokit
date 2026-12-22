@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/migrate"
+	"github.com/dPeluChe/repokit/internal/report"
 	"github.com/dPeluChe/repokit/internal/rules"
 	"github.com/dPeluChe/repokit/internal/runner"
 )
@@ -26,6 +28,8 @@ const (
 	keep      = 7 * 24 * time.Hour
 	maxListed = 5
 )
+
+var errOff = errors.New("this repo does not want agent-notes")
 
 // Session is one conversation of an agent. An agent opened in a workspace works in many repos,
 // so there is one set of files per repo it touches.
@@ -139,12 +143,23 @@ func (s *Session) begin(root string) {
 		return // this turn already has it
 	}
 	defer func() { _ = f.Close() }()
-	before, err := gitx.Take(root)
+	cfg, err := config.Load(root, s.version)
+	var before gitx.Snapshot
+	if err == nil && !cfg.Enabled("agent-notes") {
+		err = errOff
+	}
+	if err == nil {
+		before, err = gitx.Take(root)
+	}
 	if err == nil {
 		err = json.NewEncoder(f).Encode(turn{root, before})
 	}
 	if err != nil {
 		_ = os.Remove(name)
+		return
+	}
+	if len(before.Dirty) > 0 {
+		s.weaker(turn{root, before}, cfg, slices.Collect(maps.Keys(before.Dirty))) // not this turn's: counts as said
 	}
 }
 
@@ -174,8 +189,8 @@ func (s *Session) Ran(command, dir string) {
 		if len(ran) == 0 {
 			continue
 		}
-		if now, err := gitx.Take(t.Root); err == nil {
-			runner.Saw(t.Root, now.Tree, ran)
+		if tree, err := gitx.Tree(t.Root); err == nil {
+			runner.Saw(t.Root, tree, ran)
 		}
 	}
 }
@@ -197,7 +212,7 @@ func (s *Session) End(quiet bool) string {
 
 func (s *Session) review(t turn) string {
 	cfg, err := config.Load(t.Root, s.version)
-	if err != nil || cfg == nil || !cfg.Enabled("agent-notes") || !hooks.Trusted(t.Root, cfg) {
+	if err != nil || cfg == nil || !cfg.Enabled("agent-notes") {
 		return ""
 	}
 	now, err := gitx.Take(t.Root)
@@ -205,22 +220,22 @@ func (s *Session) review(t turn) string {
 		return ""
 	}
 	files, err := now.Since(t.Root, t.Before)
-	files = slices.DeleteFunc(files, func(f string) bool { return filepath.Ext(f) == ".md" })
-	if err != nil || len(files) == 0 {
+	if err != nil || config.OnlyDocs(files) || !hooks.Trusted(t.Root, cfg) {
 		return ""
 	}
-	var say []string
-	quick := slices.DeleteFunc(cfg.Quick(), func(c config.Check) bool { return !c.Applies(files) })
+	var say strings.Builder
+	quick, _ := config.Needed(cfg.Quick(), files)
 	if left, _ := runner.Pending(t.Root, now.Tree, quick, false); len(left) > 0 {
 		names := config.Names(left)
-		say = append(say, fmt.Sprintf("repokit: code changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.",
-			t.Root, strings.Join(names, ", "), strings.Join(names, " ")))
+		fmt.Fprintf(&say, "repokit: code changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.\n",
+			t.Root, strings.Join(names, ", "), strings.Join(names, " "))
 	}
 	if weaker := s.weaker(t, cfg, files); len(weaker) > 0 {
-		say = append(say, fmt.Sprintf("repokit: this turn makes a check weaker in %s:\n  %s\nFix the code instead, or tell the person why it is right.",
-			t.Root, strings.Join(weaker, "\n  ")))
+		fmt.Fprintf(&say, "repokit: this turn makes a check weaker in %s:\n", t.Root)
+		report.List(&say, weaker, maxListed)
+		say.WriteString("Fix the code instead, or tell the person why it is right.\n")
 	}
-	return strings.Join(say, "\n")
+	return strings.TrimSpace(say.String())
 }
 
 // weaker is what this turn did to pass a check without fixing the code, each one said once.
@@ -237,7 +252,7 @@ func (s *Session) weaker(t turn, cfg *config.Config, files []string) (fresh []st
 	if err != nil {
 		return nil
 	}
-	found := hooks.Hook{Root: t.Root, Version: s.version}.Weaker(cfg, t.Before.Head, diff)
+	found := rules.Weaker(t.Root, s.version, cfg, t.Before.Head, diff)
 	name := s.file(t.Root, "said")
 	b, _ := os.ReadFile(name)
 	said := string(b)
@@ -249,13 +264,7 @@ func (s *Session) weaker(t turn, cfg *config.Config, files []string) (fresh []st
 		said += id
 		return false
 	})
-	fresh, _, _ = hooks.Judge(cfg, found)
-	if len(fresh) == 0 {
-		return nil
-	}
+	fresh, _, _ = rules.Judge(cfg, found)
 	_ = os.WriteFile(name, []byte(said), 0o600)
-	if more := len(fresh) - maxListed; more > 0 {
-		fresh = append(fresh[:maxListed], fmt.Sprintf("and %d more", more))
-	}
 	return fresh
 }

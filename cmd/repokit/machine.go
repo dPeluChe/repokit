@@ -27,10 +27,12 @@ func agentHook() error {
 	if err != nil {
 		return err
 	}
-	if tool := call.Event == "" || call.Event == "PreToolUse"; tool {
-		if stop, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile}); err != nil {
+	if call.Event == "" || call.Event == "PreToolUse" {
+		stop, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile})
+		if err != nil {
 			return err
-		} else if stop {
+		}
+		if stop {
 			return errGuard
 		}
 	}
@@ -42,7 +44,7 @@ func agentHook() error {
 	case "SessionStart":
 		return call.Answer(os.Stdout, s.Start(call.Dir, call.Source == "startup"))
 	case "PreToolUse":
-		return call.Answer(os.Stdout, s.Touch(call.Paths()))
+		return call.Answer(os.Stdout, s.Touch(call.Folders()))
 	case "PostToolUse":
 		s.Ran(call.Command(), call.Dir)
 	case "Stop":
@@ -58,12 +60,8 @@ func envFile(file string) bool {
 	if !hooks.IsEnv(file) {
 		return false
 	}
-	dir := filepath.Dir(file)
-	for !detect.Exists(dir, ".") && dir != filepath.Dir(dir) {
-		dir = filepath.Dir(dir)
-	}
-	root, err := gitx.Root(dir)
-	if err != nil {
+	root := gitx.Top(filepath.Dir(file))
+	if root == "" {
 		return true
 	}
 	cfg, err := config.Load(root, version)

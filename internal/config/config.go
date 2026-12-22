@@ -205,9 +205,21 @@ func (c *Config) Quick() (out []Check) {
 	return out
 }
 
-// Applies is false when the check has a `when` and none of the files is in it.
-func (c Check) Applies(files []string) bool {
-	return c.When == "" || slices.ContainsFunc(files, func(f string) bool { return Match(c.When, f) })
+// Needed splits the checks by whether these files call for them.
+func Needed(checks []Check, files []string) (run, skip []Check) {
+	for _, c := range checks {
+		if c.When == "" || slices.ContainsFunc(files, func(f string) bool { return Match(c.When, f) }) {
+			run = append(run, c)
+		} else {
+			skip = append(skip, c)
+		}
+	}
+	return run, skip
+}
+
+// OnlyDocs is a change that no check needs to look at.
+func OnlyDocs(files []string) bool {
+	return !slices.ContainsFunc(files, func(f string) bool { return filepath.Ext(f) != ".md" })
 }
 
 // Enabled is true for every rule in a repo without config.

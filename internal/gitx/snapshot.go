@@ -16,36 +16,33 @@ type Snapshot struct {
 	Dirty map[string]string // the files that differ from Head, with the hash of each
 }
 
-// Take reads the working tree. The objects it needs go to a temporary folder: neither the
-// index nor the object store of the repo is written.
-func Take(root string) (s Snapshot, err error) {
+// Tree is only the hash of the content.
+func Tree(root string) (string, error) {
+	s, err := read(root, false)
+	return s.Tree, err
+}
+
+// Take also lists what differs from Head.
+func Take(root string) (Snapshot, error) { return read(root, true) }
+
+func read(root string, full bool) (s Snapshot, err error) {
 	s = Snapshot{At: time.Now(), Dirty: map[string]string{}}
 	env, done, err := WithNewFiles(root)
 	if err != nil {
 		return s, err
 	}
 	defer done()
-	store, err := Path(root, "objects")
-	if err != nil {
-		return s, err
-	}
-	tmp, err := os.MkdirTemp("", "repokit-objects-")
-	if err != nil {
-		return s, err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	env = append(env, "GIT_OBJECT_DIRECTORY="+tmp, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+store)
 	git := func(args ...string) (string, error) { return RunWith(root, env, "", args...) }
 	// without the LFS filter, which would keep a copy of each changed file in the repo
 	if _, err = git("-c", "core.fsync=none", "-c", "core.compression=0", "-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", "add", "-u", "--sparse"); err != nil {
 		return s, err
 	}
-	if s.Tree, err = git("-c", "core.fsync=none", "write-tree"); err != nil {
+	if s.Tree, err = git("-c", "core.fsync=none", "write-tree"); err != nil || !full {
 		return s, err
 	}
 	base := "HEAD"
 	if s.Head, err = git("rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		if base, err = git("hash-object", "-t", "tree", os.DevNull); err != nil {
+		if base, err = emptyTree(root); err != nil {
 			return s, err
 		}
 	}

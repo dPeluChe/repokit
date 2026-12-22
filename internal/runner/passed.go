@@ -2,8 +2,6 @@ package runner
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -66,22 +64,6 @@ func Pending(root, tree string, checks []config.Check, own bool) (left, passed [
 	return left, passed
 }
 
-// RunNew is Run for a hook: what already passed on this same code does not run again.
-func RunNew(w io.Writer, root string, checks []config.Check) bool {
-	if len(checks) == 0 {
-		return true
-	}
-	if len(passes(root)) > 0 {
-		if now, err := gitx.Take(root); err == nil {
-			var passed []config.Check
-			if checks, passed = Pending(root, now.Tree, checks, true); len(passed) > 0 {
-				fmt.Fprintf(w, "repokit ok: %s already passed on this same code\n", strings.Join(config.Names(passed), ", "))
-			}
-		}
-	}
-	return Run(w, root, checks, false)
-}
-
 var packageRunner = regexp.MustCompile(`\b(npm|pnpm|yarn|bun)( run)?( -s| --silent)? `)
 
 // Ran says whether a shell command includes the check: `pnpm lint` is `npm run lint`.
@@ -89,11 +71,6 @@ func Ran(command string, c config.Check) bool {
 	plain := func(s string) string {
 		return packageRunner.ReplaceAllString(strings.Join(strings.Fields(s), " "), "pm ")
 	}
-	cmd := plain(c.Cmd)
-	i := strings.Index(plain(command), cmd)
-	if i < 0 {
-		return false
-	}
-	rest := plain(command)[i+len(cmd):]
-	return rest == "" || strings.ContainsAny(rest[:1], " ;&|)\"'")
+	_, rest, ok := strings.Cut(plain(command), plain(c.Cmd))
+	return ok && (rest == "" || strings.ContainsAny(rest[:1], " ;&|)\"'"))
 }

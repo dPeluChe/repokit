@@ -74,7 +74,7 @@ func runChecks(w io.Writer, root string, names []string) error {
 	if len(checks) == 0 {
 		return fmt.Errorf("%s has no checks", config.File)
 	}
-	if !runner.Run(w, root, checks, false) {
+	if !runner.Run(w, root, checks, runner.All) {
 		return hooks.ErrBlocked
 	}
 	return nil
