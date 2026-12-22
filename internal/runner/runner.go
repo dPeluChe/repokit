@@ -32,8 +32,8 @@ func Run(w io.Writer, root string, checks []config.Check, mode Mode) bool {
 	if len(checks) == 0 {
 		return true
 	}
-	before, snapErr := gitx.Tree(root)
-	if mode == OnlyNew && snapErr == nil {
+	before, whole, snapErr := gitx.Tree(root)
+	if mode == OnlyNew && snapErr == nil && whole {
 		left, done := Pending(root, before, checks, true)
 		if len(done) > 0 {
 			fmt.Fprintf(w, "repokit ok: %s already passed on this same code\n", strings.Join(config.Names(done), ", "))
@@ -71,8 +71,8 @@ func Run(w io.Writer, root string, checks []config.Check, mode Mode) bool {
 	}
 	// a check that rewrites files, or an edit in the meantime: nobody knows what it passed on
 	if len(passed) > 0 && snapErr == nil {
-		if after, err := gitx.Tree(root); err == nil && before == after {
-			remember(root, after, true, passed)
+		if after, still, err := gitx.Tree(root); err == nil && before == after {
+			remember(root, after, whole && still, passed)
 		}
 	}
 	return ok

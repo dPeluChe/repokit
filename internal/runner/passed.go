@@ -20,7 +20,7 @@ const passLasts = 12 * time.Hour
 type pass struct {
 	Tree string
 	At   time.Time
-	Own  bool // repokit ran it and saw the exit code
+	Own  bool // repokit saw the exit code, and Tree covers everything the check could read
 }
 
 func passes(root string) map[string]pass {
@@ -66,11 +66,18 @@ func Pending(root, tree string, checks []config.Check, own bool) (left, passed [
 
 var packageRunner = regexp.MustCompile(`\b(npm|pnpm|yarn|bun)( run)?( -s| --silent)? `)
 
+// A command that takes the text of another one and does not run it.
+var mentions = regexp.MustCompile(`^\s*(echo|printf|git|gh|grep|rg|cat|#)\b`)
+
 // Ran says whether a shell command includes the check: `pnpm lint` is `npm run lint`.
 func Ran(command string, c config.Check) bool {
 	plain := func(s string) string {
+		s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ; ")
 		return packageRunner.ReplaceAllString(strings.Join(strings.Fields(s), " "), "pm ")
 	}
-	_, rest, ok := strings.Cut(plain(command), plain(c.Cmd))
-	return ok && (rest == "" || strings.ContainsAny(rest[:1], " ;&|)\"'"))
+	before, rest, ok := strings.Cut(plain(command), plain(c.Cmd))
+	if !ok || rest != "" && !strings.ContainsAny(rest[:1], " ;&|)\"'") {
+		return false
+	}
+	return !mentions.MatchString(before[strings.LastIndexAny(before, ";&|(")+1:])
 }

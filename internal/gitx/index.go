@@ -39,7 +39,7 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 	}
 	var fresh []string
 	for _, f := range files {
-		if info, err := os.Lstat(filepath.Join(root, f)); err == nil && !info.IsDir() && info.Size() <= maxNewFile {
+		if readable(root, f) {
 			fresh = append(fresh, f)
 		}
 	}
@@ -50,6 +50,11 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 		}
 	}
 	return env, done, nil
+}
+
+func readable(root, file string) bool {
+	info, err := os.Lstat(filepath.Join(root, file))
+	return err == nil && !info.IsDir() && info.Size() <= maxNewFile
 }
 
 // AllFiles are the ones git tracks and the ones it would.

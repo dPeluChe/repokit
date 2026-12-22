@@ -161,6 +161,16 @@ func TestStopDoesNotBlameTheAgentForAPull(t *testing.T) {
 	b.bash("git switch")
 	b.must("git", "switch", "-q", "-c", "other", "main~1")
 	b.quiet("another branch", b.tell("Stop", nil))
+
+	b.must("git", "switch", "-q", "feat")
+	b.commit("a.ts", "let a = 1\n", "mine, before the turn")
+	b.must("git", "switch", "-q", "-c", "up", "main")
+	b.commit("base.txt", "x\n", "somebody else's")
+	b.must("git", "push", "-q", "--no-verify", "origin", "up")
+	b.must("git", "switch", "-q", "feat")
+	b.bash("git rebase")
+	b.must("git", "rebase", "-q", "up")
+	b.quiet("a rebase", b.tell("Stop", nil))
 }
 
 func TestStopSeesAWeakerTest(t *testing.T) {
@@ -169,7 +179,7 @@ func TestStopSeesAWeakerTest(t *testing.T) {
 	b.write("a.test.ts", "expect(1)\n")
 	b.ran("npm run lint")
 	out := b.tell("Stop", nil)
-	b.says(out, "makes a check weaker", "a.test.ts", "assertions-lost", "tell the person why")
+	b.says(out, "a check got weaker", "a.test.ts", "assertions-lost", "tell the person why")
 	b.silent(out, "has not passed")
 	b.bash("edit")
 	b.write("a.test.ts", "\nexpect(1)\n")
@@ -209,6 +219,42 @@ func TestHooksDoNotRepeatWhatPassed(t *testing.T) {
 	b.must("git", "commit", "-qam", "a check that writes files")
 	b.must("repokit", "run")
 	b.says(b.must("git", "push"), "repokit ok: lint in")
+}
+
+// What the hash of the tree does not cover must run again: a push that skips it would lie.
+func TestPushRunsWhatItCannotKnow(t *testing.T) {
+	for name, c := range map[string]struct {
+		check         string
+		before, after func(b *box)
+	}{
+		"large new file": {"test ! -f big.bin", func(*box) {}, func(b *box) { b.write("big.bin", strings.Repeat("x", 1<<20+1)) }},
+		"submodule": {"! grep -q bad sub/file.txt", func(b *box) {
+			sub := sandbox2(b, "library")
+			sub.commit("file.txt", "good\n", "x")
+			b.must("git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.dir, "sub")
+		}, func(b *box) { b.write("sub/file.txt", "bad\n") }},
+		"repo inside": {"! grep -q bad in/file.txt", func(b *box) { sandbox2(b, "repo/in").commit("file.txt", "good\n", "x") },
+			func(b *box) { b.write("in/file.txt", "bad\n") }},
+		"sparse checkout": {"test -f api/a", func(b *box) { b.write("api/a", "x\n"); b.must("git", "add", "api") },
+			func(b *box) { b.must("git", "sparse-checkout", "set", "nothing") }},
+		"assumed unchanged": {"! grep -q bad a.ts", func(*box) {}, func(b *box) {
+			b.must("git", "update-index", "--assume-unchanged", "a.ts")
+			b.write("a.ts", "bad\n")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := sandbox(t)
+			b.remote()
+			b.must("git", "switch", "-q", "-c", "feat")
+			c.before(b)
+			b.commit(".repokit.yml", "checks: {lint: '"+c.check+"'}\npush: [lint]\n", "config")
+			b.commit("a.ts", "let a = 1\n", "code")
+			b.must("repokit", "trust")
+			b.must("repokit", "run")
+			c.after(b)
+			b.fails([]string{"FAIL lint"}, "git", "push", "-u", "origin", "feat")
+		})
+	}
 }
 
 func TestInstallKeepsUpWithTheEvents(t *testing.T) {

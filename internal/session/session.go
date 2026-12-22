@@ -189,7 +189,7 @@ func (s *Session) Ran(command, dir string) {
 		if len(ran) == 0 {
 			continue
 		}
-		if tree, err := gitx.Tree(t.Root); err == nil {
+		if tree, _, err := gitx.Tree(t.Root); err == nil {
 			runner.Saw(t.Root, tree, ran)
 		}
 	}
@@ -231,9 +231,9 @@ func (s *Session) review(t turn) string {
 			t.Root, strings.Join(names, ", "), strings.Join(names, " "))
 	}
 	if weaker := s.weaker(t, cfg, files); len(weaker) > 0 {
-		fmt.Fprintf(&say, "repokit: this turn makes a check weaker in %s:\n", t.Root)
+		fmt.Fprintf(&say, "repokit: a check got weaker in %s since this turn started:\n", t.Root)
 		report.List(&say, weaker, maxListed)
-		say.WriteString("Fix the code instead, or tell the person why it is right.\n")
+		say.WriteString("If you did it, fix the code instead, or tell the person why it is right. If you did not, leave it.\n")
 	}
 	return strings.TrimSpace(say.String())
 }

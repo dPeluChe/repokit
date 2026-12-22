@@ -59,7 +59,9 @@ also looks at what is not committed yet, except new files over 1 MB.
 **A pass belongs to a content, not to a commit.** `repokit run` writes down the tree of the files it ran
 on, new ones included, so committing the same content keeps the pass and any edit loses it. The push skips
 what passed that way in the last 12 hours; the gate and `repokit run` always run. What git ignores, such as
-`node_modules`, is not in the tree: that is why a pass expires. The tree is built with a copy of the index
+`node_modules`, is not in the tree: that is why a pass expires. A repo with a submodule, a repo inside
+it, files that git was told to skip or a new file over 1 MB has content the tree does not cover: there the
+push runs everything. The tree is built with a copy of the index
 and a temporary object folder, so nothing is written in the repo.
 
 **Reminders only talk.** An agent forgets a rule it read an hour ago, and what it reads at the end of a
