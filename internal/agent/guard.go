@@ -22,37 +22,20 @@ func stop(what, instead string) verdict { return verdict{What: what, Instead: in
 // command reads the shell command the way a shell does, so text inside quotes, a commit
 // message or a heredoc is never taken for a command. off says it carries the way out.
 func command(src, dir string, p Place) (v verdict, off bool) {
-	pr := parser{vars: map[string][]string{"HOME": {p.Home}, "PWD": {"."}, "TMPDIR": {os.TempDir()}}}
-	pr.parse(src)
-	var outer []string
-	for _, c := range pr.calls {
-		switch {
-		case c.opens:
-			outer = append(outer, dir)
-			continue
-		case c.closes:
-			dir, outer = outer[len(outer)-1], outer[:len(outer)-1]
-			continue
+	all := parser{place: p, dir: dir, vars: map[string][]string{"HOME": {p.Home}, "PWD": {"."}, "TMPDIR": {os.TempDir()}}}
+	all.parse(src)
+	for _, c := range all.calls {
+		if next := judge(c, p); next.What != "" && (v.What == "" || v.Ask) {
+			v = next
 		}
-		if len(c.args) > 0 {
-			switch path.Base(c.args[0]) {
-			case "cd", "pushd":
-				dir = p.cd(dir, c)
-			case "rm":
-				v = p.remove(dir, c)
-			}
-		}
-		if v.What == "" {
-			v = judge(c)
-		}
-		if v.What != "" {
-			return v, pr.off
+		if v.What != "" && !v.Ask { // a yes to one part must not carry this one along
+			break
 		}
 	}
-	return verdict{}, pr.off
+	return v, all.off
 }
 
-func judge(c call) verdict {
+func judge(c call, p Place) verdict {
 	for _, e := range c.env {
 		name, value, _ := strings.Cut(e, "=")
 		if (name == "LEFTHOOK" || name == "HUSKY") && (value == "0" || value == "false") || strings.HasPrefix(name, "GIT_CONFIG_") && hookSetting(value) {
@@ -73,6 +56,8 @@ func judge(c call) verdict {
 		if len(args) > 0 && args[0] == "uninstall" {
 			return stop("repokit uninstall takes the hooks out of every repo", keepHooks)
 		}
+	case "rm":
+		return p.remove(c)
 	case "gh":
 		return gh(args)
 	case "docker":
@@ -127,4 +112,44 @@ func compose(args []string) verdict {
 		return stop("docker compose down -v deletes the volumes", "`docker compose stop` keeps the data.")
 	}
 	return verdict{}
+}
+
+// gh catches what goes around the rules for git: the same loss through the API.
+func gh(args []string) verdict {
+	args = subcommand(args, "-R", "--repo")
+	if len(args) < 2 {
+		return verdict{}
+	}
+	switch sub := args[0] + " " + args[1]; {
+	case sub == "repo delete":
+		return stop("gh repo delete", "A person deletes a repo, on purpose.")
+	case sub == "pr merge" && slices.ContainsFunc(args, func(a string) bool { return a == "--admin" || a == "--admin=true" }):
+		return stop("gh pr merge --admin skips the checks and reviews of the branch", "Wait for them: `gh pr checks --watch`.")
+	case args[0] == "api" && strings.EqualFold(option(args, "-X", "--method"), "DELETE"):
+		for _, a := range args {
+			a = strings.Trim(a, "/")
+			if strings.Contains(a, "/git/refs/heads/") {
+				return stop("gh api deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
+			}
+			if strings.HasPrefix(a, "repos/") && strings.Count(a, "/") == 2 {
+				return stop("gh api deletes a whole repo", "A person deletes a repo, on purpose.")
+			}
+		}
+	}
+	return verdict{}
+}
+
+// option is the value of an option, in the next word or stuck to it.
+func option(args []string, names ...string) string {
+	for i, a := range args {
+		for _, n := range names {
+			if a == n && i+1 < len(args) {
+				return args[i+1]
+			}
+			if v, ok := strings.CutPrefix(a, n); ok && v != "" {
+				return strings.TrimPrefix(v, "=")
+			}
+		}
+	}
+	return ""
 }

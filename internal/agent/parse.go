@@ -10,26 +10,17 @@ import (
 )
 
 type call struct {
-	env  []string // NAME=value before the command
-	args []string
-	full [][]string // what each word can be, once its variables are read; the end lines up with args
+	env  []string   // NAME=value before the command
+	args []string   // its words; what only the shell knows reads as "_"
+	full [][]string // everything each word can be: a loop gives a variable several values
 	sub  []string   // source of the command substitutions in the arguments
 	// an argument is a variable that holds processes found by name or port
 	found bool
-
-	opens, closes bool // a subshell: what `cd` does inside stays inside
+	dir   string // where it runs; "" when only the shell knows
 }
 
 // unknown stands for what only the shell can tell.
 const unknown = "\x00"
-
-// values are what argument i can be.
-func (c call) values(i int) []string {
-	if i += len(c.full) - len(c.args); i < 0 || i >= len(c.full) {
-		return []string{unknown}
-	}
-	return c.full[i]
-}
 
 var finder = regexp.MustCompile(`\b(pgrep|pidof|lsof|ps)\b`)
 
@@ -66,14 +57,23 @@ func listed(file *syntax.File, src string) map[string]bool {
 }
 
 type parser struct {
+	place Place
 	calls []call
 	off   bool
 	vars  map[string][]string
+	dir   string
 }
 
 func (p *parser) add(k call) {
+	if len(k.full) > len(k.args) { // unwrap took words from the front
+		k.full = k.full[len(k.full)-len(k.args):]
+	}
+	k.dir = p.dir
 	p.off = p.off || slices.Contains(k.env, Off)
 	p.calls = append(p.calls, k)
+	if len(k.args) > 0 && slices.Contains([]string{"cd", "pushd"}, path.Base(k.args[0])) {
+		p.dir = p.place.cd(k)
+	}
 }
 
 func (p *parser) parse(src string) {
@@ -81,7 +81,7 @@ func (p *parser) parse(src string) {
 	if err != nil { // zsh-only syntax: split it by hand rather than let it through
 		for _, words := range split(src) {
 			k := fromFields(words)
-			for _, w := range words {
+			for _, w := range k.args {
 				if strings.ContainsAny(w, "$`~") {
 					w = unknown
 				}
@@ -92,30 +92,29 @@ func (p *parser) parse(src string) {
 		return
 	}
 	found := listed(file, src)
-	var open []bool // for each node we are in, whether it is a subshell
+	var back []func() // for each node we are in, what to undo on the way out
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if n == nil {
-			if open[len(open)-1] {
-				p.calls = append(p.calls, call{closes: true})
-			}
-			open = open[:len(open)-1]
+			back[len(back)-1]()
+			back = back[:len(back)-1]
 			return true
 		}
-		sub := false
+		undo := func() {}
 		switch n := n.(type) {
-		case *syntax.Subshell, *syntax.CmdSubst:
-			sub = true
-			p.calls = append(p.calls, call{opens: true})
+		case *syntax.Subshell, *syntax.CmdSubst: // a `cd` inside stays inside
+			dir := p.dir
+			undo = func() { p.dir = dir }
 		case *syntax.WordIter:
-			p.vars[n.Name.Value] = nil
+			var all []string
 			for _, w := range n.Items {
-				p.vars[n.Name.Value] = append(p.vars[n.Name.Value], p.expand(w)...)
+				all = append(all, p.expand(w)...)
 			}
+			p.vars[n.Name.Value] = all
 		case *syntax.DeclClause:
 			for _, a := range n.Args {
-				if a.Name != nil {
+				if a.Name != nil && !a.Naked {
 					p.set(a)
-					p.add(call{env: []string{assign(a)}})
+					p.add(call{env: []string{p.assign(a)}})
 				}
 			}
 		case *syntax.Stmt:
@@ -123,39 +122,36 @@ func (p *parser) parse(src string) {
 				p.call(c, n, src, found)
 			}
 		}
-		open = append(open, sub)
+		back = append(back, undo)
 		return true
 	})
 }
 
 func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt, src string, found map[string]bool) {
-	k := toCall(c, src, found)
-	if len(c.Args) == 0 {
+	k := p.toCall(c, src, found)
+	p.add(k)
+	if len(k.args) == 0 {
 		for _, a := range c.Assigns {
 			p.set(a)
 		}
-	}
-	for _, w := range c.Args {
-		k.full = append(k.full, p.expand(w))
-	}
-	p.add(k)
-	if len(k.args) == 0 {
 		return
 	}
 	switch base := path.Base(k.args[0]); {
 	case base == "eval":
 		p.parse(strings.Join(k.args[1:], " "))
 	case isShell(base):
+		dir := p.dir
 		if i := slices.IndexFunc(k.args, func(a string) bool { return regexp.MustCompile(`^-[a-z]*c$`).MatchString(a) }); i > 0 && i+1 < len(k.args) {
 			p.parse(k.args[i+1])
 		}
 		for _, r := range n.Redirs {
 			if r.Hdoc != nil {
-				p.parse(text(r.Hdoc))
+				p.parse(p.text(r.Hdoc))
 			} else if r.Op == syntax.WordHdoc {
-				p.parse(text(r.Word))
+				p.parse(p.text(r.Word))
 			}
 		}
+		p.dir = dir
 	}
 }
 
@@ -169,22 +165,29 @@ func (p *parser) set(a *syntax.Assign) {
 
 const maxValues = 64 // of nested loops, before giving up on a word
 
-// expand is every value a word can take, as far as this command alone tells.
+// text is a word as one string: its first value.
+func (p *parser) text(w *syntax.Word) string {
+	return strings.ReplaceAll(p.expand(w)[0], unknown, "_")
+}
+
+// expand is every value a word can take, without its quotes, as far as this command alone tells.
 func (p *parser) expand(w *syntax.Word) []string {
 	if w == nil {
 		return []string{""}
 	}
 	all := []string{""}
 	then := func(next []string) {
+		if len(all)*len(next) > maxValues {
+			all = []string{unknown}
+			return
+		}
 		var out []string
 		for _, a := range all {
 			for _, b := range next {
 				out = append(out, a+b)
 			}
 		}
-		if all = out; len(all) > maxValues {
-			all = []string{unknown}
-		}
+		all = out
 	}
 	var add func([]syntax.WordPart, bool)
 	add = func(parts []syntax.WordPart, quoted bool) {
@@ -217,8 +220,8 @@ func (p *parser) param(e *syntax.ParamExp) []string {
 	if plain && e.Exp != nil {
 		plain = slices.Contains([]syntax.ParExpOperator{syntax.ErrorUnset, syntax.ErrorUnsetOrNull, syntax.DefaultUnset, syntax.DefaultUnsetOrNull}, e.Exp.Op)
 	}
-	if v, ok := []string(nil), false; plain {
-		if v, ok = p.vars[e.Param.Value]; ok && len(v) > 0 {
+	if plain {
+		if v := p.vars[e.Param.Value]; len(v) > 0 {
 			return v
 		}
 	}
@@ -229,13 +232,13 @@ func isShell(name string) bool {
 	return slices.Contains([]string{"sh", "bash", "zsh", "dash", "ksh"}, name)
 }
 
-func toCall(c *syntax.CallExpr, src string, found map[string]bool) call {
+func (p *parser) toCall(c *syntax.CallExpr, src string, found map[string]bool) call {
 	var k call
 	for _, a := range c.Assigns {
-		k.env = append(k.env, assign(a))
+		k.env = append(k.env, p.assign(a))
 	}
 	for _, w := range c.Args {
-		k.args = append(k.args, text(w))
+		k.args, k.full = append(k.args, p.text(w)), append(k.full, p.expand(w))
 		syntax.Walk(w, func(n syntax.Node) bool {
 			switch n := n.(type) {
 			case *syntax.CmdSubst:
@@ -258,36 +261,11 @@ func fromFields(f []string) call {
 	return unwrap(k)
 }
 
-func assign(a *syntax.Assign) string {
+func (p *parser) assign(a *syntax.Assign) string {
 	if a.Value == nil {
 		return a.Name.Value + "="
 	}
-	return a.Name.Value + "=" + text(a.Value)
-}
-
-// text is a word without its quotes; what only the shell knows reads as "_".
-func text(w *syntax.Word) string {
-	if w == nil {
-		return ""
-	}
-	var b strings.Builder
-	var add func([]syntax.WordPart)
-	add = func(parts []syntax.WordPart) {
-		for _, p := range parts {
-			switch p := p.(type) {
-			case *syntax.Lit:
-				b.WriteString(strings.ReplaceAll(p.Value, `\`, ""))
-			case *syntax.SglQuoted:
-				b.WriteString(p.Value)
-			case *syntax.DblQuoted:
-				add(p.Parts)
-			default:
-				b.WriteString("_")
-			}
-		}
-	}
-	add(w.Parts)
-	return b.String()
+	return a.Name.Value + "=" + p.text(a.Value)
 }
 
 // wrappers only launch the real command; each has the short options that take a value.

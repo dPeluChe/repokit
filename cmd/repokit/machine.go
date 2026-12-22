@@ -28,7 +28,7 @@ func agentHook() error {
 		return err
 	}
 	if call.Event == "" || call.Event == "PreToolUse" {
-		stop, question, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile}, agent.PlaceOf(call, gitx.Top))
+		stop, question, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile}, agent.PlaceOf(call))
 		if err != nil {
 			return err
 		}

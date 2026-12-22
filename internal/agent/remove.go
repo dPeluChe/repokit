@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
 // Place is what tells a normal recursive delete from one that takes somebody's work.
@@ -14,28 +16,28 @@ type Place struct {
 	Temp []string // anything inside may go
 }
 
-// PlaceOf is where the call comes from. top finds the repo of a folder.
-func PlaceOf(c Call, top func(string) string) Place {
+// PlaceOf is where the call comes from.
+func PlaceOf(c Call) Place {
 	p := Place{Temp: []string{os.TempDir(), "/tmp", "/var/tmp"}}
 	p.Home, _ = os.UserHomeDir()
-	for _, d := range []string{os.Getenv(claudeProject), c.Dir, top(c.Dir)} {
-		if d != "" {
-			p.Work = append(p.Work, d)
-		}
+	work := []string{os.Getenv(claudeProject), c.Dir}
+	if strings.Contains(c.Command(), "rm") { // this runs before every call: look for the repo only then
+		work = append(work, gitx.Top(c.Dir))
 	}
+	p.Work = slices.DeleteFunc(work, func(d string) bool { return d == "" })
 	return p
 }
 
-// cd follows the folder a command moves to; "" is a folder only the shell knows.
-func (p Place) cd(dir string, c call) string {
+// cd is the folder a command moves to; "" when only the shell knows.
+func (p Place) cd(c call) string {
 	if len(c.args) < 2 {
 		return p.Home
 	}
-	to := c.values(1)
+	to := c.full[1]
 	if len(to) != 1 || strings.Contains(to[0], unknown) || strings.HasPrefix(to[0], "-") {
 		return ""
 	}
-	return from(dir, to[0])
+	return from(c.dir, to[0])
 }
 
 func from(dir, file string) string {
@@ -49,26 +51,14 @@ func from(dir, file string) string {
 }
 
 // remove judges `rm -r`. What it cannot read, such as a variable set in another command, passes.
-func (p Place) remove(dir string, c call) verdict {
-	recursive, options := false, true
-	var targets []string
-	for i, a := range c.args[1:] {
-		switch {
-		case options && a == "--":
-			options = false
-		case options && strings.HasPrefix(a, "--"):
-			recursive = recursive || a == "--recursive"
-		case options && len(a) > 1 && a[0] == '-':
-			recursive = recursive || strings.ContainsAny(a, "rR")
-		default:
-			targets = append(targets, c.values(i+1)...)
-		}
-	}
-	if !recursive {
+func (p Place) remove(c call) verdict {
+	long, short, targets := flags(slices.Concat(c.full[1:]...), "", "")
+	if !slices.Contains(long, "--recursive") && !strings.ContainsAny(short, "rR") {
 		return verdict{}
 	}
+	p = p.resolved()
 	for _, t := range targets {
-		file := from(dir, t)
+		file := from(c.dir, t)
 		if file == "" || strings.Contains(t, unknown) {
 			continue
 		}
@@ -95,16 +85,30 @@ func (p Place) remove(dir string, c call) verdict {
 	return verdict{}
 }
 
+// resolved has the real folders, to compare with a real path.
+func (p Place) resolved() Place {
+	r := Place{Home: folder(p.Home)}
+	for _, t := range p.Temp {
+		r.Temp = append(r.Temp, folder(t))
+	}
+	for _, w := range p.Work {
+		if w = folder(w); !inside(r.Home, w) { // a session that started at home does not own all of it
+			r.Work = append(r.Work, w)
+		}
+	}
+	return r
+}
+
 func (p Place) outOfPlace(file string) string {
 	if _, err := os.Lstat(file); err != nil {
 		return "" // nothing to lose
 	}
 	file = actual(file)
-	if home := folder(p.Home); inside(home, file) {
+	if inside(p.Home, file) {
 		return "your home folder is in it"
 	}
 	for _, t := range p.Temp {
-		if t = folder(t); file == t {
+		if file == t {
 			return "every program and session keeps temporary files there"
 		} else if inside(file, t) {
 			return ""
@@ -113,16 +117,15 @@ func (p Place) outOfPlace(file string) string {
 	if filepath.Base(file) == ".git" {
 		return "it is the history of a repo"
 	}
-	if _, err := os.Lstat(filepath.Join(file, ".git")); err == nil {
+	if isRepo(file) {
 		return "it is a whole repo"
 	}
-	if repos, _ := filepath.Glob(filepath.Join(literal.Replace(file), "*", ".git")); len(repos) > 0 {
+	entries, _ := os.ReadDir(file)
+	if slices.ContainsFunc(entries, func(e os.DirEntry) bool { return isRepo(filepath.Join(file, e.Name())) }) {
 		return "it has whole repos inside"
 	}
 	for _, w := range p.Work {
-		if w = folder(w); inside(folder(p.Home), w) {
-			continue // a session that started at home does not own everything in it
-		} else if file == w {
+		if file == w {
 			return "it is the whole folder you work in"
 		} else if inside(file, w) {
 			return ""
@@ -136,11 +139,14 @@ func (p Place) outOfPlace(file string) string {
 	return "it is outside the repo or workspace you work in"
 }
 
-var literal = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`)
+func isRepo(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
+}
 
 func inside(file, dir string) bool {
 	rel, err := filepath.Rel(dir, file)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // actual follows the links on the way to a file, not the file: `rm` on a link removes the link.
@@ -157,34 +163,4 @@ func folder(dir string) string {
 		return filepath.Join(folder(up), filepath.Base(dir))
 	}
 	return dir
-}
-
-// gh catches what goes around the rules for git: the same loss through the API.
-func gh(args []string) verdict {
-	has := func(names ...string) bool {
-		return slices.ContainsFunc(args, func(a string) bool { return slices.Contains(names, a) })
-	}
-	args = subcommand(args, "-R", "--repo")
-	switch {
-	case len(args) < 2:
-	case args[0] == "repo" && args[1] == "delete":
-		return stop("gh repo delete", "A person deletes a repo, on purpose.")
-	case args[0] == "pr" && args[1] == "merge" && has("--admin", "--admin=true"):
-		return stop("gh pr merge --admin skips the checks and reviews of the branch", "Wait for them: `gh pr checks --watch`.")
-	case args[0] == "api":
-		deletes := has("-XDELETE", "--method=DELETE", "-X=DELETE")
-		for i, a := range args[1:] {
-			deletes = deletes || (args[i] == "-X" || args[i] == "--method") && strings.EqualFold(a, "delete")
-		}
-		if deletes && slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "/git/refs/heads/") }) {
-			return stop("gh api deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
-		}
-		if deletes && slices.ContainsFunc(args, func(a string) bool {
-			a = strings.Trim(a, "/")
-			return strings.HasPrefix(a, "repos/") && strings.Count(a, "/") == 2
-		}) {
-			return stop("gh api deletes a whole repo", "A person deletes a repo, on purpose.")
-		}
-	}
-	return verdict{}
 }
