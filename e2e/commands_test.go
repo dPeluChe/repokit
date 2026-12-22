@@ -99,6 +99,23 @@ func TestDoctorLintGoSwiftAndShell(t *testing.T) {
 	}
 	b.must("git", "add", ".")
 	b.says(b.must("repokit", "doctor", "--lint"), "ok    .go", "note  .sh", "2 files, a small part")
+
+	b.write("repokit_lint_probe_0.go", "package mine\n")
+	b.fails([]string{"repokit_lint_probe_0.go is already there"}, "repokit", "doctor", "--lint")
+	b.says(b.read("repokit_lint_probe_0.go"), "package mine")
+	b.must("rm", "repokit_lint_probe_0.go")
+
+	b.write(".repokit.yml", "checks: {lint: git ls-files}\n") // it names every file and reads none
+	b.fails([]string{"FAIL  .go"}, "repokit", "doctor", "--lint")
+}
+
+func TestDoctorLintInASparseCheckout(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".repokit.yml", "checks: {lint: gofmt -l .}\n", "x")
+	b.commit("api/a.go", "package a\n", "x")
+	b.commit("web/b.go", "package b\n", "x")
+	b.must("git", "sparse-checkout", "set", "web")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .go", "web/")
 }
 
 const wired = "# Managed by flowkit\nremotes:\n  - git_url: https://github.com/dPeluChe/skills\n    ref: hooks-v0.4.6\n    configs:\n      - hooks/lefthook-base.yml\n"

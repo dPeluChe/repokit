@@ -101,7 +101,14 @@ func plants(files, whens []string) (out []plant) {
 			total = len(slices.DeleteFunc(slices.Clone(in[when]), func(f string) bool { return !detect.IsCode(f) }))
 		}
 		for _, l := range languages {
-			out = append(out, l.plants(in[when], total)...)
+			for _, p := range l.plants(in[when], total) {
+				// two patterns can lead to one folder, and some tools stop at the first broken file
+				if i := slices.IndexFunc(out, func(o plant) bool { return o.dir == p.dir && o.ext == p.ext }); i >= 0 {
+					out[i].files, out[i].side = max(out[i].files, p.files), out[i].side && p.side
+				} else {
+					out = append(out, p)
+				}
+			}
 		}
 	}
 	return out
@@ -111,7 +118,11 @@ func (l language) plants(files []string, total int) (out []plant) {
 	dirs := map[string]map[string]int{}
 	all, count := 0, map[string]int{}
 	for _, f := range files {
-		if !l.files.MatchString(f) || l.skip.MatchString(f) {
+		if !l.files.MatchString(f) {
+			continue
+		}
+		all++
+		if l.skip.MatchString(f) {
 			continue
 		}
 		ext := path.Ext(f)
@@ -120,7 +131,6 @@ func (l language) plants(files []string, total int) (out []plant) {
 		}
 		dirs[ext][path.Dir(f)]++
 		count[ext]++
-		all++
 	}
 	for _, ext := range slices.Sorted(maps.Keys(dirs)) {
 		most := slices.MaxFunc(slices.Sorted(maps.Keys(dirs[ext])), func(a, b string) int { return cmp.Compare(dirs[ext][a], dirs[ext][b]) })
@@ -155,6 +165,10 @@ func Lint(out io.Writer, root, version string) (err error) {
 	if err != nil {
 		return err
 	}
+	files = slices.DeleteFunc(files, func(f string) bool { // a sparse checkout does not have them all
+		_, err := os.Lstat(filepath.Join(root, f))
+		return err != nil
+	})
 	found := plants(files, whens)
 	if len(found) == 0 {
 		fmt.Fprintln(out, "nothing to prove: no kind of code here that this can test")
@@ -171,10 +185,18 @@ func Lint(out io.Writer, root, version string) (err error) {
 	name := func(i int) string { return fmt.Sprintf("%s_%d%s", probeName, i, found[i].ext) } // a log may leave the folder out
 	for i, k := range found {
 		p := filepath.Join(root, k.dir, name(i))
-		if err := os.WriteFile(p, []byte(broken(k.ext)), 0o600); err != nil {
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // never over a file that is there
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%s is already there, maybe from a run that was killed: look at it and delete it", p)
+		}
+		if err != nil {
 			return err
 		}
 		planted = append(planted, p)
+		_, err = f.WriteString(broken(k.ext))
+		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
 	}
 	index, done, err := gitx.WithNewFiles(root) // a lint may ask git for its files
 	if err != nil {
@@ -186,8 +208,10 @@ func Lint(out io.Writer, root, version string) (err error) {
 	for _, lint := range lints {
 		cmd := exec.CommandContext(ctx, "sh", "-c", lint)
 		cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
-		b, _ := cmd.CombinedOutput() // it has to fail: what matters is what it says
-		log = append(append(log, b...), '\n')
+		// it has to fail and to name the file: a command that passes may only be listing it
+		if b, err := cmd.CombinedOutput(); err != nil {
+			log = append(append(log, b...), '\n')
+		}
 	}
 	if ctx.Err() != nil {
 		return errors.New("stopped")

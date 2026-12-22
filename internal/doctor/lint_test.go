@@ -44,6 +44,15 @@ func TestPlants(t *testing.T) {
 			files: append(many(20, "src/%d.rs"), "a.sh"),
 			want:  []plant{{".sh", ".", 1, true}},
 		},
+		"patterns that overlap": {
+			files: []string{"api/src/a.go", "go.mod"},
+			whens: []string{"api/**", "api/src/**"},
+			want:  []plant{{".go", "api/src", 1, false}},
+		},
+		"mostly tests": {
+			files: append(many(10, "tests/t%d.go"), "src/main.go"),
+			want:  []plant{{".go", "src", 1, false}},
+		},
 		"shell": {
 			files: append(many(20, "lib/%d.sh"), many(5, "tools/%d.py")...),
 			want:  []plant{{".py", "tools", 5, false}, {".sh", "lib", 20, false}},
