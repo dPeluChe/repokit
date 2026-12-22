@@ -118,16 +118,19 @@ func (s *Session) mail(root string) string {
 	if !s.once(root, "mail") {
 		return ""
 	}
+	repo, solve, read := feedback.Waiting(root)
+	if solve == 0 && len(read) == 0 {
+		return ""
+	}
 	if cfg, err := config.Load(root, s.version); err == nil && !cfg.Enabled("agent-notes") {
 		return ""
 	}
-	solve, read := feedback.Waiting(root)
 	var say []string
 	if len(read) > 0 {
 		say = append(say, fmt.Sprintf("repokit: feedback this repo gave has an answer: `repokit feedback show %d`%s.", read[0], others(read)))
 	}
-	if len(solve) > 0 {
-		say = append(say, fmt.Sprintf("repokit: %d open feedback for %s: `repokit feedback list`. Tell the person; close each one with what changed.", len(solve), filepath.Base(root)))
+	if solve > 0 {
+		say = append(say, fmt.Sprintf("repokit: %d open feedback for this repo: `repokit feedback list %s`. Tell the person; close each one with what changed.", solve, repo))
 	}
 	return strings.Join(say, "\n")
 }

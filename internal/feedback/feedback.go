@@ -15,17 +15,17 @@ import (
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/secrets"
 )
 
-// Repokit is the repo that keeps this tool.
-const Repokit = "dPeluChe/repokit"
+const repokit = "dPeluChe/repokit"
 
 // Entry is a line of the file. One with To, Done or Seen belongs to the thread of that number.
 type Entry struct {
 	When    string `json:"when,omitempty"`
 	Version string `json:"version,omitempty"`
 	Skill   string `json:"skill,omitempty"`  // what it is about; empty is repokit itself
-	Keeper  string `json:"keeper,omitempty"` // the repo that can change it, as owner/name
+	Keeper  string `json:"keeper,omitempty"` // the repo that can change that skill, as owner/name
 	Repo    string `json:"repo,omitempty"`
 	Clone   string `json:"clone,omitempty"` // where it was written, the same for every worktree
 	Text    string `json:"text,omitempty"`
@@ -44,7 +44,6 @@ type Thread struct {
 }
 
 func (t *Thread) add(e Entry) {
-	mine := t.Clone != "" && e.Clone == t.Clone
 	switch {
 	case e.Seen > 0:
 		t.Unread = false
@@ -54,7 +53,7 @@ func (t *Thread) add(e Entry) {
 	default:
 		t.Closed = "" // an answer to a closed one opens it again
 	}
-	t.Unread = !mine && e.Text != ""
+	t.Unread = t.Clone != "" && t.Clone != e.Clone && e.Text != ""
 	if e.Text != "" {
 		t.Answers = append(t.Answers, e)
 	}
@@ -68,33 +67,42 @@ func (t *Thread) About() string {
 	return t.Skill
 }
 
-// KeptBy is true for the repo where the thread gets solved. The first ones did not say it.
-func (t *Thread) KeptBy(repo string) bool {
-	return strings.EqualFold(repo, t.Keeper) || t.Skill == "" && strings.EqualFold(repo, Repokit)
+// In is true for the name of what it is about, and for the repo that keeps it.
+func (t *Thread) In(name string) bool {
+	return t.About() == name || t.Keeper != "" && strings.EqualFold(name, t.Keeper)
 }
 
-// Waiting is what a session in this repo should know: the threads open here to solve, and the
-// ones it reported that have an answer nobody read.
-func Waiting(root string) (solve, read []int) {
-	all, err := All()
-	if err != nil || len(all) == 0 {
-		return nil, nil
-	}
-	repo, clone := gitx.RemoteName(root), Clone(root)
+// Waiting is what a session in this repo should know: how many threads are open for the repo
+// to solve, and the ones it reported that have an answer nobody read. It runs on the first
+// command in every repo, so it starts git only when some thread needs it.
+func Waiting(root string) (repo string, solve int, read []int) {
+	all, _ := All()
+	clone := ""
 	for _, t := range all {
-		switch {
-		case t.Unread && t.Clone != "" && t.Clone == clone:
-			read = append(read, t.ID)
-		case t.Closed == "" && t.KeptBy(repo):
-			solve = append(solve, t.ID)
+		if t.Unread {
+			if clone == "" {
+				clone = Clone(root)
+			}
+			if t.Clone == clone {
+				read = append(read, t.ID)
+				continue
+			}
+		}
+		if t.Closed == "" && t.Keeper != "" {
+			if repo == "" {
+				repo = gitx.RemoteName(root)
+			}
+			if strings.EqualFold(repo, t.Keeper) {
+				solve++
+			}
 		}
 	}
-	return solve, read
+	return repo, solve, read
 }
 
 // Clone names a clone with all its worktrees, or is empty outside a repo.
 func Clone(root string) string {
-	dir, _ := gitx.Run(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	dir, _ := gitx.CommonDir(root)
 	return dir
 }
 
@@ -104,9 +112,23 @@ func File() (string, error) {
 	return filepath.Join(home, ".config", "repokit", "feedback.jsonl"), err
 }
 
-// Add writes a line and returns how many threads there are, which is the number of a new one.
+// Add writes a line from the current folder and returns how many threads there are, which is
+// the number of a new one. No secret gets in the file.
 func Add(e Entry) (int, error) {
+	if rule, err := secrets.Text("feedback.txt", e.Text); err != nil {
+		return 0, err
+	} else if rule != "" {
+		return 0, fmt.Errorf("the text has a possible secret (%s): take it out and try again", rule)
+	}
+	if e.Blocked != "" {
+		if rule, err := secrets.Text("feedback.txt", e.Blocked); err != nil || rule != "" {
+			e.Blocked = ""
+		}
+	}
 	e.When = time.Now().Format(time.DateTime)
+	if root, err := gitx.Root("."); err == nil {
+		e.Repo, e.Clone = filepath.Base(root), Clone(root)
+	}
 	file, err := File()
 	if err != nil {
 		return 0, err
@@ -156,6 +178,9 @@ func read(end int64) ([]*Thread, error) {
 			e = Entry{Text: fmt.Sprintf("(line %d of the file cannot be read)", n)} // the rest still can
 		}
 		if of := e.To + e.Done + e.Seen; of == 0 {
+			if e.Skill == "" {
+				e.Keeper = repokit
+			}
 			all = append(all, &Thread{Entry: e, ID: len(all) + 1})
 		} else if of > 0 && of <= len(all) {
 			all[of-1].add(e)

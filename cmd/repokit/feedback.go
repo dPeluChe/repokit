@@ -4,14 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
-	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/skills"
 )
 
@@ -24,12 +22,11 @@ func giveFeedback(args []string) error {
 	cmd, rest := args[0], args[1:]
 	switch cmd {
 	case "list":
-		all := slices.Contains(rest, "--all")
-		rest = slices.DeleteFunc(slices.Clone(rest), func(a string) bool { return a == "--all" })
-		if len(rest) > 1 {
-			return errors.New("list takes one name: `repokit feedback list [skill] [--all]`")
+		names := slices.DeleteFunc(slices.Clone(rest), func(a string) bool { return a == "--all" })
+		if len(names) > 1 {
+			return errors.New("list takes one name: `repokit feedback list [skill or repo] [--all]`")
 		}
-		return listFeedback(strings.Join(rest, ""), all)
+		return listFeedback(strings.Join(names, ""), len(names) < len(rest))
 	case "show":
 		if len(rest) != 1 {
 			return errors.New("say which one: `repokit feedback show <number>`")
@@ -41,27 +38,24 @@ func giveFeedback(args []string) error {
 		}
 		return answer(cmd == "done", rest[0], rest[1])
 	}
-	e := feedback.Entry{Version: version, Keeper: feedback.Repokit}
+	skill := ""
 	if cmd == "--skill" {
 		if len(rest) != 2 {
 			return errors.New("name the skill and put the text in quotes: `repokit feedback --skill <name> \"...\"`")
 		}
-		if err := aboutSkill(&e, rest[0]); err != nil {
-			return err
-		}
-		args = rest[1:]
+		skill, args = rest[0], rest[1:]
 	}
 	if len(args) > 1 {
 		return errors.New("put the text in quotes: " + howFeedback)
 	}
-	if err := sign(&e, args[0]); err != nil {
+	e, err := entry(args[0])
+	if err != nil {
 		return err
 	}
-	if root, err := gitx.Root("."); err == nil && e.Skill == "" {
-		e.Blocked = feedback.LastBlock(root)
-	}
-	if rule, err := secrets.Text("feedback.txt", e.Blocked); err != nil || rule != "" {
-		e.Blocked = ""
+	if skill == "" {
+		e.Blocked = feedback.LastBlock(".")
+	} else if err := aboutSkill(&e, skill); err != nil {
+		return err
 	}
 	id, err := feedback.Add(e)
 	if err != nil {
@@ -69,6 +63,14 @@ func giveFeedback(args []string) error {
 	}
 	fmt.Printf("Saved as number %d on this machine; it is not sent anywhere. A session in this repo will say when there is an answer\n", id)
 	return nil
+}
+
+func entry(text string) (feedback.Entry, error) {
+	e := feedback.Entry{Version: version, Text: strings.TrimSpace(text)}
+	if e.Text == "" || strings.HasPrefix(e.Text, "-") || !strings.Contains(e.Text, " ") {
+		return e, fmt.Errorf("%q does not say much: write what happened and what you expected", text)
+	}
+	return e, nil
 }
 
 func aboutSkill(e *feedback.Entry, name string) error {
@@ -80,31 +82,14 @@ func aboutSkill(e *feedback.Entry, name string) error {
 	if err != nil {
 		return err
 	}
-	s, clone := r.Find(name)
-	if s == nil {
+	clone, ok := r.Find(name)
+	if !ok {
 		return fmt.Errorf("no agent of this machine has a skill named %q; `repokit skills` checks them", name)
 	}
-	e.Skill, e.Version, e.Keeper = s.Name, "", ""
+	e.Skill, e.Version = name, ""
 	if clone != nil {
 		e.Keeper = clone.Name
 		e.Version, _ = gitx.Run(clone.Root, "rev-parse", "--short", "HEAD")
-	}
-	return nil
-}
-
-// sign checks the text and says where it comes from.
-func sign(e *feedback.Entry, text string) error {
-	e.Text = strings.TrimSpace(text)
-	if e.Text == "" || strings.HasPrefix(e.Text, "-") || !strings.Contains(e.Text, " ") {
-		return fmt.Errorf("%q does not say much: write what happened and what you expected", text)
-	}
-	if rule, err := secrets.Text("feedback.txt", e.Text); err != nil {
-		return err
-	} else if rule != "" {
-		return fmt.Errorf("the text has a possible secret (%s): take it out and try again", rule)
-	}
-	if root, err := gitx.Root("."); err == nil {
-		e.Repo, e.Clone = filepath.Base(root), feedback.Clone(root)
 	}
 	return nil
 }
@@ -126,8 +111,8 @@ func answer(done bool, number, text string) error {
 	if err != nil {
 		return err
 	}
-	e := feedback.Entry{Version: version}
-	if err := sign(&e, text); err != nil {
+	e, err := entry(text)
+	if err != nil {
 		return err
 	}
 	if done {
@@ -138,7 +123,7 @@ func answer(done bool, number, text string) error {
 	if _, err := feedback.Add(e); err != nil {
 		return err
 	}
-	if t.Clone == "" || t.Clone == e.Clone {
+	if t.Clone == "" || t.Clone == feedback.Clone(".") {
 		fmt.Printf("Saved in number %d\n", t.ID)
 	} else {
 		fmt.Printf("Saved in number %d; the next session in %s will be told\n", t.ID, t.Repo)
@@ -153,7 +138,7 @@ func listFeedback(about string, all bool) error {
 	}
 	open := 0
 	for _, t := range threads {
-		if about != "" && t.About() != about || t.Closed != "" && !all {
+		if about != "" && !t.In(about) || t.Closed != "" && !all {
 			continue
 		}
 		if t.Closed == "" {
@@ -172,12 +157,11 @@ func showFeedback(number string) error {
 		return err
 	}
 	printThread(t)
-	if root, err := gitx.Root("."); err == nil && t.Unread && t.Clone != "" && feedback.Clone(root) == t.Clone {
-		_, err := feedback.Add(feedback.Entry{Seen: t.ID, Clone: t.Clone})
+	if t.Unread && t.Clone == feedback.Clone(".") {
 		fmt.Printf("If it is not solved: `repokit feedback reply %d \"...\"`\n", t.ID)
-		return err
+		_, err = feedback.Add(feedback.Entry{Seen: t.ID})
 	}
-	return nil
+	return err
 }
 
 func printThread(t *feedback.Thread) {

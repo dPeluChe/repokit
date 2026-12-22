@@ -81,6 +81,11 @@ func Root(dir string) (string, error) { return Run(dir, "rev-parse", "--show-top
 // GitDir is where a push from a bare repo, or from inside .git, runs.
 func GitDir(dir string) (string, error) { return Run(dir, "rev-parse", "--absolute-git-dir") }
 
+// CommonDir is the git folder that every worktree of a clone shares.
+func CommonDir(dir string) (string, error) {
+	return Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
 // Staged lists the files in the index that the next commit writes; a T is a link that became a file.
 func Staged(root string) ([]string, error) {
 	return Files(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z")

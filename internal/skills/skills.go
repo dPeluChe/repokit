@@ -110,23 +110,15 @@ func Read(home string) (*Report, error) {
 	return r, nil
 }
 
-// Find is an installed skill and the clone it is linked from, which is nil for a copy.
-func (r *Report) Find(name string) (s *Skill, c *Clone) {
+// Find says whether some agent has the skill, and the clone it is linked from: nil for a copy.
+func (r *Report) Find(name string) (from *Clone, ok bool) {
+	named := func(s Skill) bool { return s.Name == name }
 	for _, c := range r.Clones {
-		for i := range c.Skills {
-			if c.Skills[i].Name == name {
-				return &c.Skills[i], c
-			}
+		if slices.ContainsFunc(c.Skills, named) {
+			return c, true
 		}
 	}
-	for _, f := range r.Folders {
-		for i := range f.Skills {
-			if f.Skills[i].Name == name {
-				return &f.Skills[i], nil
-			}
-		}
-	}
-	return nil, nil
+	return nil, slices.ContainsFunc(r.Folders, func(f Folder) bool { return slices.ContainsFunc(f.Skills, named) })
 }
 
 // look returns nil for what is not a skill; problem is set when it should have been one.

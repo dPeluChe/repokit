@@ -45,7 +45,7 @@ func TestFeedbackIsAThread(t *testing.T) {
 	app.must("repokit", "feedback", "the note is confusing")
 	app.quiet("its own feedback", start(app, "a1"))
 	other.quiet("not its feedback", start(other, "o1"))
-	keeper.says(start(keeper, "k1"), "1 open feedback for keeper", "repokit feedback list")
+	keeper.says(start(keeper, "k1"), "1 open feedback for this repo", "`repokit feedback list dPeluChe/repokit`")
 	keeper.quiet("already told", keeper.tell("PreToolUse", fields{"session_id": "k1", "tool_name": "Bash", "tool_input": fields{"command": "ls"}}))
 
 	app.says(keeper.must("repokit", "feedback", "reply", "1", "which note was it?"), "next session in repo will be told")
@@ -80,16 +80,8 @@ func TestFeedbackAboutASkill(t *testing.T) {
 	clone := sandbox2(b, "clone")
 	clone.commit("skills/one/SKILL.md", "---\nname: one\ndescription: does one thing\n---\n", "one")
 	clone.must("git", "remote", "add", "origin", "git@github.com:somebody/skills.git")
-	copied := filepath.Join(b.home, ".agents/skills/copied")
-	if err := os.MkdirAll(copied, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(copied, "SKILL.md"), []byte("---\nname: copied\ndescription: x\n---\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(clone.dir, "skills/one"), filepath.Join(b.home, ".agents/skills/one")); err != nil {
-		t.Fatal(err)
-	}
+	b.write("../.agents/skills/copied/SKILL.md", "---\nname: copied\ndescription: x\n---\n")
+	b.must("ln", "-s", filepath.Join(clone.dir, "skills/one"), filepath.Join(b.home, ".agents/skills/one"))
 	b.fails([]string{`has a skill named "noe"`}, "repokit", "feedback", "--skill", "noe", "it asked twice")
 	b.fails([]string{"name the skill"}, "repokit", "feedback", "--skill", "one")
 	b.must("repokit", "feedback", "--skill", "one", "it asked twice")
@@ -101,7 +93,8 @@ func TestFeedbackAboutASkill(t *testing.T) {
 	b.says(out, "repo  one "+sha[:7], "it asked twice", "1 open")
 	b.silent(out, "needs a step", "slow")
 	b.says(b.must("repokit", "feedback", "list"), "copied", "3 open")
-	b.says(clone.tell("SessionStart", fields{"source": "startup"}), "1 open feedback for clone")
+	b.says(clone.tell("SessionStart", fields{"source": "startup"}), "1 open feedback for this repo", "list somebody/skills`")
+	b.says(b.must("repokit", "feedback", "list", "somebody/skills"), "it asked twice", "1 open")
 }
 
 func TestFeedbackFileWithABadLine(t *testing.T) {
