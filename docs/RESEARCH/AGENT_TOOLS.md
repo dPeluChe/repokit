@@ -36,7 +36,7 @@ days of commits in 246 repos. They come from patterns, so read them as sizes, no
 | Active repos with a `.repokit.yml` | 2 of 114 | Nothing tells the agent that repokit exists |
 | `gh repo delete`, `gh pr merge --admin` | 2 and 2 | Real uses that the guard does not see |
 | `gh api` with DELETE | 29 in 8 sessions | Not read one by one. At least two deleted a remote branch, which the guard stops when it is `git push` |
-| Recursive `rm` | 4,805, half with a variable in the path | 5 matched home, root or the current folder. In the 4 different ones: a sandbox, a test string and two scratch folders |
+| Paths given to a recursive `rm` | 8,828: 71% in temporary folders, 19% inside the repo or workspace, 6% outside, 3% with a variable nobody can read, 30 a whole repo, its `.git` or the home folder | Asking for the last group costs almost nothing. The 6% outside is about 9 a day, some of them on other machines |
 | `REPOKIT_GUARD=off` written by an agent | 11 | Every sample was a test of repokit itself |
 | Dropping or resetting a database | 204 | The samples were throwaway databases |
 | `git checkout -- <file>` or `git restore <file>` | 686 in 92 sessions | Normal work |

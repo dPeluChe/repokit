@@ -17,7 +17,11 @@ Van en este orden, un PR por punto.
 
 - [ ] **Rodeos con `gh`**: borrar una rama remota con `gh api`, `gh repo delete` y `gh pr merge --admin`. Los tres ya se usaron de verdad. `added: 2026-12-22`
 - [ ] **`REPOKIT_GUARD=off` lo confirma la persona**: hoy lo puede escribir el agente. En Claude Code el guard puede contestar "ask" y la pregunta le llega a la persona; Codex todavía no lo soporta, ahí se queda como está. Probarlo también en modo automático. Sin abusos medidos: va después de los rodeos. `added: 2026-12-22`
-- [ ] **`rm -rf` de la carpeta personal, la raíz, el repo completo o `.git`**: hoy pasa. **Falta decidir**: no hay un accidente medido, y el acuerdo pide una falla real antes de crear una regla. A favor: no se puede deshacer y casi no estorbaría (5 de 4,805 usos). Las rutas con variables no se bloquean, son la mitad del uso normal. `added: 2026-12-22`
+- [ ] **`rm -rf` fuera de lugar pide autorización**: decidido por el dueño el 22 dic 2026. Con "ask" en Claude Code; en Codex se bloquea y el agente se lo pide a la persona. `added: 2026-12-22`
+  - **Pide permiso:** el repo completo o su `.git` (también `./*` desde su raíz), el workspace que contiene varios repos, la carpeta personal o algo más arriba, y cualquier carpeta fuera del repo o workspace donde trabaja.
+  - **Pasa:** lo que está dentro del repo o workspace, las carpetas temporales y las cachés.
+  - **Medido:** 90% de 8,828 rutas borradas pasaría sin aviso. Pedirían permiso 30 (repo completo o carpeta personal) y 514 fuera del repo, unas 9 al día; antes de activarlo, revisar esas 514 y quitar las que corren en otra máquina por SSH.
+  - Una ruta con una variable que el comando no define (3%) no se puede juzgar: pasa, y se documenta como límite.
 
 ### 3. Que el gate diga más
 
