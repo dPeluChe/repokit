@@ -34,14 +34,15 @@ var (
 	shPath   = regexp.MustCompile(`\.(sh|bash)$`)
 	tsPath   = regexp.MustCompile(`\.tsx?$`)
 
-	suppress  = regexp.MustCompile(`eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|# *noqa|# *type: *ignore|#!?\[allow\(|// *nolint|@SuppressWarnings|pylint: *disable|rubocop: *disable|swiftlint:disable|biome-ignore|istanbul ignore|c8 ignore|pragma: no cover|shellcheck disable=`)
-	reason    = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
-	anyType   = regexp.MustCompile(`:\s*any\b|\bas any\b|<any>|any\[\]`)
-	comment   = regexp.MustCompile(`(^|\s)//.*$|^\s*/?\*.*$`)
-	jsPath    = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
-	skipJS    = regexp.MustCompile(`\.(skip|only)\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|test\.todo\(`) // elsewhere .skip( is a stream
-	skipGo    = regexp.MustCompile(`\bt\.Skip\(`)
-	skipAny   = regexp.MustCompile(`\b(describe|it|test|context|suite)\.(skip|only)\(|@pytest\.mark\.(skip|xfail)|@unittest\.skip|#\[ignore\]|@Disabled`)
+	suppress = regexp.MustCompile(`eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|# *noqa|# *type: *ignore|#!?\[allow\(|// *nolint|@SuppressWarnings|pylint: *disable|rubocop: *disable|swiftlint:disable|biome-ignore|istanbul ignore|c8 ignore|pragma: no cover|shellcheck disable=`)
+	reason   = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
+	anyType  = regexp.MustCompile(`:\s*any\b|\bas any\b|<any>|any\[\]`)
+	comment  = regexp.MustCompile(`(^|\s)//.*$|^\s*/?\*.*$`)
+	jsPath   = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+	skipJS   = regexp.MustCompile(`(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|\btest\.todo\(`)
+	skipGo   = regexp.MustCompile(`\bt\.Skip\(`)
+	// named, because .skip( alone is also a page of a query or of a stream
+	skipAny   = regexp.MustCompile(`(^|[^\w.])(describe|it|test|context|suite)(\.(describe|concurrent|sequential|serial|parallel))*\.(skip|only)(\.each)?\(|@pytest\.mark\.(skip|xfail)|@unittest\.skip|#\[ignore\]|@Disabled`)
 	assertion = regexp.MustCompile(`expect\(|assert|\.should|t\.(Error|Fatal)|require\.`)
 	loosened  = regexp.MustCompile(`"(strict|noImplicitAny|strictNullChecks)"\s*:\s*false`)
 	softGate  = regexp.MustCompile(`continue-on-error:\s*true|(lint|test|check|tsc|mypy|ruff|clippy|vet|audit|build)\b.*\|\| *true|--passWithNoTests|--max-warnings[= ]*-1`)
@@ -246,10 +247,10 @@ func addedLines(diff string) map[string][][2]int {
 // testCase is the line that starts a test in each language.
 var testCase = map[string]*regexp.Regexp{
 	"js":     regexp.MustCompile("^\\s*(it|test)(\\.\\w+)*\\(\\s*['\"`]"),
-	".go":    regexp.MustCompile(`^func Test([^a-z]\w*)?\(`),
+	".go":    regexp.MustCompile(`^func (\(\w+ \*?\w+\) )?Test([^a-z]\w*)?\(`),
 	".py":    regexp.MustCompile(`^\s*(async )?def test_`),
 	".rs":    regexp.MustCompile(`^\s*#\[(\w+::)?test\b`),
-	".swift": regexp.MustCompile(`\bfunc test\w*\(|^\s*@Test\b`),
+	".swift": regexp.MustCompile(`\bfunc test\w*\(\s*\)|^\s*@Test\b`),
 	".java":  junit,
 	".kt":    junit,
 	".cs":    regexp.MustCompile(`^\s*\[(Fact|Theory|Test|TestCase|TestMethod)\b`),
