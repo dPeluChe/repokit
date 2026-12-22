@@ -80,14 +80,33 @@ shell does, so a word inside a commit message or a heredoc does not count. It st
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
   `core.hooksPath` or the `hook.*` settings, a commit or push with another `GIT_CONFIG_GLOBAL`,
-  `repokit uninstall`.
-- **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch,
+  `repokit uninstall`, `gh pr merge --admin`.
+- **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch (with
+  `gh api` too), `gh repo delete`,
   `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, forced checkout,
   `stash drop`, `worktree remove --force`, `update-ref -d`, history rewrites.
 - **Reaching what is not yours:** `pkill`, `killall`, `kill` with a list found by name or port,
   `docker prune` without a filter, `docker compose down -v`.
 - **Writing** a secret or a `.env` file.
 
+**It asks the person** before a recursive `rm` of a whole repo or its `.git`, a folder with
+repos inside, the folder the session works in, the home folder, or anything outside that repo
+or workspace. Temporary folders, caches and what is inside the repo go without a question. It
+follows `cd`, variables, loops, conditions and functions of the same command, and where a command
+may be in two folders it looks at both. A command that nests or repeats too much to read it all
+asks too. If the same command also has something the guard stops, it stops.
+
+It cannot know what another command prints or reads, so an `rm` of any of these passes: a variable
+set somewhere else or with `read` or `printf -v`, the output of `$(...)`, names that reach `xargs`
+through a pipe. Nor does it follow `break 2`, another `IFS`, arrays, `${x/a/b}`, `$0`, `set -`, or
+a `pushd` without a folder or inside a condition. It takes it that a `cd` works unless an `||`
+follows.
+
+In Claude Code the question is its own permission prompt, in auto mode too. Codex has no such
+prompt, and a session that skips permissions would not stop for it: there the command is
+blocked and the agent has to ask.
+
 It does not stop an agent from reading a secret, and it is a guardrail, not a sandbox: a script
 can still do any of this. When a person approves the exact command, it runs with
-`REPOKIT_GUARD=off` in front.
+`REPOKIT_GUARD=off` right in front of it, not at the start of a longer line; in Claude Code
+that shows the person one more prompt, with the rule it goes past.

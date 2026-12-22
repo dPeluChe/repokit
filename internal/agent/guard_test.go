@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCommandBlocks(t *testing.T) {
@@ -35,6 +37,29 @@ func TestCommandBlocks(t *testing.T) {
 		"print -r -- ${(f)x}; git push --force",
 		"git push -f",
 		"git push --mirror",
+		"F=--force; git push $F",
+		"S=; $S git push -f",
+		"${GIT:-git} push -f",
+		"for f in --tags --force; do git push $f; done",
+		"X='push --force'; git $X",
+		"git push {origin,--force}",
+		"f() { git push \"$@\"; }; f -f",
+		"unused() { git push -f; }",
+		"f() { git push \"$1\"; } && f x && f -f",
+		"if x; then git push -f; fi",
+		"case $x in a) git push -f;; esac",
+		"while x; do git push -f; done",
+		"x && git push -f &",
+		"x | git push -f",
+		"REPOKIT_GUARD=off echo hi; git push -f",
+		"gh api graphql -f query='mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }'",
+		"for b in a b; do git push origin +$b; done",
+		"gh api -Xdelete repos/o/r/git/refs/heads/x",
+		"gh repo delete o/r --yes",
+		"gh pr merge 3 --squash --admin",
+		"gh api -X DELETE repos/o/r/git/refs/heads/x",
+		"gh api repos/o/r/git/refs/heads/x --method delete",
+		"gh api --method=DELETE /repos/o/r",
 		"git reset --hard HEAD~3",
 		"git clean -fd",
 		"git branch -D feature-x",
@@ -113,7 +138,7 @@ func TestCommandBlocks(t *testing.T) {
 		"docker compose down -v",
 		"docker compose -f a.yml down --volumes",
 	} {
-		if v, stop := command(c); !stop || v.What == "" || v.Instead == "" {
+		if v, _, _ := command(c, "/x", Place{}); v.What == "" || v.Instead == "" {
 			t.Errorf("not blocked: %s", c)
 		}
 	}
@@ -122,6 +147,10 @@ func TestCommandBlocks(t *testing.T) {
 func TestCommandPasses(t *testing.T) {
 	for _, c := range []string{
 		"git push --force-with-lease origin main",
+		"gh pr merge 3 --squash --delete-branch",
+		"gh pr create --title 'why gh repo delete is blocked'",
+		"gh api repos/o/r/git/refs/heads/x",
+		"gh api -X DELETE repos/o/r/actions/runs/1",
 		"trs grep pkill src",
 		"git ls-files | xargs grep -n pkill",
 		"timeout 20 grep -rn killall scripts",
@@ -190,9 +219,12 @@ func TestCommandPasses(t *testing.T) {
 		"docker image prune --filter label=project=x",
 		"rg pkill",
 		"REPOKIT_GUARD=off git push -f",
+		"REPOKIT_GUARD=off bash -c 'cd x && git push -f'",
+		"f() { f; }; f",
+		"f() { git status; } && f a && f b && f c && f d && f e && f g && f h && f i && f j && f k",
 		"",
 	} {
-		if v, stop := command(c); stop {
+		if v, _, _ := command(c, "/x", Place{}); v.What != "" {
 			t.Errorf("blocked: %s (%s)", c, v.What)
 		}
 	}
@@ -209,7 +241,7 @@ func handle(t *testing.T, tool string, input map[string]any) (bool, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop, err := call.Guard(&out, Scanner{
+	stop, _, err := call.Guard(&out, Scanner{
 		Secret: func(_, text string) (string, error) {
 			if strings.Contains(text, "SECRET") {
 				return "rule", nil
@@ -217,7 +249,7 @@ func handle(t *testing.T, tool string, input map[string]any) (bool, string) {
 			return "", nil
 		},
 		IsEnv: func(p string) bool { return filepath.Base(p) == ".env" },
-	})
+	}, Place{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,5 +353,31 @@ func TestInstall(t *testing.T) {
 	}
 	if _, err := Install(file, "Bash", bin); err == nil {
 		t.Error("broken JSON was rewritten")
+	}
+}
+
+func TestGuardAsksAboutWhatItCannotFollow(t *testing.T) {
+	shells := "git push -f"
+	for range 10 {
+		shells = "bash -c " + strconv.Quote(shells)
+	}
+	for _, c := range []string{
+		shells,
+		"x='eval $x'; eval \"$x\"",
+		"a() { b; b; b; b; }; b() { c; c; c; c; }; c() { d; d; d; d; }; d() { e; e; e; e; }; e() { g; g; g; g; }; g() { h; h; h; h; }; h() { i; i; i; i; }; a; a; a; a",
+		strings.Repeat("for i in 1 2 3 4 5 6 7 8; do ", 6) + "y" + strings.Repeat("; done", 6),
+	} {
+		start := time.Now()
+		if _, asked, _ := command(c, "/x", Place{}); len(asked) == 0 {
+			t.Errorf("passed without a word: %.80s", c)
+		}
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("took %s: %.80s", took, c)
+		}
+	}
+	start := time.Now()
+	command("echo "+strings.Repeat("{a,b}", 40)+" {1..999999999}", "/x", Place{})
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("braces took %s", took)
 	}
 }

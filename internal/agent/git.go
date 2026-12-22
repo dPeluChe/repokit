@@ -65,13 +65,13 @@ func globalOptions(args []string) ([]string, verdict) {
 		switch a := args[0]; {
 		case a == "-c" || a == "--config-env":
 			if len(args) > 1 && hookSetting(args[1]) {
-				return nil, verdict{"git -c " + args[1] + " turns the hooks off", keepHooks}
+				return nil, stop("git -c "+args[1]+" turns the hooks off", keepHooks)
 			}
 			args = args[1:]
 		case a == "-C" || a == "--git-dir" || a == "--work-tree" || a == "--namespace":
 			args = args[1:]
 		case strings.HasPrefix(a, "-c") && hookSetting(a[2:]):
-			return nil, verdict{"git " + a + " turns the hooks off", keepHooks}
+			return nil, stop("git "+a+" turns the hooks off", keepHooks)
 		}
 		if len(args) > 0 {
 			args = args[1:]
@@ -93,7 +93,7 @@ func gitSub(sub string, args []string) verdict {
 	has := func(letter string) bool { return strings.Contains(short, letter) }
 
 	if slices.Contains(runHooks, sub) && is("--no-verify") || sub == "commit" && has("n") {
-		return verdict{"git " + sub + " without the hooks", keepHooks}
+		return stop("git "+sub+" without the hooks", keepHooks)
 	}
 	switch sub {
 	case "config":
@@ -101,45 +101,45 @@ func gitSub(sub string, args []string) verdict {
 	case "push":
 		switch {
 		case slices.Contains(long, "--force") || has("f") || slices.Contains(long, "--mirror"):
-			return verdict{"git push --force", "Use --force-with-lease if the remote branch really needs a rewrite."}
+			return stop("git push --force", "Use --force-with-lease if the remote branch really needs a rewrite.")
 		case slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, "+") }):
-			return verdict{"git push +branch forces it", "Use --force-with-lease if the remote branch really needs a rewrite."}
+			return stop("git push +branch forces it", "Use --force-with-lease if the remote branch really needs a rewrite.")
 		case is("--delete") || has("d") || slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, ":") && r != ":" }):
-			return verdict{"git push deletes a remote branch", "The owner decides that: ask, or let the PR merge do it."}
+			return stop("git push deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
 		}
 	case "reset":
 		if is("--hard") {
-			return verdict{"git reset --hard loses uncommitted work", "Use `git stash`, or `git restore <file>` on what you mean to discard."}
+			return stop("git reset --hard loses uncommitted work", "Use `git stash`, or `git restore <file>` on what you mean to discard.")
 		}
 	case "clean":
 		if (is("--force") || has("f")) && !is("--dry-run") && !has("n") {
-			return verdict{"git clean -f deletes files git does not have", "List them first with `git clean -n`."}
+			return stop("git clean -f deletes files git does not have", "List them first with `git clean -n`.")
 		}
 	case "branch":
 		if has("D") || (is("--delete") || has("d")) && (is("--force") || has("f")) {
-			return verdict{"git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose."}
+			return stop("git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose.")
 		}
 	case "filter-branch", "filter-repo":
-		return verdict{"git " + sub + " rewrites the history", "A person runs this on purpose."}
+		return stop("git "+sub+" rewrites the history", "A person runs this on purpose.")
 	case "stash":
 		if len(rest) > 0 && (rest[0] == "drop" || rest[0] == "clear") {
-			return verdict{"git stash " + rest[0] + " loses saved work", "Look at it first: `git stash list`, `git stash show`."}
+			return stop("git stash "+rest[0]+" loses saved work", "Look at it first: `git stash list`, `git stash show`.")
 		}
 	case "checkout", "switch", "restore":
 		if sub != "restore" && (is("--force") || has("f") || is("--discard-changes")) {
-			return verdict{"git " + sub + " --force throws away local changes", "Commit or stash them first."}
+			return stop("git "+sub+" --force throws away local changes", "Commit or stash them first.")
 		}
 		unstageOnly := sub == "restore" && (is("--staged") || has("S")) && !is("--worktree") && !has("W")
 		if !unstageOnly && slices.ContainsFunc(rest, func(r string) bool { return r == "." || r == ":/" }) {
-			return verdict{"git " + sub + " . throws away every local change", "Name the files: `git restore <file>`."}
+			return stop("git "+sub+" . throws away every local change", "Name the files: `git restore <file>`.")
 		}
 	case "worktree":
 		if len(rest) > 0 && rest[0] == "remove" && (is("--force") || has("f")) {
-			return verdict{"git worktree remove --force loses uncommitted work", "Remove it without --force, or commit first."}
+			return stop("git worktree remove --force loses uncommitted work", "Remove it without --force, or commit first.")
 		}
 	case "update-ref":
 		if has("d") || is("--delete") {
-			return verdict{"git update-ref -d deletes a branch by hand", "A person runs this on purpose."}
+			return stop("git update-ref -d deletes a branch by hand", "A person runs this on purpose.")
 		}
 	}
 	return verdict{}
@@ -161,7 +161,7 @@ func gitConfig(long, rest []string) verdict {
 		return verdict{}
 	}
 	if removes || len(rest) > 1 || strings.Contains(rest[0], "=") {
-		return verdict{"git config " + rest[0] + " changes which hooks run", keepHooks}
+		return stop("git config "+rest[0]+" changes which hooks run", keepHooks)
 	}
 	return verdict{}
 }

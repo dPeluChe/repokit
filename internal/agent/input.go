@@ -15,6 +15,8 @@ type Call struct {
 	Event      string          `json:"hook_event_name"`
 	Session    string          `json:"session_id"`
 	Dir        string          `json:"cwd"`
+	Turn       string          `json:"turn_id"` // only Codex sends it
+	Mode       string          `json:"permission_mode"`
 	Source     string          `json:"source"`           // SessionStart: startup, resume, clear, compact or fork
 	Again      bool            `json:"stop_hook_active"` // Stop: this hook already spoke in this turn
 	Background json.RawMessage `json:"background_tasks"`
@@ -74,6 +76,13 @@ func (c Call) Answer(out io.Writer, text string) error {
 	return json.NewEncoder(out).Encode(v)
 }
 
+// Ask leaves the call to the person, with the reason in front of them.
+func (c Call) Ask(out io.Writer, question string) error {
+	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": question,
+	}})
+}
+
 type input struct {
 	Command      string `json:"command"`
 	FilePath     string `json:"file_path"`
@@ -96,37 +105,63 @@ type Scanner struct {
 	IsEnv  func(path string) bool
 }
 
-// Guard reports whether to stop the tool call.
-func (c Call) Guard(out io.Writer, s Scanner) (blocked bool, err error) {
+// asks is true when the agent can put a question to a person. Codex has no such answer, and
+// a session that skips permissions may run the call without asking.
+func (c Call) asks() bool {
+	return c.Turn == "" && c.Mode != "bypassPermissions" && c.Mode != "dontAsk" && os.Getenv(claudeProject) != ""
+}
+
+// Claude Code sets it for its hooks: the folder the session started in.
+const claudeProject = "CLAUDE_PROJECT_DIR"
+
+// Guard reports whether to stop the tool call, or what to ask the person before it runs.
+func (c Call) Guard(out io.Writer, s Scanner, p Place) (blocked bool, question string, err error) {
 	if os.Getenv("REPOKIT_GUARD") == "off" {
-		return false, nil
+		return false, "", nil
 	}
 	if c.unread != nil {
-		return false, fmt.Errorf("agent guard could not read the %s call: %w", c.Tool, c.unread)
+		return false, "", fmt.Errorf("agent guard could not read the %s call: %w", c.Tool, c.unread)
 	}
 	if c.Tool == "Bash" {
-		v, stop := command(c.in.Command)
-		if !stop {
-			return false, nil
+		blocked, asked, let := command(c.in.Command, c.Dir, p)
+		if blocked.What == "" && c.asks() {
+			return false, toAsk(asked, let), nil
 		}
-		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves this exact command: put %s in front of it.\n", v.What, v.Instead, Off)
-		return true, nil
+		if blocked.What == "" && len(asked) > 0 {
+			blocked = asked[0]
+		}
+		if blocked.What == "" {
+			return false, "", nil
+		}
+		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves it: put %s right in front of that command.\n", blocked.What, blocked.Instead, Off)
+		return true, "", nil
 	}
 	for _, w := range c.writes() {
 		if s.IsEnv(w.path) {
 			fmt.Fprintf(out, "BLOCKED by repokit: %s holds real keys\nWrite .env.example with placeholders and let the person fill in the .env.\n", w.path)
-			return true, nil
+			return true, "", nil
 		}
 		rule, err := s.Secret(w.path, w.text)
 		if err != nil {
-			return false, err
+			return false, "", err
 		}
 		if rule != "" {
 			fmt.Fprintf(out, "BLOCKED by repokit: a possible secret (%s) going into %s\nRead it from an environment variable. In a test, use an obvious placeholder such as <your-token>.\n", rule, w.path)
-			return true, nil
+			return true, "", nil
 		}
 	}
-	return false, nil
+	return false, "", nil
+}
+
+func toAsk(asked, let []verdict) string {
+	var say []string
+	for _, v := range asked {
+		say = append(say, "repokit: "+v.What+". What it deletes does not come back: say yes only if you know what goes.")
+	}
+	for _, v := range let {
+		say = append(say, "repokit: the agent asks to go past a rule. "+v.What+". "+v.Instead)
+	}
+	return strings.Join(slices.Compact(say), "\n")
 }
 
 func (c Call) writes() (ws []write) {

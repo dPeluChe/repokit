@@ -1,0 +1,53 @@
+package agent
+
+import (
+	"path"
+	"slices"
+	"strings"
+)
+
+// wrappers only launch the real command; each has the short options that take a value.
+var wrappers = map[string]string{
+	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
+	"timeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
+}
+
+var (
+	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file"}
+	launchers     = []string{"err", "proxy", "run", "raw", "diff", "benchmark"}
+)
+
+// unwrap finds the real command in `env A=1 git ...`, `xargs git ...`, `timeout 20 git ...`.
+func unwrap(k call) call {
+	for len(k.args) > 0 {
+		name := path.Base(k.args[0])
+		values, ok := wrappers[name]
+		if !ok {
+			return k
+		}
+		rest := k.args[1:]
+		for len(rest) > 0 && (strings.HasPrefix(rest[0], "-") || (name == "env" || name == "sudo") && strings.Contains(rest[0], "=")) {
+			a := rest[0]
+			rest = rest[1:]
+			switch {
+			case name == "command" && strings.ContainsAny(a, "vV"): // it only asks where it is
+				return call{env: k.env}
+			case a[0] != '-':
+				k.env = append(k.env, a)
+			case len(rest) > 0 && (len(a) == 2 && strings.Contains(values, a[1:]) || slices.Contains(wrapperValues, a)):
+				rest = rest[1:]
+			}
+		}
+		if name == "timeout" && len(rest) > 0 {
+			rest = rest[1:] // the duration
+		}
+		if (name == "trs" || name == "rtk") && len(rest) > 1 && slices.Contains(launchers, rest[0]) {
+			rest = append([]string{name}, rest[1:]...) // `trs err git ...`, `trs err --json git ...`
+		}
+		if name == "xargs" {
+			k.found = true // its arguments come from another command
+		}
+		k.args = rest
+	}
+	return k
+}

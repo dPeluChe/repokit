@@ -28,12 +28,15 @@ func agentHook() error {
 		return err
 	}
 	if call.Event == "" || call.Event == "PreToolUse" {
-		stop, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile})
+		stop, question, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile}, agent.PlaceOf(call))
 		if err != nil {
 			return err
 		}
 		if stop {
 			return errGuard
+		}
+		if question != "" {
+			return call.Ask(os.Stdout, question)
 		}
 	}
 	s, err := session.Open(call.Session, version)

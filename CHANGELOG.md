@@ -6,6 +6,9 @@
   compacted, and at the end of a turn, which ones have not passed on the code that changed or how a check got
   weaker. Run `repokit install --agents` once more to get it; Codex asks for `/hooks` again. A project turns
   it off with `off: [agent-notes]`.
+- The agent guard asks the person before a recursive `rm` of a whole repo, its `.git`, the home folder or
+  anything outside the repo or workspace. It also stops `gh repo delete`, `gh pr merge --admin` and deleting
+  a remote branch with `gh api`. In Claude Code, `REPOKIT_GUARD=off` now needs the person's yes too.
 - `repokit doctor --lint` also proves Go, Swift and shell. It runs `lint` and every `lint-...` check,
   proves each package that has its own `when`, and works with a lint that asks git for its files. A
   language that is a small part of the code, such as the two scripts of a web app, is only a note.
