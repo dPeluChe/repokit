@@ -96,9 +96,11 @@ follows `cd`, variables, loops, conditions and functions of the same command, an
 may be in two folders it looks at both. A command that nests or repeats too much to read it all
 asks too. If the same command also has something the guard stops, it stops.
 
-It cannot read a variable set somewhere else, or names that come through a pipe to `xargs`: that
-`rm` passes. Nor does it follow `break 2`, another `IFS`, arrays or `${x/a/b}`, and it takes it
-that a `cd` works unless an `||` follows.
+It cannot know what another command prints or reads, so an `rm` of any of these passes: a variable
+set somewhere else or with `read` or `printf -v`, the output of `$(...)`, names that reach `xargs`
+through a pipe. Nor does it follow `break 2`, another `IFS`, arrays, `${x/a/b}`, `$0`, `set -`, or
+a `pushd` without a folder or inside a condition. It takes it that a `cd` works unless an `||`
+follows.
 
 In Claude Code the question is its own permission prompt, in auto mode too. Codex has no such
 prompt, and a session that skips permissions would not stop for it: there the command is

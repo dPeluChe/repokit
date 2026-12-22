@@ -246,16 +246,31 @@ func (p *parser) param(e *syntax.ParamExp) []string {
 	case syntax.ErrorUnset, syntax.ErrorUnsetOrNull:
 		return values
 	case syntax.AlternateUnset, syntax.AlternateUnsetOrNull:
-		return append(word, "")
+		var out []string
+		for _, v := range values {
+			if v != "" || op == syntax.AlternateUnset {
+				out = either(out, word)
+			}
+			if v == unknown || v == "" && op == syntax.AlternateUnsetOrNull {
+				out = either(out, []string{""})
+			}
+		}
+		return out
 	case syntax.DefaultUnset, syntax.DefaultUnsetOrNull, syntax.AssignUnset, syntax.AssignUnsetOrNull:
-		empty := func(v string) bool { return v == "" || v == unknown }
-		if slices.ContainsFunc(values, empty) {
-			values = either(word, slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" }))
+		orNull := op == syntax.DefaultUnsetOrNull || op == syntax.AssignUnsetOrNull // with the colon
+		var out []string
+		for _, v := range values {
+			if v == unknown || v == "" && orNull {
+				out = either(out, word)
+			}
+			if v != "" || !orNull {
+				out = either(out, []string{v})
+			}
 		}
 		if op == syntax.AssignUnset || op == syntax.AssignUnsetOrNull {
-			p.vars[name] = values
+			p.vars[name] = out
 		}
-		return values
+		return out
 	case syntax.RemSmallSuffix, syntax.RemLargeSuffix, syntax.RemSmallPrefix, syntax.RemLargePrefix:
 		var out []string
 		for _, v := range values {
