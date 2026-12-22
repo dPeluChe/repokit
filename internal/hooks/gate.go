@@ -73,6 +73,13 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		}
 		h.found("file-size", "split by responsibility", long)
 	}
+	if cfg.Enabled("swallowed-errors") {
+		silent, err := rules.Swallowed(h.Root, fork, diff, files)
+		if err != nil {
+			return err
+		}
+		h.found("swallowed-errors", "handle it, report it, or say in a comment inside why it can be ignored", silent)
+	}
 	if err := h.whole(cfg, fork, files); err != nil {
 		return err
 	}
@@ -108,6 +115,9 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	}
 	if allowed > 0 {
 		h.note("lowered-bar", fmt.Sprintf("%d covered by `allow` in %s", allowed, config.File), nil)
+	}
+	if gone, where := rules.FewerTests(diff); gone > 0 {
+		h.note("lowered-bar", fmt.Sprintf("%d fewer tests than before this branch: check that what they covered is still covered", gone), where)
 	}
 	if len(strict) > 0 {
 		h.block("lowered-bar", "this branch makes a check weaker", strict)

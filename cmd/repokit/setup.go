@@ -36,6 +36,8 @@ const steps = `
 What to do:
   1. %s
   2. repokit run              every command has to pass here; fix the command, not the rule
+     Too many old errors to fix now? The linter can fail on new ones only: ` + "`eslint --suppress-all`" + `
+     once, or ` + "`golangci-lint run --new-from-merge-base=main`" + `. Do not leave the lint out
   3. repokit doctor --lint    proves that the lint sees every kind of code file
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses; decide on each one with the person

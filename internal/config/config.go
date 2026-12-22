@@ -24,7 +24,7 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors"}
 
 type Check struct {
 	Name string

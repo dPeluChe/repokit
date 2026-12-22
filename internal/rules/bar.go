@@ -27,7 +27,7 @@ func (l Lowered) String() string {
 const Reasoned = "suppression-reasoned"
 
 var (
-	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$`)
+	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|(^|/)\w*Tests?/|Tests?\.(swift|kt|java|cs)$`)
 	docPath  = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
 	gatePath = regexp.MustCompile(`eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|codecov|coveragerc|package\.json|Makefile|\.ya?ml$|\.toml$`)
 	shPath   = regexp.MustCompile(`\.(sh|bash)$`)
@@ -50,7 +50,8 @@ var (
 	lowerIsBar = regexp.MustCompile(`(?i)max|limit|budget|cap|complexity|depth|warnings|file_lines`)
 	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
 	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off|[012])["']?\s*([,\]].*)?$`)
-	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)`)
+	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))?`)
+	testCase   = regexp.MustCompile("^\\s*(export\\s+)?((it|test)(\\.\\w+)*\\(\\s*['\"`]|func (\\([^)]*\\) )?[Tt]est\\w*\\(|(async )?def test_|#\\[(\\w+::)?test\\b|@Test\\b|@test )")
 )
 
 const lostAssertions = 3 // fewer is a refactor
@@ -218,4 +219,51 @@ func level(s string) (string, int) {
 		return m[1], 1
 	}
 	return m[1], 0
+}
+
+// addedLines are the ranges of new lines of each file in a -U0 diff.
+func addedLines(diff string) map[string][][2]int {
+	out, file := map[string][][2]int{}, ""
+	for l := range strings.SplitSeq(diff, "\n") {
+		if name, ok := strings.CutPrefix(l, "+++ "); ok {
+			file = strings.TrimPrefix(strings.TrimSuffix(name, "\t"), "b/")
+		} else if m := hunk.FindStringSubmatch(l); m != nil {
+			first, _ := strconv.Atoi(m[1])
+			n := 1
+			if m[2] != "" {
+				n, _ = strconv.Atoi(m[2])
+			}
+			if n > 0 {
+				out[file] = append(out[file], [2]int{first, first + n - 1})
+			}
+		}
+	}
+	return out
+}
+
+// FewerTests says when a branch leaves fewer tests than it found, and where they were.
+func FewerTests(diff string) (gone int, where []string) {
+	lost, file := map[string]int{}, ""
+	for l := range strings.SplitSeq(diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
+			if name := strings.TrimSuffix(l[4:], "\t"); name != "/dev/null" {
+				file = name[min(2, len(name)):] // a/ or b/
+			}
+		case l == "" || !testPath.MatchString(file) || !testCase.MatchString(l[1:]):
+		case l[0] == '-':
+			lost[file]++
+			gone++
+		case l[0] == '+':
+			lost[file]--
+			gone--
+		}
+	}
+	for f, n := range lost {
+		if n > 0 {
+			where = append(where, fmt.Sprintf("%s  %d fewer", f, n))
+		}
+	}
+	slices.Sort(where)
+	return gone, where
 }

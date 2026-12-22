@@ -21,9 +21,9 @@ Van en este orden, un PR por punto.
 
 ### 3. Que el gate diga más
 
-- [ ] **Errores tragados**: nota cuando la rama agrega un `catch` vacío o un `except: pass`. Medido: 349 en 90 días, en 20 repos. `added: 2026-12-22`
-- [ ] **Menos pruebas que antes**: una línea con cuántas pruebas quedaron de menos en la rama. Hoy solo ve el archivo borrado completo o tres aserciones menos en un archivo. Es nota: los casos medidos eran refactors. `added: 2026-12-22`
-- [ ] **Proyectos con lint en rojo**: guardar los errores que ya existen y fallar solo por los nuevos, como hk. Antes, confirmar en un repo con deuda que su linter no lo trae ya. `added: 2026-12-22`
+- [x] **Errores tragados**: nota `swallowed-errors` cuando la rama agrega un `catch` vacío o un `except: pass`. Un comentario adentro basta. Medido sobre 2,963 cambios de 90 días: 77 avisos al principio, la mitad limpieza normal; sin almacenamiento del navegador ni limpieza queda en 1 de cada 100 cambios. `added: 2026-12-22` `completed: 2026-12-22`
+- [x] **Menos pruebas que antes**: nota con cuántas quedaron de menos en la rama y en qué archivos. Medido: 19 de 2,963 cambios. `added: 2026-12-22` `completed: 2026-12-22`
+- [x] **Proyectos con lint en rojo**: no se construye. ESLint (desde 9.24; 43 de 45 instalaciones locales) y golangci-lint ya fallan solo por errores nuevos. `repokit setup` y CONFIG.md dicen cómo. `added: 2026-12-22` `completed: 2026-12-22`
 
 ### 4. Con los skills
 

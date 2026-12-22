@@ -42,6 +42,11 @@ func TestGate(t *testing.T) {
 	b.commit("src/a.ts", "let a = 2\n", "x")
 	b.says(b.must("repokit", "gate"), "origin/main..HEAD", "ok   secrets, env-files", "ok   lowered-bar", "ok   file-size", "ok   lint", "ok   test", "skip api", "PASS")
 
+	b.write("src/b.ts", "try { pay() } catch {}\n")
+	b.commit("src/a.test.ts", "", "x")
+	b.says(b.must("repokit", "gate"), "note swallowed-errors", "src/b.ts:1  catch {}", "PASS")
+	b.must("rm", "src/b.ts")
+
 	// a file git does not have yet counts too, and the index is left as it was
 	b.write("src/new file.ts", "let a: any\n")
 	b.fails([]string{"BLOCKED lowered-bar", "src/new file.ts:1  any", "FAIL"}, "repokit", "gate")
