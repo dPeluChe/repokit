@@ -124,7 +124,7 @@ func Failure(name, cmd, seconds, root, out, rerun, log string) string {
 		fmt.Fprintf(&b, "  %s  %s\n", at, f.Msg)
 	}
 	if errs == 0 { // nothing recognized, or only warnings: the real reason may be in the tail
-		for _, l := range tail(out) {
+		for _, l := range Tail(out) {
 			fmt.Fprintf(&b, "  | %s\n", l)
 		}
 	}
@@ -142,7 +142,7 @@ func count(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-func tail(out string) []string {
+func Tail(out string) []string {
 	var ls []string
 	for _, l := range strings.Split(strip(out), "\n") {
 		if l = strings.TrimRight(l, " \r"); l != "" {

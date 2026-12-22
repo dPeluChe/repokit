@@ -22,6 +22,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/detect"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/report"
 	"github.com/dPeluChe/repokit/internal/tree"
 )
 
@@ -205,18 +206,22 @@ func Lint(out io.Writer, root, version string) (err error) {
 	defer done()
 	env := append(append(gitx.CleanEnv(root), index...), "NO_COLOR=1")
 	var log []byte
+	other := map[string][]string{} // the lints that failed for a reason of their own
 	for _, lint := range lints {
 		cmd := exec.CommandContext(ctx, "sh", "-c", lint)
 		cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
 		// it has to fail and to name the file: a command that passes may only be listing it
 		if b, err := cmd.CombinedOutput(); err != nil {
 			log = append(append(log, b...), '\n')
+			if !strings.Contains(string(b), probeName) {
+				other[lint] = report.Tail(string(b))
+			}
 		}
 	}
 	if ctx.Err() != nil {
 		return errors.New("stopped")
 	}
-	r := &report{out: out}
+	r := &proof{out: out}
 	for i, k := range found {
 		where := k.dir + "/"
 		if k.dir == "." {
@@ -230,6 +235,12 @@ func Lint(out io.Writer, root, version string) (err error) {
 		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`")
 	}
 	if r.failed {
+		for _, lint := range slices.Sorted(maps.Keys(other)) {
+			r.note("lint", "`"+lint+"` failed and named none of them: it may not work here at all")
+			for _, l := range other[lint] {
+				fmt.Fprintln(out, "  | "+l)
+			}
+		}
 		return hooks.ErrBlocked
 	}
 	return nil

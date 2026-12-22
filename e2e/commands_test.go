@@ -105,6 +105,9 @@ func TestDoctorLintGoSwiftAndShell(t *testing.T) {
 	b.says(b.read("repokit_lint_probe_0.go"), "package mine")
 	b.must("rm", "repokit_lint_probe_0.go")
 
+	b.write(".repokit.yml", "checks: {lint: 'echo no node_modules here; exit 3'}\n")
+	b.fails([]string{"FAIL  .go", "named none of them", "| no node_modules here"}, "repokit", "doctor", "--lint")
+
 	b.write(".repokit.yml", "checks: {lint: git ls-files}\n") // it names every file and reads none
 	b.fails([]string{"FAIL  .go"}, "repokit", "doctor", "--lint")
 }
