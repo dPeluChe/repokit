@@ -1,0 +1,221 @@
+package rules
+
+import (
+	"cmp"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Lowered is one way a change makes a check weaker.
+type Lowered struct {
+	Kind, File, Text string
+	Line             int
+}
+
+func (l Lowered) String() string {
+	at := l.File
+	if l.Line > 0 {
+		at += ":" + strconv.Itoa(l.Line)
+	}
+	return fmt.Sprintf("%s  %s  %s", at, l.Kind, l.Text)
+}
+
+// Reasoned suppressions are listed for the reviewer and never block.
+const Reasoned = "suppression-reasoned"
+
+var (
+	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$`)
+	docPath  = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
+	gatePath = regexp.MustCompile(`eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|codecov|coveragerc|package\.json|Makefile|\.ya?ml$|\.toml$`)
+	shPath   = regexp.MustCompile(`\.(sh|bash)$`)
+	tsPath   = regexp.MustCompile(`\.tsx?$`)
+
+	suppress  = regexp.MustCompile(`eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|# *noqa|# *type: *ignore|#!?\[allow\(|// *nolint|@SuppressWarnings|pylint: *disable|rubocop: *disable|swiftlint:disable|biome-ignore|istanbul ignore|c8 ignore|pragma: no cover|shellcheck disable=`)
+	reason    = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
+	anyType   = regexp.MustCompile(`:\s*any\b|\bas any\b|<any>|any\[\]`)
+	comment   = regexp.MustCompile(`(^|\s)//.*$|^\s*/?\*.*$`)
+	skipTest  = regexp.MustCompile(`\.(skip|only)\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\(|t\.Skip\(|test\.todo\(`)
+	skipAny   = regexp.MustCompile(`\b(describe|it|test|context|suite)\.(skip|only)\(|@pytest\.mark\.(skip|xfail)|@unittest\.skip|#\[ignore\]|@Disabled`)
+	assertion = regexp.MustCompile(`expect\(|assert|\.should|t\.(Error|Fatal)|require\.`)
+	loosened  = regexp.MustCompile(`"(strict|noImplicitAny|strictNullChecks)"\s*:\s*false`)
+	softGate  = regexp.MustCompile(`continue-on-error:\s*true|(lint|test|check|tsc|mypy|ruff|clippy|vet|audit|build)\b.*\|\| *true|--passWithNoTests|--max-warnings[= ]*-1`)
+	skipHook  = regexp.MustCompile(`--no-verify|LEFTHOOK=0|HUSKY=0|hooksPath[= ]+/dev/null`)
+	zeroWarn  = regexp.MustCompile(`--max-warnings[= ]*0`)
+
+	number     = regexp.MustCompile(`[0-9]+(\.[0-9]+)?`)
+	keyNoise   = regexp.MustCompile(`[\s"':=,{\[-]+`)
+	lowerIsBar = regexp.MustCompile(`(?i)max|limit|budget|cap|complexity|depth|warnings|file_lines`)
+	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
+	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off|[012])["']?\s*([,\]].*)?$`)
+	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)`)
+)
+
+const lostAssertions = 3 // fewer is a refactor
+
+// Bar reads a -U0 diff for the quiet ways a check gets weaker.
+func Bar(diff string) []Lowered {
+	b := bar{lost: map[string]int{}}
+	b.endHunk()
+	old := ""
+	for l := range strings.SplitSeq(diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "--- "):
+			old = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(l, "--- "), "a/"), "\t")
+		case strings.HasPrefix(l, "+++ "):
+			b.endHunk()
+			b.open(strings.TrimSuffix(strings.TrimPrefix(l, "+++ "), "\t"), old)
+		case strings.HasPrefix(l, "@@"):
+			b.endHunk()
+			if m := hunk.FindStringSubmatch(l); m != nil {
+				b.line, _ = strconv.Atoi(m[1])
+				b.start = b.line
+			}
+		case b.file == "":
+		case strings.HasPrefix(l, "-"):
+			b.removed(l[1:])
+		case strings.HasPrefix(l, "+"):
+			b.added(l[1:])
+			b.line++
+		}
+	}
+	b.endHunk()
+	for f, n := range b.lost {
+		if n >= lostAssertions {
+			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
+		}
+	}
+	slices.SortFunc(b.found, func(x, y Lowered) int {
+		return cmp.Or(cmp.Compare(x.File, y.File), cmp.Compare(x.Line, y.Line), cmp.Compare(x.Kind, y.Kind))
+	})
+	return b.found
+}
+
+type bar struct {
+	found             []Lowered
+	file              string
+	line, start       int
+	gate, test, doc   bool
+	numbers           map[string]float64
+	levels            map[string]int
+	warnGone, warnNew bool
+	lost              map[string]int
+}
+
+func (b *bar) open(file, old string) {
+	if file == "/dev/null" {
+		if testPath.MatchString(old) {
+			b.found = append(b.found, Lowered{"test-deleted", old, "the whole test file is gone", 0})
+		}
+		b.file = ""
+		return
+	}
+	b.file = strings.TrimPrefix(file, "b/")
+	b.gate, b.test, b.doc = gatePath.MatchString(b.file), testPath.MatchString(b.file), docPath.MatchString(b.file)
+	if b.doc && !b.gate {
+		b.file = ""
+	}
+}
+
+// Pairs live inside one hunk: the same key in another block is another setting.
+func (b *bar) endHunk() {
+	if b.warnGone && !b.warnNew {
+		b.found = append(b.found, Lowered{"gate-softened", b.file, "--max-warnings 0 removed", b.start})
+	}
+	b.numbers, b.levels, b.warnGone, b.warnNew = map[string]float64{}, map[string]int{}, false, false
+}
+
+func (b *bar) emit(kind, text string) {
+	text = strings.TrimSpace(text)
+	if r := []rune(text); len(r) > 120 {
+		text = string(r[:120]) + "..."
+	}
+	b.found = append(b.found, Lowered{kind, b.file, text, b.line})
+}
+
+func (b *bar) removed(s string) {
+	if b.gate {
+		if k, v, _ := threshold(s); k != "" {
+			b.numbers[k] = v
+		}
+		if k, v := level(s); k != "" {
+			b.levels[k] = v
+		}
+		b.warnGone = b.warnGone || zeroWarn.MatchString(s)
+	}
+	if b.test && assertion.MatchString(s) {
+		b.lost[b.file]++
+	}
+}
+
+func (b *bar) added(s string) {
+	if suppress.MatchString(s) {
+		if reason.MatchString(s) {
+			b.emit(Reasoned, s)
+		} else {
+			b.emit("suppression", s)
+		}
+	}
+	if tsPath.MatchString(b.file) && !strings.HasSuffix(b.file, ".d.ts") && anyType.MatchString(comment.ReplaceAllString(s, "")) {
+		b.emit("any", s)
+	}
+	if b.test && skipTest.MatchString(s) || skipAny.MatchString(s) {
+		b.emit("test-skipped", s)
+	}
+	if b.test && assertion.MatchString(s) {
+		b.lost[b.file]--
+	}
+	if b.gate {
+		if k, v, higher := threshold(s); k != "" {
+			if was, ok := b.numbers[k]; ok && (higher && v < was || !higher && v > was) {
+				b.emit("threshold", fmt.Sprintf("%s (was %v)", strings.TrimSpace(s), was))
+			}
+		}
+		if k, v := level(s); k != "" {
+			if was, ok := b.levels[k]; ok && v < was {
+				b.emit("rule-weakened", s)
+			}
+		}
+		if loosened.MatchString(s) {
+			b.emit("loosened", s)
+		}
+		b.warnNew = b.warnNew || zeroWarn.MatchString(s)
+	}
+	// `|| true` is normal inside a script; it softens a check only in CI and task configs
+	if b.gate && softGate.MatchString(s) || (b.gate || shPath.MatchString(b.file)) && skipHook.MatchString(s) {
+		b.emit("gate-softened", s)
+	}
+}
+
+// Only named thresholds compare: a port or a timeout going down is not a lower bar.
+func threshold(s string) (key string, value float64, higherIsStricter bool) {
+	at := number.FindStringIndex(s)
+	if at == nil {
+		return "", 0, false
+	}
+	key = strings.TrimSpace(keyNoise.ReplaceAllString(s[:at[0]], " "))
+	value, _ = strconv.ParseFloat(s[at[0]:at[1]], 64)
+	switch {
+	case lowerIsBar.MatchString(key):
+		return key, value, false
+	case upperIsBar.MatchString(key):
+		return key, value, true
+	}
+	return "", 0, false
+}
+
+func level(s string) (string, int) {
+	m := lintRule.FindStringSubmatch(s)
+	if m == nil {
+		return "", 0
+	}
+	switch m[2] {
+	case "error", "2":
+		return m[1], 2
+	case "warn", "1":
+		return m[1], 1
+	}
+	return m[1], 0
+}

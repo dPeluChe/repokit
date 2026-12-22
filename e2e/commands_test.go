@@ -1,0 +1,262 @@
+package e2e
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestInitRunStatus(t *testing.T) {
+	b := sandbox(t)
+	b.fails([]string{"no known commands"}, "repokit", "init")
+	b.fails([]string{"repokit init"}, "repokit", "run")
+	b.write("package.json", `{"scripts":{"lint":"true","test":"true","build":"true"},"devDependencies":{}}`)
+	b.write("tsconfig.json", "{}")
+	b.write("pnpm-lock.yaml", "")
+	b.says(b.must("repokit", "init"), "from node", "lint: pnpm run lint", "typecheck: pnpm exec tsc --noEmit", "push: [lint, typecheck]")
+	b.fails([]string{"already exists"}, "repokit", "init")
+	b.write(".repokit.yml", "checks: {lint: 'true', test: 'exit 3'}\n")
+	b.says(b.must("repokit", "run", "lint"), "repokit ok: lint in")
+	b.fails([]string{"FAIL test"}, "repokit", "run")
+	b.fails([]string{`"nope" is not in`}, "repokit", "run", "nope")
+	b.says(b.must("repokit", "status"), "1.0.0", "registered", "push     lint")
+	b.fails([]string{"unknown command"}, "repokit", "instal")
+	b.fails([]string{"unexpected"}, "repokit", "install", "--agent")
+}
+
+func TestGate(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit(".repokit.yml", "checks: {lint: 'true', test: 'true', api: {run: 'false', when: api/}}\n", "config")
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	b.must("git", "push")
+	b.must("git", "switch", "-c", "feat")
+	b.commit("src/a.ts", "let a = 2\n", "x")
+	b.says(b.must("repokit", "gate"), "origin/main..HEAD", "ok   secrets, env-files", "ok   lowered-bar", "ok   file-size", "ok   lint", "ok   test", "skip api", "PASS")
+
+	// a file git does not have yet counts too, and the index is left as it was
+	b.write("src/new file.ts", "let a: any\n")
+	b.fails([]string{"BLOCKED lowered-bar", "src/new file.ts:1  any", "FAIL"}, "repokit", "gate")
+	b.says(b.must("git", "status", "--porcelain"), "?? ")
+
+	b.write(".repokit.yml", "checks: {lint: 'true'}\nallow: [{rule: any, files: src/, until: 2999-01-01, why: port}]\n")
+	b.fails([]string{"check test removed", "check api removed", "1 covered by `allow`"}, "repokit", "gate")
+	b.must("git", "restore", ".repokit.yml")
+	b.must("rm", "src/new file.ts")
+
+	b.write("k.txt", token)
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "x")
+	b.fails([]string{"BLOCKED secrets", "ok   lint", "FAIL"}, "repokit", "gate", "main")
+	b.fails([]string{"fetch-depth"}, "repokit", "gate", "nope")
+}
+
+func TestDoctor(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "x\n", "x")
+	b.says(b.must("repokit", "doctor"), "a planted token was blocked", "a planted .env was blocked", "without the agent signature")
+	b.must("git", "config", "hook.repokit-pre-push.enabled", "false")
+	b.fails([]string{"does not run repokit on pre-push"}, "repokit", "doctor")
+	b.must("repokit", "uninstall")
+	b.fails([]string{"not registered"}, "repokit", "doctor")
+}
+
+func TestDoctorLint(t *testing.T) {
+	b := sandbox(t)
+	// a "linter" that only opens .js files
+	b.commit(".repokit.yml", "checks: {lint: 'for f in src/*.js; do grep -q \"= ;\" $f && echo \"$f:1:1: error: syntax\" && exit 1; done; true'}\n", "x")
+	b.commit("src/a.js", "let a = 1\n", "x")
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	b.fails([]string{"ok    .js", "FAIL  .ts", "NOT linted"}, "repokit", "doctor", "--lint")
+	if out := b.must("git", "status", "--porcelain"); out != "" {
+		t.Errorf("left behind: %s", out)
+	}
+}
+
+const wired = "# Managed by flowkit\nremotes:\n  - git_url: https://github.com/dPeluChe/skills\n    ref: hooks-v0.4.6\n    configs:\n      - hooks/lefthook-base.yml\n"
+
+func TestCleanRepo(t *testing.T) {
+	b := sandbox(t)
+	b.says(b.must("repokit", "clean"), "nothing from flowkit")
+	b.commit("lefthook.yml", wired, "x")
+	b.commit("CLAUDE.md", "# x\n\n## preship config\n\n```yaml\nlint: npm run lint   # all\ntypecheck:\ntest: npm test\nloc_limit: 700\nhooks_skip: pre-push: \"not yaml\"\n```\n", "x")
+	b.commit(".floor-guard-allow", "# c\nsrc/** * 2027-01-01 a port in progress\n", "x")
+	b.write(".git/hooks/pre-commit", "#!/bin/sh\nlefthook run pre-commit\n")
+	b.write(".git/hooks/post-merge", "#!/bin/sh\necho mine\n")
+	b.write(".git/info/lefthook-remotes/skills/x", "")
+	b.must("git", "config", "core.hooksPath", filepath.Join(b.dir, ".git/hooks"))
+
+	b.says(b.must("repokit", "clean"), "would write .repokit.yml  from the preship config in CLAUDE.md", "would remove lefthook.yml", "Nothing changed")
+	if !b.has("lefthook.yml") || b.has(".repokit.yml") {
+		t.Fatal("the dry run changed something")
+	}
+	b.must("repokit", "clean", "--apply")
+	b.says(b.read(".repokit.yml"), "lint: npm run lint\n", "test: npm test\n", "push: [lint]", "file_lines: 700", "rule: lowered-bar", "why: a port in progress")
+	for _, f := range []string{"lefthook.yml", ".floor-guard-allow", ".git/hooks/pre-commit", ".git/info/lefthook-remotes"} {
+		if b.has(f) {
+			t.Errorf("%s is still there", f)
+		}
+	}
+	if !b.has(".git/hooks/post-merge") || !b.has(".git/repokit/flowkit/pre-commit") {
+		t.Error("the user's hook or the backup is missing")
+	}
+	if out, _ := b.run("git", "config", "--local", "core.hooksPath"); out != "" {
+		t.Errorf("hooksPath: %s", out)
+	}
+	b.says(b.must("repokit", "clean"), "nothing from flowkit")
+}
+
+func TestCleanKeepsTheProjectsJobs(t *testing.T) {
+	b := sandbox(t)
+	b.commit("lefthook.yml", wired+"# ours\npre-commit:\n  commands:\n    fmt:\n      glob: \"*.swift\"\n      run: swift-format {staged_files}\n", "x")
+	b.write(".git/hooks/pre-commit", "#!/bin/sh\necho lefthook\n")
+	b.says(b.must("repokit", "clean", "--apply"), "edit lefthook.yml", "lefthook stays")
+	got := b.read("lefthook.yml")
+	b.says(got, "swift-format {staged_files}", "# ours")
+	b.silent(got, "dPeluChe/skills", "remotes")
+	if !b.has(".git/hooks/pre-commit") {
+		t.Error("the stub the project's jobs need is gone")
+	}
+}
+
+func TestCleanWorkspaceRoot(t *testing.T) {
+	b := sandbox(t)
+	b.commit("lefthook.yml", "output: [summary]\npre-commit:\n  parallel: false\n  jobs:\n    - name: lock-root\n      run: exit 1\n", "x")
+	b.commit("docs/a/b.md", "x\n", "x")
+	b.commit("repos.txt", "x\n", "x")
+	b.must("repokit", "clean", "--apply")
+	b.says(b.read(".repokit.yml"), "- docs/\n", "- repos.txt\n")
+	b.must("git", "add", "-A")
+	b.must("git", "commit", "-m", "x")
+	b.write("app.ts", "x")
+	b.must("git", "add", "-A")
+	b.fails([]string{"BLOCKED only"}, "git", "commit", "-m", "x")
+}
+
+func TestCleanMachine(t *testing.T) {
+	b := sandbox(t)
+	hooks := filepath.Join(b.home, "globalhooks")
+	b.must("git", "config", "--global", "core.hooksPath", "~/globalhooks")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"pre-commit": "#!/bin/sh\n# Chain wrapper (flowkit): x\n", "pre-commit.old": "mine"} {
+		if err := os.WriteFile(filepath.Join(hooks, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.says(b.must("repokit", "clean", "--machine"), "would remove", "would unset core.hooksPath")
+	b.must("repokit", "clean", "--machine", "--apply")
+	if out, _ := b.run("git", "config", "--global", "core.hooksPath"); out != "" {
+		t.Errorf("hooksPath: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(hooks, "pre-commit.old")); err != nil {
+		t.Error("the user's old hook is gone")
+	}
+	if _, err := os.Stat(filepath.Join(b.home, ".config/repokit/flowkit/pre-commit")); err != nil {
+		t.Error("no backup")
+	}
+	b.write("k.txt", token)
+	b.must("git", "add", ".")
+	b.fails([]string{"BLOCKED secrets"}, "git", "commit", "-m", "x")
+}
+
+func TestRepos(t *testing.T) {
+	b := sandbox(t)
+	b.must("git", "init", "-q", filepath.Join(b.dir, "sub"))
+	b.write("sub/.repokit.yml", "")
+	b.write("lefthook.yml", wired)
+	b.says(b.must("repokit", "repos", "."), "flowkit  .\n", "repokit  sub\n", "1 repokit, 1 flowkit, 0 with both, 0 with neither")
+}
+
+func TestAgentGuard(t *testing.T) {
+	b := sandbox(t)
+	if err := os.MkdirAll(filepath.Join(b.home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.says(b.must("repokit", "install", "--agents"), "agent guard in "+b.home+"/.claude/settings.json", "skipped")
+	ask := func(json string) (string, int) {
+		cmd := exec.Command(filepath.Join(binDir, "repokit"), "agent")
+		cmd.Env, cmd.Stdin = b.env, strings.NewReader(json)
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	for json, want := range map[string]int{
+		`{"tool_name":"Bash","tool_input":{"command":"git push -f"}}`:                                         2,
+		`{"tool_name":"Bash","tool_input":{"command":"git push"}}`:                                            0,
+		`{"tool_name":"Write","tool_input":{"file_path":"/x/a.ts","content":"k = '` + token + `'"}}`:          2,
+		`{"tool_name":"Write","tool_input":{"file_path":"/x/a.ts","content":"k = process.env.K"}}`:            0,
+		`{"tool_name":"Write","tool_input":{"file_path":"/x/.env.production","content":"A=1"}}`:               2,
+		`{"tool_name":"apply_patch","tool_input":{"command":"*** Add File: a.ts\n+k = \"` + token + `\"\n"}}`: 2,
+		`{"tool_name":"mcp__x__y","tool_input":{"command":["a"],"edits":"b","content":{"deep":1}}}`:           0,
+		`{"tool_name":"Write","tool_input":{"file_path":"/x/.env.example","content":"A=your-token-here"}}`:    0,
+	} {
+		if out, code := ask(json); code != want || strings.Contains(out, token) {
+			t.Errorf("%s: exit %d\n%s", json, code, out)
+		}
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	b := sandbox(t)
+	dir := filepath.Join(b.home, "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srv := releases(t)
+	build := func(v string) string {
+		out := filepath.Join(t.TempDir(), "repokit")
+		flags := "-X main.version=" + v + " -X github.com/dPeluChe/repokit/internal/update.Base=" + srv.URL
+		if msg, err := exec.Command("go", "build", "-ldflags", flags, "-o", out, "../cmd/repokit").CombinedOutput(); err != nil {
+			t.Fatal(string(msg))
+		}
+		return out
+	}
+	bin := filepath.Join(dir, "repokit")
+	b.must("cp", build("1.0.0"), bin)
+	b.fails([]string{"no published release"}, bin, "update")
+	srv.publish("1.1.0", pack(t, build("1.1.0")))
+	b.says(b.must(bin, "update"), "repokit 1.0.0 -> 1.1.0")
+	b.says(b.must(bin, "version"), "1.1.0")
+	b.says(b.must(bin, "update"), "is the latest")
+
+	srv.publish("1.2.0", pack(t, build("1.2.0")))
+	srv.sums = strings.Repeat("0", 64) + "  " + asset + "\n"
+	b.fails([]string{"does not match its checksum"}, bin, "update")
+	srv.publish("1.3.0", pack(t, build("1.2.9"))) // the wrong binary in the right file
+	b.fails([]string{"does not run here"}, bin, "update")
+	b.says(b.must(bin, "version"), "1.1.0")
+
+	srv.publish("1.0.0", pack(t, build("1.0.0"))) // the owner rolls back
+	b.says(b.must(bin, "update"), "repokit 1.1.0 -> 1.0.0")
+}
+
+var asset = fmt.Sprintf("repokit_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+
+func pack(t *testing.T, bin string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	w := tar.NewWriter(gz)
+	if err := w.WriteHeader(&tar.Header{Name: "repokit", Mode: 0o755, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Close() != nil || gz.Close() != nil {
+		t.Fatal("pack")
+	}
+	return buf.Bytes()
+}

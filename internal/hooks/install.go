@@ -1,0 +1,86 @@
+package hooks
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/dPeluChe/repokit/internal/gitx"
+)
+
+var events = []string{"pre-commit", "commit-msg", "pre-push"}
+
+const trustKey = "repokit.trusted"
+
+// Trusted lives in the clone's own git config, which a repository cannot ship: a global
+// hook must not run commands from a repo somebody just cloned.
+func Trusted(root string) bool {
+	v, _ := gitx.Run(root, "config", "--local", "--type=bool", trustKey)
+	return v == "true"
+}
+
+func Trust(root string) error {
+	_, err := gitx.Run(root, "config", "--local", trustKey, "true")
+	return err
+}
+
+// Install registers the hooks once per machine, next to whatever hooks a repo has.
+func Install() (string, error) {
+	if err := supported(); err != nil {
+		return "", err
+	}
+	// the name on PATH survives an upgrade; the resolved path of this binary may not
+	bin, err := exec.LookPath("repokit")
+	if err != nil {
+		return "", errors.New("repokit is not on your PATH: git needs a fixed place to find it")
+	}
+	for _, e := range events {
+		for _, kv := range [][2]string{{"command", Quote(bin) + " hook " + e}, {"event", e}} {
+			if _, err := gitx.Run("", "config", "--global", "--replace-all", section(e)+"."+kv[0], kv[1]); err != nil {
+				return "", err
+			}
+		}
+	}
+	return bin, nil
+}
+
+// Quote makes a path safe for the shell git and the agents use.
+func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func Uninstall() error {
+	for _, e := range events {
+		if _, ok := Installed(e); ok {
+			if _, err := gitx.Run("", "config", "--global", "--remove-section", section(e)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func Installed(event string) (string, bool) {
+	v, err := gitx.Run("", "config", "--global", section(event)+".command")
+	return v, err == nil && v != ""
+}
+
+func section(event string) string { return "hook.repokit-" + event }
+
+var gitVersion = regexp.MustCompile(`(\d+)\.(\d+)`)
+
+func supported() error {
+	out, err := gitx.Run("", "version")
+	if err != nil {
+		return err
+	}
+	if m := gitVersion.FindStringSubmatch(out); m != nil {
+		major, _ := strconv.Atoi(m[1])
+		minor, _ := strconv.Atoi(m[2])
+		if major > 2 || major == 2 && minor >= 54 {
+			return nil
+		}
+	}
+	return fmt.Errorf("global hooks need git 2.54 or newer and this is %q", out)
+}

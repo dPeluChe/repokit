@@ -1,0 +1,145 @@
+// Package update keeps one repokit per machine current.
+package update
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// Base is where the releases live; tests point it at a local server.
+var Base = "https://github.com/dPeluChe/repokit/releases"
+
+const (
+	every   = 24 * time.Hour
+	maxSize = 200 << 20
+)
+
+var client = &http.Client{Timeout: 2 * time.Minute}
+
+// Latest is the version of the release marked latest: marking an older one rolls every
+// machine back.
+func Latest() (string, error) {
+	c := *client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := c.Head(Base + "/latest")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	tag := path.Base(res.Header.Get("Location"))
+	if !strings.HasPrefix(tag, "v") {
+		return "", errors.New("there is no published release yet")
+	}
+	return strings.TrimPrefix(tag, "v"), nil
+}
+
+// Asset is the release file for this machine.
+func Asset() string { return fmt.Sprintf("repokit_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH) }
+
+// Apply replaces bin with that version, only after its checksum matches and it runs.
+func Apply(bin, version string) error {
+	dir := Base + "/download/v" + version + "/"
+	sums, err := get(dir + "SHA256SUMS")
+	if err != nil {
+		return err
+	}
+	archive, err := get(dir + Asset())
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(archive)
+	if !strings.Contains(string(sums), hex.EncodeToString(sum[:])+"  "+Asset()) {
+		return errors.New("the download does not match its checksum: nothing changed")
+	}
+	next, err := extract(archive)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(bin), ".repokit-*") // same disk, so the rename is atomic
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(next); err != nil {
+		return err
+	}
+	if err := errors.Join(tmp.Chmod(0o755), tmp.Close()); err != nil {
+		return err
+	}
+	out, err := exec.Command(tmp.Name(), "version").Output()
+	if got := strings.TrimSpace(string(out)); err != nil || got != version {
+		return fmt.Errorf("the new version does not run here (%q, %v): nothing changed", got, err)
+	}
+	return os.Rename(tmp.Name(), bin)
+}
+
+func get(url string) ([]byte, error) {
+	res, err := client.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: %s", url, res.Status)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, maxSize))
+}
+
+func extract(archive []byte) ([]byte, error) {
+	gz, err := gzip.NewReader(strings.NewReader(string(archive)))
+	if err != nil {
+		return nil, err
+	}
+	for r := tar.NewReader(gz); ; {
+		h, err := r.Next()
+		if err != nil {
+			return nil, fmt.Errorf("repokit is not in the download: %w", err)
+		}
+		if path.Base(h.Name) == "repokit" {
+			return io.ReadAll(io.LimitReader(r, maxSize))
+		}
+	}
+}
+
+// InBackground starts at most one update a day and never makes a push wait.
+func InBackground(version string) {
+	if version == "dev" || os.Getenv("CI") != "" || os.Getenv("REPOKIT_NO_UPDATE") != "" {
+		return
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return
+	}
+	stamp := filepath.Join(cache, "repokit", "last-update-check")
+	if info, err := os.Stat(stamp); err == nil && time.Since(info.ModTime()) < every {
+		return
+	}
+	bin, err := os.Executable()
+	if err != nil || os.MkdirAll(filepath.Dir(stamp), 0o755) != nil {
+		return
+	}
+	log, err := os.Create(stamp) // it also keeps what the last check said
+	if err != nil {
+		return
+	}
+	defer func() { _ = log.Close() }()
+	cmd := exec.Command(bin, "update")
+	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(stamp), log, log
+	detach(cmd)
+	if cmd.Start() == nil {
+		_ = cmd.Process.Release()
+	}
+}

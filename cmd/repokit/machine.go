@@ -1,0 +1,175 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/dPeluChe/repokit/internal/agent"
+	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/detect"
+	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/migrate"
+	"github.com/dPeluChe/repokit/internal/secrets"
+	"github.com/dPeluChe/repokit/internal/update"
+)
+
+var errGuard = errors.New("stopped by the guard")
+
+func guard() error {
+	blocked, err := agent.Handle(os.Stdin, os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: hooks.IsEnv})
+	if blocked {
+		return errGuard
+	}
+	return err
+}
+
+func install(agents bool) error {
+	bin, err := hooks.Install()
+	if err != nil {
+		return err
+	}
+	fmt.Println("git hooks   registered for every repo, using", bin)
+	if !agents {
+		return nil
+	}
+	return eachAgent(hooks.Quote(bin))
+}
+
+func uninstall() error {
+	if err := hooks.Uninstall(); err != nil {
+		return err
+	}
+	fmt.Println("git hooks   removed")
+	return eachAgent("")
+}
+
+func eachAgent(bin string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	files := agent.Agents(home)
+	for _, f := range slices.Sorted(maps.Keys(files)) {
+		here, err := agent.Install(f, files[f], bin)
+		if err != nil {
+			return err
+		}
+		switch {
+		case !here:
+			fmt.Println("agent guard skipped, no such agent here:", f)
+		case bin == "":
+			fmt.Println("agent guard removed from", f)
+		default:
+			fmt.Println("agent guard in", f)
+		}
+	}
+	if bin != "" {
+		fmt.Println("Codex skips a new hook until you approve it once with /hooks")
+	}
+	return nil
+}
+
+func selfUpdate() error {
+	latest, err := update.Latest()
+	if err != nil {
+		return err
+	}
+	if latest == version {
+		fmt.Println("repokit", version, "is the latest")
+		return nil
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if bin, err = filepath.EvalSymlinks(bin); err != nil {
+		return err
+	}
+	if err := update.Apply(bin, latest); err != nil {
+		return err
+	}
+	fmt.Printf("repokit %s -> %s\n", version, latest)
+	return nil
+}
+
+func repos(args []string) error {
+	dir := "."
+	if len(args) > 0 {
+		dir, args = args[0], args[1:]
+	}
+	return noMore(args, func() error {
+		count := map[string]int{}
+		for _, r := range migrate.Repos(dir) {
+			state := migrate.State(r)
+			count[state]++
+			if state != "none" {
+				fmt.Printf("%-8s %s\n", state, r)
+			}
+		}
+		fmt.Printf("\n%d repokit, %d flowkit, %d with both, %d with neither (their secrets are still checked)\n",
+			count["repokit"], count["flowkit"], count["both"], count["none"])
+		return nil
+	})
+}
+
+func cleanRepo(apply bool) error {
+	root, err := gitx.Root(".")
+	if err != nil {
+		return err
+	}
+	steps, notes, err := migrate.Repo(root, version)
+	if err != nil {
+		return err
+	}
+	fresh := !detect.Exists(root, config.File)
+	if err := do(steps, notes, apply, "this repo has nothing from flowkit"); err != nil || !apply || len(steps) == 0 {
+		return err
+	}
+	if fresh && detect.Exists(root, config.File) {
+		if err := hooks.Trust(root); err != nil {
+			return err
+		}
+	}
+	fmt.Println("\nNow: `repokit run`, then commit it in a branch of its own")
+	return nil
+}
+
+func cleanMachine(apply bool) error {
+	if _, ok := hooks.Installed("pre-commit"); !ok {
+		return errors.New("run `repokit install` first: this would leave every repo without hooks")
+	}
+	steps, notes, err := migrate.Machine()
+	if err != nil {
+		return err
+	}
+	return do(steps, notes, apply, "no flowkit hooks on this machine")
+}
+
+func do(steps []migrate.Step, notes []string, apply bool, nothing string) error {
+	if len(steps) == 0 {
+		fmt.Println(nothing)
+	}
+	for _, s := range steps {
+		if apply {
+			if err := s.Do(); err != nil {
+				return fmt.Errorf("%s: %w", s.Text, err)
+			}
+			fmt.Print("done  ")
+		} else {
+			fmt.Print("would ")
+		}
+		fmt.Println(s.Text)
+	}
+	for _, n := range notes {
+		fmt.Println("note ", n)
+	}
+	if !apply && len(steps) > 0 {
+		fmt.Println("\nNothing changed. Add --apply to do it")
+	}
+	return nil
+}

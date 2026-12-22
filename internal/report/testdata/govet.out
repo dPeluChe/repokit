@@ -1,0 +1,3 @@
+# ex
+# [ex]
+./main.go:10:2: fmt.Printf format %d has arg "s" of wrong type string

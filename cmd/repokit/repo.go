@@ -1,0 +1,130 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/detect"
+	"github.com/dPeluChe/repokit/internal/doctor"
+	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/migrate"
+	"github.com/dPeluChe/repokit/internal/runner"
+)
+
+func initRepo(root string) error {
+	if detect.Exists(root, config.File) {
+		return fmt.Errorf("%s already exists: edit it, then `repokit run`", config.File)
+	}
+	cfg, source := migrate.Propose(root)
+	if source == "" {
+		return fmt.Errorf("no known commands at the root of this repo. Write %s by hand:\n\nchecks:\n  lint: <your command>", config.File)
+	}
+	text, err := migrate.Render(version, cfg)
+	if err != nil {
+		return err
+	}
+	if err := migrate.Write(root, text); err != nil {
+		return err
+	}
+	fmt.Printf("Wrote %s from %s:\n\n%s\nReview it, then `repokit run`\n", config.File, source, text)
+	return hooks.Trust(root)
+}
+
+func load(root string) (*config.Config, error) {
+	cfg, err := config.Load(root, version)
+	if err == nil && cfg == nil {
+		err = fmt.Errorf("this repo has no %s: run `repokit init`", config.File)
+	}
+	return cfg, err
+}
+
+func trust(root string) error {
+	cfg, err := load(root)
+	if err != nil {
+		return err
+	}
+	fmt.Println("The hooks can now run these commands in this clone:")
+	for _, c := range cfg.Checks {
+		fmt.Printf("  %s: %s\n", c.Name, c.Cmd)
+	}
+	return hooks.Trust(root)
+}
+
+func runChecks(root string, names []string) error {
+	cfg, err := load(root)
+	if err != nil {
+		return err
+	}
+	checks := []config.Check(cfg.Checks)
+	if len(names) > 0 {
+		checks = nil
+		for _, n := range names {
+			c, ok := cfg.Find(n)
+			if !ok {
+				return fmt.Errorf("%q is not in %s", n, config.File)
+			}
+			checks = append(checks, c)
+		}
+	}
+	if len(checks) == 0 {
+		return fmt.Errorf("%s has no checks", config.File)
+	}
+	if !runner.Run(os.Stdout, root, checks, false) {
+		return hooks.ErrBlocked
+	}
+	return nil
+}
+
+func status(root string) error {
+	fmt.Println("repokit ", version)
+	if cmd, ok := hooks.Installed("pre-push"); ok {
+		fmt.Println("hooks    registered:", strings.TrimSuffix(cmd, " hook pre-push"))
+	} else {
+		fmt.Println("hooks    NOT registered on this machine: `repokit install`")
+	}
+	if migrate.Wired(root) {
+		fmt.Println("flowkit  still here: `repokit clean`")
+	}
+	cfg, err := config.Load(root, version)
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		fmt.Printf("checks   none: this repo has no %s, only the rules run\n", config.File)
+		return nil
+	}
+	fmt.Printf("commit   %s\npush     %s\n", list(cfg.Commit), list(cfg.Push))
+	if len(cfg.Off) > 0 {
+		fmt.Printf("off      %s\n", list(cfg.Off))
+	}
+	if len(cfg.Commit)+len(cfg.Push) > 0 && !hooks.Trusted(root) {
+		fmt.Println("trust    NO: the hooks skip this clone's checks until `repokit trust`")
+	}
+	return nil
+}
+
+func list(names []string) string {
+	if len(names) == 0 {
+		return "(no checks)"
+	}
+	return strings.Join(names, ", ")
+}
+
+func diagnose(lint bool) error {
+	root, inRepo := gitx.Root(".")
+	if lint {
+		if inRepo != nil {
+			return inRepo
+		}
+		return doctor.Lint(os.Stdout, root, version)
+	}
+	err := doctor.Machine(os.Stdout)
+	if inRepo == nil {
+		err = errors.Join(err, doctor.Repo(os.Stdout, root, version))
+	}
+	return err
+}

@@ -1,0 +1,10 @@
+# What repokit runs here: https://github.com/dPeluChe/repokit
+checks:
+  lint: golangci-lint run ./...
+  test: go test ./...
+push: [lint]
+allow:
+  - rule: lowered-bar
+    files: "{internal/rules/*,e2e/*,internal/agent/guard_test.go}"
+    until: 2027-12-31
+    why: the patterns the detector looks for, and the tests that plant them

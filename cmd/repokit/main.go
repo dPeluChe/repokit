@@ -1,0 +1,160 @@
+// Command repokit checks commits and pushes with the rules of each repo.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+
+	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/secrets"
+	"github.com/dPeluChe/repokit/internal/update"
+)
+
+var version = "dev" // set by the release build
+
+const usage = `repokit: the checks every repo needs, installed once per machine
+
+This repo
+  init             write .repokit.yml with the commands this repo already has
+  run [check...]   run the checks now (all of them by default)
+  gate [base]      review the whole branch: every rule and every check; for a PR and for CI
+  status           what is active here
+  trust            let the hooks run this clone's commands
+  doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file
+
+This machine
+  install [--agents]   register the git hooks for every repo; --agents also adds the
+                       guard to Claude Code and Codex
+  uninstall            take both out
+  update               get the latest version (it also happens once a day, on push)
+  repos [folder]       which repos use repokit, flowkit or nothing
+
+Leaving flowkit
+  clean [--apply]            this repo: shows the changes, makes them with --apply
+  clean --machine [--apply]  the global hooks, once no repo needs them
+
+Secrets, .env files and agent signatures are checked in every repo. Lint, types and
+tests come from .repokit.yml.
+`
+
+func main() {
+	err := gitx.Plain()
+	if err == nil {
+		err = run(os.Args[1:])
+	}
+	if errors.Is(err, errGuard) {
+		os.Exit(2) // the code Claude Code and Codex read as "do not run it"
+	}
+	if err != nil {
+		if !errors.Is(err, hooks.ErrBlocked) {
+			fmt.Fprintln(os.Stderr, "repokit:", err)
+		}
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		fmt.Print(usage)
+		return nil
+	}
+	cmd, args := args[0], args[1:]
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+		cmd = "help"
+	}
+	flag := func(name string) bool {
+		i := slices.Index(args, name)
+		if i >= 0 {
+			args = slices.Delete(args, i, i+1)
+		}
+		return i >= 0
+	}
+	switch cmd {
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return nil
+	case "version", "--version":
+		fmt.Println(version)
+		return nil
+	case "agent":
+		return guard()
+	case secrets.PassCommand:
+		return secrets.RunPass(args)
+	case "install":
+		agents := flag("--agents")
+		return noMore(args, func() error { return install(agents) })
+	case "uninstall":
+		return noMore(args, uninstall)
+	case "update":
+		return noMore(args, selfUpdate)
+	case "repos":
+		return repos(args)
+	case "clean":
+		apply := flag("--apply")
+		if flag("--machine") {
+			return noMore(args, func() error { return cleanMachine(apply) })
+		}
+		return noMore(args, func() error { return cleanRepo(apply) })
+	case "doctor":
+		lint := flag("--lint")
+		return noMore(args, func() error { return diagnose(lint) })
+	}
+	root, err := gitx.Root(".")
+	if err != nil {
+		return err
+	}
+	h := hooks.Hook{Root: root, Version: version, Out: os.Stderr}
+	switch cmd {
+	case "hook":
+		return hook(h, args)
+	case "init":
+		return noMore(args, func() error { return initRepo(root) })
+	case "trust":
+		return noMore(args, func() error { return trust(root) })
+	case "status":
+		return noMore(args, func() error { return status(root) })
+	case "run":
+		return runChecks(root, args)
+	case "gate":
+		h.Out = os.Stdout
+		rules := flag("--rules")
+		base := ""
+		if len(args) > 0 {
+			base, args = args[0], args[1:]
+		}
+		return noMore(args, func() error { return h.Gate(base, rules) })
+	}
+	return fmt.Errorf("unknown command %q, see `repokit help`", cmd)
+}
+
+// noMore refuses arguments nobody reads: a typo must not look like a success.
+func noMore(args []string, do func() error) error {
+	if len(args) > 0 {
+		return fmt.Errorf("unexpected %q, see `repokit help`", args[0])
+	}
+	return do()
+}
+
+func hook(h hooks.Hook, args []string) error {
+	if len(args) == 0 {
+		return errors.New("missing hook name")
+	}
+	switch {
+	case args[0] == "pre-commit":
+		return h.PreCommit()
+	case args[0] == "commit-msg" && len(args) > 1:
+		return h.CommitMsg(args[1])
+	case args[0] == "pre-push":
+		in, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return err
+		}
+		defer update.InBackground(version)
+		return h.PrePush(string(in))
+	}
+	return fmt.Errorf("unknown hook %q", args[0])
+}

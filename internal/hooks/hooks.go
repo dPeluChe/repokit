@@ -1,0 +1,320 @@
+// Package hooks is what runs on commit and on push.
+package hooks
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/migrate"
+	"github.com/dPeluChe/repokit/internal/rules"
+	"github.com/dPeluChe/repokit/internal/runner"
+	"github.com/dPeluChe/repokit/internal/secrets"
+)
+
+// ErrBlocked means the reason is already printed.
+var ErrBlocked = errors.New("blocked")
+
+type Hook struct {
+	Root    string
+	Version string
+	Out     io.Writer
+}
+
+func (h Hook) say(format string, a ...any) { fmt.Fprintf(h.Out, "repokit: "+format+"\n", a...) }
+
+func (h Hook) note(rule, why string, lines []string) {
+	fmt.Fprintf(h.Out, "note %s  %s\n", rule, why)
+	h.list(lines)
+}
+
+func (h Hook) block(rule, why string, lines []string) {
+	fmt.Fprintf(h.Out, "BLOCKED %s  %s\n", rule, why)
+	h.list(lines)
+}
+
+const maxListed = 10
+
+func (h Hook) list(lines []string) {
+	for i, l := range lines {
+		if i == maxListed {
+			fmt.Fprintf(h.Out, "  ... %d more\n", len(lines)-i)
+			return
+		}
+		fmt.Fprintf(h.Out, "  %s\n", l)
+	}
+}
+
+func (h Hook) PreCommit() error {
+	cfg, cfgErr := config.Load(h.Root, h.Version)
+	files, err := gitx.Staged(h.Root)
+	if err != nil {
+		return err
+	}
+	if len(files) > 0 {
+		if err := h.guard(cfg, files, nil); err != nil {
+			return err
+		}
+	}
+	if cfgErr != nil {
+		return cfgErr
+	}
+	h.commitNotes(cfg, files)
+	return h.checks(cfg, cfgCommit(cfg), files)
+}
+
+func cfgCommit(cfg *config.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	return cfg.Commit
+}
+
+func (h Hook) CommitMsg(file string) error {
+	cfg, _ := config.Load(h.Root, h.Version) // pre-commit already reported a broken config
+	if !cfg.Enabled("agent-signature") {
+		return nil
+	}
+	n, err := stripFile(file)
+	if n > 0 {
+		h.say("removed the agent signature from the commit message")
+	}
+	return err
+}
+
+func (h Hook) PrePush(stdin string) error {
+	cfg, cfgErr := config.Load(h.Root, h.Version)
+	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
+	var all []string
+	other := ""
+	for _, p := range gitx.ParsePushes(stdin) {
+		files, err := h.guardCommits(cfg, p.Range(h.Root))
+		if err != nil {
+			return err
+		}
+		all = append(all, files...)
+		if sha, _ := gitx.Run(h.Root, "rev-parse", p.LocalSHA+"^{commit}"); len(files) > 0 && sha != head {
+			other = p.LocalRef
+		}
+	}
+	if cfgErr != nil {
+		return cfgErr
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	h.pushNotes(cfg, all)
+	if cfg == nil || len(cfg.Push) == 0 {
+		return nil
+	}
+	if !slices.ContainsFunc(all, func(f string) bool { return path.Ext(f) != ".md" }) {
+		h.say("only .md files in this push: checks skipped")
+		return nil
+	}
+	if other != "" {
+		h.say("pushing %s, which is not checked out: the checks run on the files you have now", other)
+	}
+	return h.checks(cfg, cfg.Push, all)
+}
+
+func (h Hook) guardCommits(cfg *config.Config, commits []string) ([]string, error) {
+	changed := func(filter ...string) ([]string, error) {
+		args := append([]string{"log", "-m", "--name-only", "--format=", "-z"}, filter...)
+		return gitx.Files(h.Root, append(append(args, commits...), "--")...)
+	}
+	present, err := changed("--diff-filter=ACMR")
+	if err != nil {
+		return nil, err
+	}
+	all, err := changed() // a deletion has nothing to guard, but it can break the build
+	if err != nil {
+		return nil, err
+	}
+	return all, h.guard(cfg, present, commits)
+}
+
+var (
+	envFile     = regexp.MustCompile(`(^|/)\.env(\.[^/]+)?$`)
+	envTemplate = regexp.MustCompile(`(?i)\.env\.(example|ejemplo|sample|template|dist)$`)
+)
+
+// IsEnv is true for a real .env file, false for a template.
+func IsEnv(file string) bool { return envFile.MatchString(file) && !envTemplate.MatchString(file) }
+
+// guard holds the rules that block; commits is nil for the staged changes.
+func (h Hook) guard(cfg *config.Config, files, commits []string) error {
+	var envs, outside []string
+	for _, f := range files {
+		if IsEnv(f) && !slices.Contains(envs, f) {
+			envs = append(envs, f)
+		}
+		if !slices.Contains(outside, f) && !cfg.Takes(f) {
+			outside = append(outside, f)
+		}
+	}
+	blocked := false
+	if len(outside) > 0 {
+		blocked = true
+		h.block("only", "this repo takes only the files listed under `only` in "+config.File, outside)
+		fmt.Fprintln(h.Out, "It is probably the root of a workspace: commit inside the project's own repo.")
+	}
+	if len(envs) > 0 && cfg.Enabled("env-files") {
+		blocked = true
+		h.block("env-files", ".env files never go into a commit", envs)
+		if commits == nil {
+			fmt.Fprintln(h.Out, "Unstage it with `git restore --staged <file>`. A template can be named .env.example")
+		} else {
+			fmt.Fprintln(h.Out, "It is in a commit not pushed yet: take it out of that commit, and change the keys if they were real.")
+		}
+	}
+	found, err := secrets.Scan(h.Root, commits)
+	if err != nil {
+		return fmt.Errorf("the secret scan did not finish: %w", err)
+	}
+	if len(found) > 0 {
+		blocked = true
+		var lines []string
+		for _, f := range found {
+			lines = append(lines, f.String())
+		}
+		h.block("secrets", "possible secrets", lines)
+		if commits == nil {
+			fmt.Fprintln(h.Out, "Move the value to an environment variable and stage the file again.")
+		} else {
+			fmt.Fprintln(h.Out, "It is in a commit not pushed yet: change the key, then take it out of that commit.")
+		}
+		fmt.Fprintf(h.Out, "Only if it is not a secret, add this line to .gitleaksignore: %s\n", found[0].Fingerprint)
+	}
+	if blocked {
+		return ErrBlocked
+	}
+	return nil
+}
+
+// commitNotes never block and never fail a commit.
+func (h Hook) commitNotes(cfg *config.Config, files []string) {
+	if len(files) == 0 || h.quiet(cfg) {
+		return
+	}
+	if cfg.Enabled("default-branch") {
+		h.defaultBranch()
+	}
+	if cfg.Enabled("file-size") {
+		if long, err := rules.Grown(h.Root, "HEAD", "", files, cfg.FileLines()); err == nil && len(long) > 0 {
+			h.note("file-size", "split by responsibility", long)
+		}
+	}
+	if cfg.Enabled("lowered-bar") {
+		if diff, err := rules.StagedDiff(h.Root); err == nil {
+			if strict, _, _ := Judge(cfg, rules.Bar(diff)); len(strict) > 0 {
+				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
+			}
+		}
+	}
+	if locks := pick(files, lockfile); cfg.Enabled("lockfile") && len(locks) > 0 {
+		h.note("lockfile", "a new version can leave files out of the lint: `repokit doctor --lint` proves it still sees them", locks)
+	}
+}
+
+// quiet: a merge brings other people's changes, and a repo still on flowkit prints its own.
+func (h Hook) quiet(cfg *config.Config) bool {
+	if cfg == nil && migrate.Wired(h.Root) {
+		return true
+	}
+	_, err := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	return err == nil
+}
+
+func (h Hook) defaultBranch() {
+	if remotes, _ := gitx.Run(h.Root, "for-each-ref", "--count=1", "refs/remotes"); remotes == "" {
+		return // nothing published yet, no PR to ask for
+	}
+	branch, _ := gitx.Run(h.Root, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if branch != "" && branch == strings.TrimPrefix(gitx.DefaultBranch(h.Root), "origin/") {
+		h.note("default-branch", "committing on "+branch+": use a branch and a PR, or add `off: [default-branch]`", nil)
+	}
+}
+
+var (
+	lockfile = regexp.MustCompile(`(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|npm-shrinkwrap\.json|uv\.lock|poetry\.lock)$`)
+	codeFile = regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte|rs|py|go|swift|sh)$`)
+	doneTask = regexp.MustCompile(`(?m)^\s*[-*]\s+\[[xX]\]`)
+)
+
+func pick(files []string, re *regexp.Regexp) (out []string) {
+	for _, f := range files {
+		if re.MatchString(f) && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (h Hook) pushNotes(cfg *config.Config, files []string) {
+	if h.quiet(cfg) {
+		return
+	}
+	if cfg.Enabled("docs") && len(pick(files, codeFile)) > 0 && len(pick(files, regexp.MustCompile(`\.mdx?$`))) == 0 {
+		h.note("docs", "code changed and no .md did: check that the docs still tell the truth", nil)
+	}
+	if !cfg.Enabled("done-tasks") {
+		return
+	}
+	for _, f := range []string{"docs/TASK_TODO.md", "TASK_TODO.md"} {
+		b, err := os.ReadFile(path.Join(h.Root, f))
+		if err != nil {
+			continue
+		}
+		if n := len(doneTask.FindAll(b, -1)); n > 0 && h.firstToday("done-tasks") {
+			h.note("done-tasks", fmt.Sprintf("%d finished tasks still in %s: move them to docs/TASK_COMPLETED/", n, f), nil)
+		}
+		return
+	}
+}
+
+// firstToday keeps a reminder from becoming noise nobody reads.
+func (h Hook) firstToday(name string) bool {
+	p, err := gitx.Path(h.Root, "repokit/"+name)
+	if err != nil {
+		return true
+	}
+	today := time.Now().Format(time.DateOnly)
+	if b, _ := os.ReadFile(p); string(b) == today {
+		return false
+	}
+	_ = os.MkdirAll(path.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte(today), 0o600)
+	return true
+}
+
+func (h Hook) checks(cfg *config.Config, names, files []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if !Trusted(h.Root) {
+		h.say("%s did NOT run: this clone has not approved the commands in %s. Read them, then run `repokit trust`", strings.Join(names, ", "), config.File)
+		return nil
+	}
+	var cs []config.Check
+	for _, n := range names {
+		if c, _ := cfg.Find(n); applies(c, files) {
+			cs = append(cs, c)
+		}
+	}
+	if !runner.Run(h.Out, h.Root, cs, false) {
+		return ErrBlocked
+	}
+	return nil
+}
+
+func applies(c config.Check, files []string) bool {
+	return c.When == "" || slices.ContainsFunc(files, func(f string) bool { return config.Match(c.When, f) })
+}

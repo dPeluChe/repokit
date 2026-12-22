@@ -1,0 +1,31 @@
+
+  ! eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'.
+   ,-[src/pago.js:1:5]
+ 1 | var total = 1;
+   :     ^^|^^
+   :       `-- 'total' is declared here
+ 2 | const b = 2;
+   `----
+  help: Consider removing this declaration.
+
+  ! eslint(no-unused-vars): Variable 'b' is declared but never used. Unused variables should start with a '_'.
+   ,-[src/pago.js:2:7]
+ 1 | var total = 1;
+ 2 | const b = 2;
+   :       |
+   :       `-- 'b' is declared here
+ 3 | cliente();
+   `----
+  help: Consider removing this declaration.
+
+  ! eslint(no-unused-vars): Variable 'n' is declared but never used. Unused variables should start with a '_'.
+   ,-[src/a.ts:1:7]
+ 1 | const n: number = "a";
+   :       |
+   :       `-- 'n' is declared here
+ 2 | foo();
+   `----
+  help: Consider removing this declaration.
+
+Found 3 warnings and 0 errors.
+Finished in 5ms on 2 files with 89 rules using 10 threads.

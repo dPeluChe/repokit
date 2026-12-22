@@ -1,0 +1,42 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the gate compares with the base branch
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Git with config hooks (2.54 or newer)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo add-apt-repository -y ppa:git-core/ppa >/dev/null && sudo apt-get install -y -qq git >/dev/null
+          else
+            brew list git >/dev/null 2>&1 && brew upgrade git || brew install git
+          fi
+          git version
+      - run: go test ./...
+      - if: matrix.os == 'ubuntu-latest'
+        uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.15.0
+      - if: matrix.os == 'ubuntu-latest'
+        run: shellcheck install.sh
+      - name: repokit on its own pull request
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request'
+        run: go run ./cmd/repokit gate --rules "origin/$GITHUB_BASE_REF"

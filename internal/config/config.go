@@ -1,0 +1,242 @@
+// Package config reads .repokit.yml, the one file a project commits.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bmatcuk/doublestar/v4"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	File             = ".repokit.yml"
+	DefaultFileLines = 500
+)
+
+// Optional are the rules a project may turn off. Secrets is not one of them: a false
+// positive goes in .gitleaksignore, one finding at a time.
+var Optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks"}
+
+type Check struct {
+	Name string
+	Cmd  string `yaml:"run"`
+	When string `yaml:"when,omitempty"`
+}
+
+// Allow is an exception to lowered-bar. It always ends.
+type Allow struct {
+	Rule  string `yaml:"rule"`
+	Files string `yaml:"files"`
+	Until string `yaml:"until"`
+	Why   string `yaml:"why"`
+}
+
+type Limits struct {
+	FileLines int `yaml:"file_lines,omitempty"`
+}
+
+type Config struct {
+	MinVersion string   `yaml:"min_version,omitempty"`
+	Checks     Checks   `yaml:"checks,omitempty"`
+	Commit     []string `yaml:"commit,omitempty,flow"`
+	Push       []string `yaml:"push,flow"`
+	Limits     Limits   `yaml:"limits,omitempty"`
+	Off        []string `yaml:"off,omitempty,flow"`
+	Allow      []Allow  `yaml:"allow,omitempty"`
+	Only       []string `yaml:"only,omitempty"`
+}
+
+// Checks keeps the order of the file.
+type Checks []Check
+
+func (c *Checks) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return errors.New("checks must be `name: command` lines")
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		ch, v := Check{Name: n.Content[i].Value}, n.Content[i+1]
+		switch {
+		case v.Kind == yaml.MappingNode:
+			for j := 0; j < len(v.Content); j += 2 {
+				if k := v.Content[j].Value; k != "run" && k != "when" {
+					return fmt.Errorf("check %q takes run and when, not %q", ch.Name, k)
+				}
+			}
+			if err := v.Decode(&ch); err != nil {
+				return err
+			}
+		case v.Kind == yaml.ScalarNode && v.Tag != "!!null":
+			ch.Cmd = v.Value
+		}
+		if strings.TrimSpace(ch.Cmd) == "" {
+			return fmt.Errorf("check %q needs a command", ch.Name)
+		}
+		if !doublestar.ValidatePattern(ch.When) {
+			return fmt.Errorf("check %q: bad pattern %q", ch.Name, ch.When)
+		}
+		*c = append(*c, ch)
+	}
+	return nil
+}
+
+func (c Checks) MarshalYAML() (any, error) {
+	m := &yaml.Node{Kind: yaml.MappingNode}
+	for _, ch := range c {
+		v := &yaml.Node{Kind: yaml.ScalarNode, Value: ch.Cmd}
+		if ch.When != "" {
+			v = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+				{Kind: yaml.ScalarNode, Value: "run"}, {Kind: yaml.ScalarNode, Value: ch.Cmd},
+				{Kind: yaml.ScalarNode, Value: "when"}, {Kind: yaml.ScalarNode, Value: ch.When}}}
+		}
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: ch.Name}, v)
+	}
+	return m, nil
+}
+
+// Load returns nil without error when the repo has no config.
+func Load(root, version string) (*Config, error) {
+	b, err := os.ReadFile(filepath.Join(root, File))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return Parse(b, version)
+}
+
+func Parse(b []byte, version string) (*Config, error) {
+	// min_version first: an old repokit must say it is old, not "unknown key"
+	var min struct {
+		MinVersion string `yaml:"min_version"`
+	}
+	if err := yaml.Unmarshal(b, &min); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	if Older(version, min.MinVersion) {
+		return nil, fmt.Errorf("this repo needs repokit %s or newer and this is %s: run `repokit update`", min.MinVersion, version)
+	}
+	c := &Config{}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	if c.Push == nil {
+		for _, name := range []string{"lint", "typecheck"} {
+			if _, ok := c.Find(name); ok {
+				c.Push = append(c.Push, name)
+			}
+		}
+	}
+	if err := c.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	return c, nil
+}
+
+func (c *Config) validate() error {
+	seen := map[string]bool{}
+	for _, ch := range c.Checks {
+		if seen[ch.Name] {
+			return fmt.Errorf("check %q appears twice", ch.Name)
+		}
+		seen[ch.Name] = true
+	}
+	for _, name := range slices.Concat(c.Commit, c.Push) {
+		if !seen[name] {
+			return fmt.Errorf("%q is not in checks", name)
+		}
+	}
+	for _, rule := range c.Off {
+		if !slices.Contains(Optional, rule) {
+			return fmt.Errorf("%q cannot be turned off; off accepts: %s", rule, strings.Join(Optional, ", "))
+		}
+	}
+	for _, a := range c.Allow {
+		if _, err := time.Parse(time.DateOnly, a.Until); err != nil || a.Why == "" || a.Rule == "" || a.Files == "" {
+			return errors.New("each allow entry needs rule, files, why and until (YYYY-MM-DD)")
+		}
+	}
+	for _, p := range c.Only {
+		if !doublestar.ValidatePattern(p) {
+			return fmt.Errorf("bad pattern %q in only", p)
+		}
+	}
+	return nil
+}
+
+func (c *Config) Find(name string) (Check, bool) {
+	if c != nil {
+		for _, ch := range c.Checks {
+			if ch.Name == name {
+				return ch, true
+			}
+		}
+	}
+	return Check{}, false
+}
+
+// Enabled is true for every rule in a repo without config.
+func (c *Config) Enabled(rule string) bool { return c == nil || !slices.Contains(c.Off, rule) }
+
+func (c *Config) FileLines() int {
+	if c == nil || c.Limits.FileLines <= 0 {
+		return DefaultFileLines
+	}
+	return c.Limits.FileLines
+}
+
+// Allowed says whether an exception that has not expired covers the finding.
+func (c *Config) Allowed(kind, file, today string) bool {
+	if c == nil {
+		return false
+	}
+	return slices.ContainsFunc(c.Allow, func(a Allow) bool {
+		return a.Until >= today && (a.Rule == kind || a.Rule == "lowered-bar") && Match(a.Files, file)
+	})
+}
+
+// Takes is false for a file outside the `only` list.
+func (c *Config) Takes(file string) bool {
+	return c == nil || len(c.Only) == 0 || file == File ||
+		slices.ContainsFunc(c.Only, func(p string) bool { return Match(p, file) })
+}
+
+// Match is a glob where ** crosses folders; "docs/" is everything under docs.
+func Match(pattern, file string) bool {
+	if strings.HasSuffix(pattern, "/") {
+		pattern += "**"
+	}
+	ok, _ := doublestar.Match(strings.TrimPrefix(pattern, "./"), file)
+	return ok
+}
+
+// Older compares versions; a dev build is never old.
+func Older(have, need string) bool {
+	h, okH := parts(have)
+	n, okN := parts(need)
+	return okH && okN && slices.Compare(h, n) < 0
+}
+
+func parts(v string) ([]int, bool) {
+	core, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), "-")
+	var out []int
+	for _, p := range strings.Split(core, ".") {
+		i, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, i)
+	}
+	return out, true
+}

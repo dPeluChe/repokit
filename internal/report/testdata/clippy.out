@@ -1,0 +1,37 @@
+    Checking ex v0.1.0 (/repo/rs)
+error: unused variable: `x`
+ --> src/main.rs:2:9
+  |
+2 |     let x = 5;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+  |
+  = note: `-D unused-variables` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(unused_variables)]`
+
+error: unneeded `return` statement
+ --> src/main.rs:5:5
+  |
+5 |     return;
+  |     ^^^^^^
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_return
+  = note: `-D clippy::needless-return` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+help: remove `return`
+  |
+4 -     if v.len() == 0 { println!("a"); }
+5 -     return;
+4 +     if v.len() == 0 { println!("a"); }
+  |
+
+error: length comparison to zero
+ --> src/main.rs:4:8
+  |
+4 |     if v.len() == 0 { println!("a"); }
+  |        ^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `v.is_empty()`
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#len_zero
+  = note: `-D clippy::len-zero` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::len_zero)]`
+
+error: could not compile `ex` (bin "ex") due to 3 previous errors
