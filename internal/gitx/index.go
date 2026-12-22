@@ -8,7 +8,7 @@ import (
 
 const maxNewFile = 1 << 20
 
-// WithNewFiles gives the environment for a git diff that also sees the files not added
+// WithNewFiles gives the environment for git commands that also see the files not added
 // yet. It works on a copy: the repo's own index is never written.
 func WithNewFiles(root string) (env []string, done func(), err error) {
 	tmp, err := os.MkdirTemp("", "repokit-index-")

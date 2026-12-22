@@ -17,12 +17,12 @@ import (
 	"github.com/dPeluChe/repokit/internal/migrate"
 )
 
-type report struct {
+type proof struct {
 	out    io.Writer
 	failed bool
 }
 
-func (r *report) line(ok bool, name, good, bad string) {
+func (r *proof) line(ok bool, name, good, bad string) {
 	if ok {
 		fmt.Fprintf(r.out, "ok    %-10s %s\n", name, good)
 		return
@@ -31,9 +31,11 @@ func (r *report) line(ok bool, name, good, bad string) {
 	fmt.Fprintf(r.out, "FAIL  %-10s %s\n", name, bad)
 }
 
+func (r *proof) note(name, text string) { fmt.Fprintf(r.out, "note  %-10s %s\n", name, text) }
+
 // Machine commits a fake secret in a throwaway repo, through your real git config.
 func Machine(out io.Writer) error {
-	r := &report{out: out}
+	r := &proof{out: out}
 	cmd, installed := hooks.Installed("pre-commit")
 	r.line(installed, "hooks", "registered: "+strings.TrimSuffix(cmd, " hook pre-commit"), "not registered: `repokit install`")
 	if installed {
@@ -47,7 +49,7 @@ func Machine(out io.Writer) error {
 	return nil
 }
 
-func probe(r *report) error {
+func probe(r *proof) error {
 	dir, err := os.MkdirTemp("", "repokit-doctor-")
 	if err != nil {
 		return err
@@ -86,7 +88,7 @@ func probe(r *report) error {
 
 // Repo checks what this clone needs for the hooks to reach it.
 func Repo(out io.Writer, root, version string) error {
-	r := &report{out: out}
+	r := &proof{out: out}
 	for _, e := range hooks.Events {
 		if list, err := gitx.Run(root, "hook", "list", e); err != nil || !slices.Contains(strings.Fields(strings.ReplaceAll(list, "\t", ":")), "repokit-"+e) { // "disabled<tab>name" is off
 			r.line(false, "this repo", "", "git does not run repokit on "+e+" here: look at `git hook list "+e+"`")
@@ -97,7 +99,7 @@ func Repo(out io.Writer, root, version string) error {
 	case err != nil:
 		r.line(false, "config", "", err.Error())
 	case cfg == nil:
-		fmt.Fprintf(out, "note  %-10s no %s: only the rules run. `repokit setup` explains how to write it\n", "config", config.File)
+		r.note("config", "no "+config.File+": only the rules run. `repokit setup` explains how to write it")
 	default:
 		r.line(true, "config", fmt.Sprintf("%d checks, %d on commit, %d on push", len(cfg.Checks), len(cfg.Commit), len(cfg.Push)), "")
 		if len(cfg.Commit)+len(cfg.Push) > 0 {
@@ -105,7 +107,7 @@ func Repo(out io.Writer, root, version string) error {
 		}
 	}
 	if migrate.Wired(root) {
-		fmt.Fprintf(out, "note  %-10s this repo still has flowkit: see `repokit clean`\n", "flowkit")
+		r.note("flowkit", "this repo still has flowkit: see `repokit clean`")
 	}
 	if r.failed {
 		return hooks.ErrBlocked

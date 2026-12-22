@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -241,15 +240,22 @@ func swift(root string) (cs []config.Check) {
 	return cs
 }
 
+var (
+	script = regexp.MustCompile(`\.(sh|bash)$`)
+	source = regexp.MustCompile(`\.(swift|go|rs|py|ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte|kt|java|c|cpp|cs|rb|php|dart)$`)
+)
+
+// IsCode is true for a source file of any language, shell too.
+func IsCode(f string) bool { return script.MatchString(f) || source.MatchString(f) }
+
 // shell counts only when it is the project: an app with two helper scripts is not one.
 func shell(root string) []config.Check {
 	files, err := gitx.Files(root, "ls-files", "-z")
 	scripts, code := 0, 0
 	for _, f := range files {
-		switch path.Ext(f) {
-		case ".sh", ".bash":
+		if script.MatchString(f) {
 			scripts++
-		case ".swift", ".go", ".rs", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".kt", ".java", ".c", ".cpp", ".cs", ".rb", ".php", ".dart":
+		} else if IsCode(f) {
 			code++
 		}
 	}
