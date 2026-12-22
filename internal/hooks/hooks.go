@@ -292,7 +292,7 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	}
 	if cfg.Enabled("lowered-bar") {
 		if diff, err := rules.StagedDiff(h.Root); err == nil {
-			if strict, _, _ := judge(cfg, rules.Bar(diff)); len(strict) > 0 {
+			if strict, _, _ := Judge(cfg, rules.Bar(diff)); len(strict) > 0 {
 				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
 			}
 		}
@@ -385,16 +385,12 @@ func (h Hook) checks(cfg *config.Config, names, files []string) error {
 	}
 	var cs []config.Check
 	for _, n := range names {
-		if c, _ := cfg.Find(n); applies(c, files) {
+		if c, _ := cfg.Find(n); c.Applies(files) {
 			cs = append(cs, c)
 		}
 	}
-	if !runner.Run(h.Out, h.Root, cs, false) {
+	if !runner.RunNew(h.Out, h.Root, cs) {
 		return ErrBlocked
 	}
 	return nil
-}
-
-func applies(c config.Check, files []string) bool {
-	return c.When == "" || slices.ContainsFunc(files, func(f string) bool { return config.Match(c.When, f) })
 }

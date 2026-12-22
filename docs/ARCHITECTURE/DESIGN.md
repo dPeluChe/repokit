@@ -56,6 +56,17 @@ with it. It never moves a clone from the branch somebody is working on.
 second. The gate runs everything and shows every problem in one run. It
 also looks at what is not committed yet, except new files over 1 MB.
 
+**A pass belongs to a content, not to a commit.** `repokit run` writes down the tree of the files it ran
+on, new ones included, so committing the same content keeps the pass and any edit loses it. The push skips
+what passed that way in the last 12 hours; the gate and `repokit run` always run. What git ignores, such as
+`node_modules`, is not in the tree: that is why a pass expires. The tree is built with a copy of the index
+and a temporary object folder, so nothing is written in the repo.
+
+**Reminders only talk.** An agent forgets a rule it read an hour ago, and what it reads at the end of a
+turn it still follows. A reminder that repeats itself is ignored, so it speaks once per turn, only after a
+change to code, and any error inside it is silence. The names of the checks are shown only in a clone somebody
+trusted: they are text from the repo, and the agent would read them as instructions.
+
 **The scan fails closed, the guard fails open.** If the secret scan cannot finish, the commit
 stops. If the agent guard cannot read a call, the agent keeps working and sees the error: the
 hooks are still behind it.

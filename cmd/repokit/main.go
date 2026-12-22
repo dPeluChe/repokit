@@ -91,7 +91,7 @@ func run(args []string) error {
 		fmt.Println(version)
 		return nil
 	case "agent":
-		return guard()
+		return agentHook()
 	case secrets.PassCommand:
 		return secrets.RunPass(args)
 	case "install":

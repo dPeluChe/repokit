@@ -24,7 +24,7 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes"}
 
 type Check struct {
 	Name string
@@ -185,6 +185,29 @@ func (c *Config) Find(name string) (Check, bool) {
 		}
 	}
 	return Check{}, false
+}
+
+// Names lists the checks by name.
+func Names(checks []Check) (out []string) {
+	for _, c := range checks {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// Quick are the checks of the hooks, the ones the project keeps short.
+func (c *Config) Quick() (out []Check) {
+	for _, ch := range c.Checks {
+		if slices.Contains(c.Commit, ch.Name) || slices.Contains(c.Push, ch.Name) {
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
+// Applies is false when the check has a `when` and none of the files is in it.
+func (c Check) Applies(files []string) bool {
+	return c.When == "" || slices.ContainsFunc(files, func(f string) bool { return Match(c.When, f) })
 }
 
 // Enabled is true for every rule in a repo without config.

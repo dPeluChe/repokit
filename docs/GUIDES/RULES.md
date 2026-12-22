@@ -14,6 +14,7 @@
 | `done-tasks` | push, once a day | Note: finished tasks still in `docs/TASK_TODO.md` | Yes |
 | `doc-links` | gate | Note: what this branch broke in a doc: a link that now points at nothing, or a path or command it took away | Yes |
 | `orphans` | gate | Note: a file that nobody uses, new or in use before this branch | Yes |
+| `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
 A note never stops anything. During a merge there are no notes.
 
@@ -57,9 +58,24 @@ an agent to decide on, and the command never fails. Go is judged by package, and
 types they declare. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
 
+## What the agent is told
+
+`repokit install --agents` also makes repokit speak to Claude Code and Codex, in repos with a
+`.repokit.yml` that this clone trusts:
+
+- **When a session starts, and again after its context is compacted:** which checks there are, to run
+  `repokit run` after a change and `repokit gate` before a PR. In a workspace, each repo says it the first
+  time the agent acts in it.
+- **When a turn ends:** if the agent changed code, the checks of commit and push that have not passed on
+  it, and any way in which the turn made a check weaker. The agent reads it and goes on, once per turn.
+
+It never runs a check by itself. A check counts when it passed on the same content, with `repokit run` or
+with the project's own command. Changes to `.md` files, commits that came from a remote and turns that wait
+for a subagent say nothing. What it needs to compare stays in the cache folder of the machine for a week.
+
 ## The agent guard
 
-`repokit install --agents` adds one hook to Claude Code and to Codex. It reads the command as a
+In the same two agents, the guard reads each command before it runs. It reads it as a
 shell does, so a word inside a commit message or a heredoc does not count. It stops:
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing

@@ -205,7 +205,11 @@ func handle(t *testing.T, tool string, input map[string]any) (bool, string) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	stop, err := Handle(bytes.NewReader(b), &out, Scanner{
+	call, err := Read(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := call.Guard(&out, Scanner{
 		Secret: func(_, text string) (string, error) {
 			if strings.Contains(text, "SECRET") {
 				return "rule", nil
@@ -294,7 +298,7 @@ func TestInstall(t *testing.T) {
 	}
 	b, _ := os.ReadFile(file)
 	got := string(b)
-	if strings.Contains(got, "hooks-harness") || strings.Count(got, "repokit") != 1 || !strings.Contains(got, "trs rewrite") {
+	if strings.Contains(got, "hooks-harness") || strings.Count(got, "repokit") != len(events) || !strings.Contains(got, "trs rewrite") {
 		t.Errorf("after install:\n%s", got)
 	}
 	if !strings.HasPrefix(got, "{\n  \"model\": \"x\",") || !strings.Contains(got, `"z": "<a&b>",`) {
@@ -306,7 +310,7 @@ func TestInstall(t *testing.T) {
 	if _, err := Install(file, "Bash", ""); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(file); strings.Contains(string(b), "repokit") || !strings.Contains(string(b), "trs rewrite") {
+	if b, _ := os.ReadFile(file); strings.Contains(string(b), "repokit") || strings.Contains(string(b), "SessionStart") || !strings.Contains(string(b), "trs rewrite") {
 		t.Errorf("after uninstall:\n%s", b)
 	}
 	if here, err := Install(filepath.Join(dir, "none", "hooks.json"), "Bash", bin); here || err != nil {

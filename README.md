@@ -7,6 +7,7 @@ in many repos.
 - **In repos with a `.repokit.yml`:** your own lint, types and tests, when you say.
 - **One short output** for eslint, tsc, biome, oxlint, golangci-lint, go vet, ruff, mypy, clippy,
   shellcheck, swiftlint and swiftc, so an agent reads three lines and not three hundred.
+- **Reminders for Claude Code and Codex:** which checks the repo has, and which ones a change still needs.
 - **A guard for Claude Code and Codex** that stops force pushes, hook bypasses and secrets in
   files before they happen.
 
