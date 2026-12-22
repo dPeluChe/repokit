@@ -21,6 +21,7 @@ var (
 	compiled    = regexp.MustCompile(`(^|/)(public|static|dist|build|vendor|assets)/.*\.js$`)
 	// what may fail with nothing to do about it: browser storage, and cleaning up
 	harmless = regexp.MustCompile(`(?i)\b(local|session)Storage\b|removeItem|\b(unlink|rm|rmdir|close|kill|abort|dispose|destroy|disconnect|terminate|cancel|stop)(Sync|All|Recursive)?\(`)
+	try      = regexp.MustCompile(`\btry\b`)
 	catches  = regexp.MustCompile(`(?i)\.([cm]?[jt]sx?|vue|svelte|astro|java|kt|kts|cs|swift|dart|php|scala|groovy)$`)
 )
 
@@ -80,9 +81,8 @@ func silent(file string, b []byte) [][]int {
 
 // tried is the code whose error is caught: back to its `try`, or the line of a `.catch(`.
 func tried(b []byte, at []int) []byte {
-	from := bytes.LastIndex(b[:at[0]], []byte("try"))
-	if b[at[0]] == '.' || from < 0 {
-		from = bytes.LastIndexByte(b[:at[0]], '\n') + 1
+	if tries := try.FindAllIndex(b[:at[0]], -1); b[at[0]] != '.' && len(tries) > 0 {
+		return b[tries[len(tries)-1][0]:at[0]]
 	}
-	return b[from:at[0]]
+	return b[bytes.LastIndexByte(b[:at[0]], '\n')+1 : at[0]]
 }

@@ -21,6 +21,7 @@ func TestSwallowed(t *testing.T) {
 		{"src/a.ts", "try { send() } catch { /* the next tick retries */ }\n", false},
 		{"src/a.ts", "try { send() } catch (e) { report(e) }\n", false},
 		{"src/a.ts", "try { localStorage.setItem(k, v) } catch {}\n", false},
+		{"src/a.ts", "try { localStorage.setItem(k, entry) } catch {}\n", false},
 		{"src/a.ts", "await unlink(tmp).catch(() => {})\n", false},
 		{"src/a.test.ts", "try { send() } catch {}\n", false},
 		{"public/sdk/a.js", "try { send() } catch {}\n", false},
