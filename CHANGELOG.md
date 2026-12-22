@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `repokit docs` no longer fails on a command that is not in the repo: in a workspace it is almost
+  always another repo's. It is a note, and nothing when the line names a repo next to this one. The
+  gate still says when a branch takes away a command that a doc uses.
+- `repokit clean` removes the empty `.gitleaks-baseline.json` that flowkit wrote. One with reviewed
+  findings stays, and `clean` says so.
+
 ## 0.2.0 (2026-12-22)
 
 - `repokit setup` tells an agent everything it needs to write a good `.repokit.yml`, and a push from a

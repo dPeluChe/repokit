@@ -53,7 +53,7 @@ Then:
 |---|---|
 | `repokit run [check...]` | Runs the checks now |
 | `repokit gate [base]` | Reviews the whole branch: every rule and every check. For a PR, and for CI |
-| `repokit docs` | Links, `npm run` and `make` commands in the docs that are not there |
+| `repokit docs` | Links in the docs that are not there; as a note, paths and commands |
 | `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one |
 | `repokit status` | What is active here |
 | `repokit doctor --lint` | Plants a broken file of each kind to prove your lint sees it |
