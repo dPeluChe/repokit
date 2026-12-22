@@ -49,7 +49,8 @@ func join(a, b state) state {
 	if a.over {
 		return b
 	}
-	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), stack: each(a.stack, b.stack), args: each(a.args, b.args), vars: map[string][]string{}, funcs: maps.Clone(a.funcs)}
+	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), stack: byPlace(a.stack, b.stack), args: byPlace(a.args, b.args),
+		vars: map[string][]string{}, funcs: maps.Clone(a.funcs)}
 	if len(out.dirs) > maxDirs {
 		out.dirs = append(out.dirs[:maxDirs], unknown)
 	}
@@ -68,8 +69,8 @@ func join(a, b state) state {
 	return out
 }
 
-// each joins two lists place by place.
-func each(a, b [][]string) (out [][]string) {
+// byPlace joins two lists, the first with the first and so on.
+func byPlace(a, b [][]string) (out [][]string) {
 	if len(a) < len(b) {
 		a, b = b, a
 	}
@@ -100,16 +101,12 @@ func (p *parser) builtin(k call) {
 	top := len(p.stack) - 1
 	switch name {
 	case "cd":
-		if p.dirs = p.prev; len(k.args) != 2 || k.args[1] != "-" {
-			p.dirs = p.place.cd(k)
-			break
-		}
-		if len(p.dirs) == 0 {
-			p.dirs = []string{unknown}
+		back := len(k.args) == 2 && k.args[1] == "-"
+		if p.dirs = p.place.cd(k); back && len(p.prev) > 0 {
+			p.dirs = p.prev
 		}
 	case "pushd":
-		p.stack = append(slices.Clip(p.stack), was)
-		p.dirs = p.place.cd(k)
+		p.stack, p.dirs = append(slices.Clip(p.stack), was), p.place.cd(k)
 	case "popd":
 		if top < 0 { // it stays, unless the stack is from another command
 			p.dirs = append(slices.Clip(was), unknown)
@@ -123,7 +120,7 @@ func (p *parser) builtin(k call) {
 	case "set":
 		if i := slices.Index(k.args, "--"); i > 0 {
 			p.args = k.full[i+1:]
-		} else if len(k.args) > 1 && !strings.ContainsAny(k.args[1][:min(1, len(k.args[1]))], "-+") {
+		} else if len(k.args) > 1 && !strings.HasPrefix(k.args[1], "-") && !strings.HasPrefix(k.args[1], "+") {
 			p.args = k.full[1:]
 		}
 	case "shift":

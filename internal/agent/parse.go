@@ -209,7 +209,7 @@ func (p *parser) visit(n syntax.Node) bool {
 		p.loop(n.Cond, n.Do)
 		return false
 	case *syntax.ForClause:
-		p.each(n)
+		p.turns(n)
 		return false
 	case *syntax.DeclClause:
 		for _, a := range n.Args {
@@ -233,8 +233,8 @@ func (p *parser) visit(n syntax.Node) bool {
 	return true
 }
 
-// each follows a `for`: turn by turn when it is short and its words are known.
-func (p *parser) each(n *syntax.ForClause) {
+// turns follows a `for`: turn by turn when it is short and its words are known.
+func (p *parser) turns(n *syntax.ForClause) {
 	it, ok := n.Loop.(*syntax.WordIter)
 	if !ok {
 		p.loop(nil, n.Do)
@@ -277,7 +277,7 @@ func (p *parser) loop(cond, do []*syntax.Stmt) {
 		p.state = after.fork()
 	}
 	if !settled {
-		p.dirs = append(p.dirs, unknown)
+		p.dirs = append(slices.Clip(p.dirs), unknown)
 	}
 	p.broke = outer
 }
@@ -373,7 +373,7 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 		p.parse(strings.Join(k.args[1:], " "))
 	case isShell(name):
 		p.apart(func() {
-			if i := slices.IndexFunc(k.args, func(a string) bool { return regexp.MustCompile(`^-[a-z]*c$`).MatchString(a) }); i > 0 && i+1 < len(k.args) {
+			if i := slices.IndexFunc(k.args, inline.MatchString); i > 0 && i+1 < len(k.args) {
 				p.args = k.full[min(i+3, len(k.full)):] // the word after the script is its $0
 				p.parse(k.args[i+1])
 			}
@@ -420,6 +420,8 @@ func (p *parser) run(funcs []function, args [][]string) {
 	p.state, p.broke, p.back, p.local = after, broke, back, local
 	p.depth--
 }
+
+var inline = regexp.MustCompile(`^-[a-z]*c$`) // bash -c, sh -lc
 
 func isShell(name string) bool {
 	return slices.Contains([]string{"sh", "bash", "zsh", "dash", "ksh"}, name)
