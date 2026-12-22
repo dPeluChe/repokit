@@ -84,7 +84,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		for _, c := range skip {
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if !runner.Run(h.Out, h.Root, cs, runner.Evidence) {
+		if !runner.Run(h.Out, h.Root, cs, true) {
 			failed = true
 		}
 	}

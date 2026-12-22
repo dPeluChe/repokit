@@ -10,7 +10,7 @@ Van en este orden, un PR por punto.
 ### 1. Que el agente no lo olvide
 
 - [x] **Al abrir sesión** (`SessionStart`, Claude Code y Codex): dos o tres líneas con los checks del repo y "corre `repokit gate` antes del PR". También después de compactar, que es cuando el agente pierde las reglas. Sin `.repokit.yml`, una línea que apunte a `repokit setup`; fuera de un repo, nada. `added: 2026-12-22` `completed: 2026-12-22`
-- [x] **Recordar lo que ya pasó**: `repokit run` guarda la huella del código que pasó cada check. El push no repite lo que ya corrió sobre el mismo código, y el punto siguiente sabe si falta correrlo. `added: 2026-12-22` `completed: 2026-12-22`
+- [x] **Recordar lo que ya pasó**: `repokit run` guarda la huella del código que pasó cada check, para que el aviso de fin de turno no pida lo que ya corrió. El push no se salta nada por eso: se probó y se quitó, porque hay cambios que la huella no ve (permisos, fin de línea, filtros, submódulos). `added: 2026-12-22` `completed: 2026-12-22`
 - [x] **Al terminar el turno** (`Stop`): si cambió código y sus checks no han pasado, o si debilitó una prueba, se lo dice una vez y el agente sigue. No corre el lint, no insiste con lo mismo (`stop_hook_active`) y solo habla en repos con `.repokit.yml`. Medido: 10% de los turnos que editan código terminan sin ningún check. `added: 2026-12-22` `completed: 2026-12-22`
 
 ### 2. Lo que el guard no ve

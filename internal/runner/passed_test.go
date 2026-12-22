@@ -17,6 +17,8 @@ func TestRan(t *testing.T) {
 		{"npm run lint:fix", "npm run lint", false},
 		{"git commit -m 'lint'", "npm run lint", false},
 		{"echo npm run lint", "npm run lint", false},
+		{"x='npm run lint'", "npm run lint", false},
+		{"bash -lc 'npm run lint'", "npm run lint", true},
 		{"git status && gh pr create -b 'npm run lint passes'", "npm run lint", false},
 		{"echo start\nCI=1 npm run lint", "npm run lint", true},
 		{"go test ./...", "go test ./...", true},

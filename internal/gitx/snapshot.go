@@ -16,25 +16,10 @@ type Snapshot struct {
 	Dirty map[string]string // the files that differ from Head, with the hash of each
 }
 
-// Tree is only the hash of the content. whole is false when a command can read something the
-// hash does not cover: a submodule or a repo inside this one, a file git was told to skip, or
-// a new one too large to read.
-func Tree(root string) (tree string, whole bool, err error) {
+// Tree is only the hash of the content.
+func Tree(root string) (string, error) {
 	s, err := read(root, false)
-	if err != nil {
-		return "", false, err
-	}
-	entries, err := Files(root, "ls-files", "-v", "-s", "-z")
-	if err != nil {
-		return "", false, err
-	}
-	for _, e := range entries {
-		if tag, rest, _ := strings.Cut(e, " "); tag != "H" || strings.HasPrefix(rest, "160000 ") {
-			return s.Tree, false, nil
-		}
-	}
-	fresh, err := NewFiles(root)
-	return s.Tree, err == nil && !slices.ContainsFunc(fresh, func(f string) bool { return !readable(root, f) }), err
+	return s.Tree, err
 }
 
 // Take also lists what differs from Head.

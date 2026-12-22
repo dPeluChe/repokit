@@ -56,13 +56,11 @@ with it. It never moves a clone from the branch somebody is working on.
 second. The gate runs everything and shows every problem in one run. It
 also looks at what is not committed yet, except new files over 1 MB.
 
-**A pass belongs to a content, not to a commit.** `repokit run` writes down the tree of the files it ran
-on, new ones included, so committing the same content keeps the pass and any edit loses it. The push skips
-what passed that way in the last 12 hours; the gate and `repokit run` always run. What git ignores, such as
-`node_modules`, is not in the tree: that is why a pass expires. A repo with a submodule, a repo inside
-it, files that git was told to skip or a new file over 1 MB has content the tree does not cover: there the
-push runs everything. The tree is built with a copy of the index
-and a temporary object folder, so nothing is written in the repo.
+**A pass is remembered for reminders, never to skip a check.** `repokit run` writes down the tree of the
+files it ran on, new ones included, so the agent is not asked again after committing the same content. A
+push that skipped a check for that reason would save seconds and could lie: file modes, line endings,
+filters, submodules and ignored files change what a command reads without changing the tree. The tree is
+built with a copy of the index and a temporary object folder, so nothing is written in the repo.
 
 **Reminders only talk.** An agent forgets a rule it read an hour ago, and what it reads at the end of a
 turn it still follows. A reminder that repeats itself is ignored, so it speaks once per turn, only after a

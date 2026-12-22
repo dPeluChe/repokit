@@ -389,7 +389,7 @@ func (h Hook) checks(cfg *config.Config, names, files []string) error {
 		cs = append(cs, c)
 	}
 	cs, _ = config.Needed(cs, files)
-	if !runner.Run(h.Out, h.Root, cs, runner.OnlyNew) {
+	if !runner.Run(h.Out, h.Root, cs, false) {
 		return ErrBlocked
 	}
 	return nil

@@ -17,32 +17,13 @@ import (
 
 var unsafeName = regexp.MustCompile(`[^\w.-]+`)
 
-// Mode is what to do with the checks that pass, or already did.
-type Mode int
-
-const (
-	All      Mode = iota // run all of them; one line when everything is fine
-	Evidence             // the same with a line per check
-	OnlyNew              // leave out what already passed on this same code
-)
-
-// Run executes the checks in order and reports whether all passed. Of a check that fails, only
-// the problems are printed.
-func Run(w io.Writer, root string, checks []config.Check, mode Mode) bool {
+// Run executes the checks in order and reports whether all passed. Only the problems are
+// printed, plus one line when everything is fine; each adds a line per check, as evidence.
+func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 	if len(checks) == 0 {
 		return true
 	}
-	before, whole, snapErr := gitx.Tree(root)
-	if mode == OnlyNew && snapErr == nil && whole {
-		left, done := Pending(root, before, checks, true)
-		if len(done) > 0 {
-			fmt.Fprintf(w, "repokit ok: %s already passed on this same code\n", strings.Join(config.Names(done), ", "))
-		}
-		if len(left) == 0 {
-			return true
-		}
-		checks = left
-	}
+	before, snapErr := gitx.Tree(root)
 	env := append(gitx.CleanEnv(root), "NO_COLOR=1")
 	start := time.Now()
 	var passed []config.Check
@@ -54,7 +35,7 @@ func Run(w io.Writer, root string, checks []config.Check, mode Mode) bool {
 		out, err := cmd.CombinedOutput()
 		if err == nil {
 			passed = append(passed, c)
-			if mode == Evidence {
+			if each {
 				fmt.Fprintf(w, "ok   %s  %s  (%s)\n", c.Name, seconds(t), c.Cmd)
 			}
 			continue
@@ -66,13 +47,13 @@ func Run(w io.Writer, root string, checks []config.Check, mode Mode) bool {
 			fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", detect.InstallCmd(root))
 		}
 	}
-	if ok && mode != Evidence {
+	if ok && !each {
 		fmt.Fprintf(w, "repokit ok: %s in %s\n", strings.Join(config.Names(passed), ", "), seconds(start))
 	}
 	// a check that rewrites files, or an edit in the meantime: nobody knows what it passed on
 	if len(passed) > 0 && snapErr == nil {
-		if after, still, err := gitx.Tree(root); err == nil && before == after {
-			remember(root, after, whole && still, passed)
+		if after, err := gitx.Tree(root); err == nil && before == after {
+			Passed(root, after, passed)
 		}
 	}
 	return ok

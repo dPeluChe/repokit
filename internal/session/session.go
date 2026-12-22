@@ -189,8 +189,8 @@ func (s *Session) Ran(command, dir string) {
 		if len(ran) == 0 {
 			continue
 		}
-		if tree, _, err := gitx.Tree(t.Root); err == nil {
-			runner.Saw(t.Root, tree, ran)
+		if tree, err := gitx.Tree(t.Root); err == nil {
+			runner.Passed(t.Root, tree, ran)
 		}
 	}
 }
@@ -225,7 +225,7 @@ func (s *Session) review(t turn) string {
 	}
 	var say strings.Builder
 	quick, _ := config.Needed(cfg.Quick(), files)
-	if left, _ := runner.Pending(t.Root, now.Tree, quick, false); len(left) > 0 {
+	if left := runner.Pending(t.Root, now.Tree, quick); len(left) > 0 {
 		names := config.Names(left)
 		fmt.Fprintf(&say, "repokit: code changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.\n",
 			t.Root, strings.Join(names, ", "), strings.Join(names, " "))

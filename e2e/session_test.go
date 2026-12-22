@@ -193,67 +193,17 @@ func TestStopSeesAWeakerTest(t *testing.T) {
 	b.quiet("it was there before the turn", b.tell("Stop", nil))
 }
 
-func TestHooksDoNotRepeatWhatPassed(t *testing.T) {
+func TestPushAlwaysRunsItsChecks(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
 	b.must("git", "switch", "-q", "-c", "feat")
 	b.commit(".repokit.yml", "checks: {lint: echo x >> \"$HOME/ran\"}\npush: [lint]\n", "config")
+	b.commit("a.ts", "let a = 1\n", "code")
 	b.must("repokit", "trust")
-	ran := func() int {
-		c, _ := os.ReadFile(filepath.Join(b.home, "ran"))
-		return strings.Count(string(c), "x")
-	}
-	b.write("a.ts", "let a = 1\n")
 	b.must("repokit", "run")
-	b.must("git", "add", ".")
-	b.must("git", "commit", "-m", "the same content")
-	b.says(b.must("git", "push", "-u", "origin", "feat"), "lint already passed on this same code")
-	b.must("repokit", "run")
-	if ran() != 2 {
-		t.Errorf("run always runs and the push should not: %d times", ran())
-	}
-	b.commit("a.ts", "let a = 2\n", "new content")
-	b.says(b.must("git", "push"), "repokit ok: lint in")
-	b.write(".repokit.yml", "checks: {lint: echo x >> \"$HOME/ran\" && echo x >> gen.ts}\npush: [lint]\n")
-	b.must("repokit", "trust")
-	b.must("git", "commit", "-qam", "a check that writes files")
-	b.must("repokit", "run")
-	b.says(b.must("git", "push"), "repokit ok: lint in")
-}
-
-// What the hash of the tree does not cover must run again: a push that skips it would lie.
-func TestPushRunsWhatItCannotKnow(t *testing.T) {
-	for name, c := range map[string]struct {
-		check         string
-		before, after func(b *box)
-	}{
-		"large new file": {"test ! -f big.bin", func(*box) {}, func(b *box) { b.write("big.bin", strings.Repeat("x", 1<<20+1)) }},
-		"submodule": {"! grep -q bad sub/file.txt", func(b *box) {
-			sub := sandbox2(b, "library")
-			sub.commit("file.txt", "good\n", "x")
-			b.must("git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.dir, "sub")
-		}, func(b *box) { b.write("sub/file.txt", "bad\n") }},
-		"repo inside": {"! grep -q bad in/file.txt", func(b *box) { sandbox2(b, "repo/in").commit("file.txt", "good\n", "x") },
-			func(b *box) { b.write("in/file.txt", "bad\n") }},
-		"sparse checkout": {"test -f api/a", func(b *box) { b.write("api/a", "x\n"); b.must("git", "add", "api") },
-			func(b *box) { b.must("git", "sparse-checkout", "set", "nothing") }},
-		"assumed unchanged": {"! grep -q bad a.ts", func(*box) {}, func(b *box) {
-			b.must("git", "update-index", "--assume-unchanged", "a.ts")
-			b.write("a.ts", "bad\n")
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := sandbox(t)
-			b.remote()
-			b.must("git", "switch", "-q", "-c", "feat")
-			c.before(b)
-			b.commit(".repokit.yml", "checks: {lint: '"+c.check+"'}\npush: [lint]\n", "config")
-			b.commit("a.ts", "let a = 1\n", "code")
-			b.must("repokit", "trust")
-			b.must("repokit", "run")
-			c.after(b)
-			b.fails([]string{"FAIL lint"}, "git", "push", "-u", "origin", "feat")
-		})
+	b.must("git", "push", "-u", "origin", "feat")
+	if c, _ := os.ReadFile(filepath.Join(b.home, "ran")); strings.Count(string(c), "x") != 2 {
+		t.Errorf("a pass from before is no reason to skip a check on push: %q", c)
 	}
 }
 
