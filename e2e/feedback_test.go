@@ -63,8 +63,15 @@ func TestFeedbackIsAThread(t *testing.T) {
 	app.quiet("read already", start(app, "a4"))
 
 	app.must("repokit", "feedback", "reply", "1", "the one on push")
+	keeper.must("repokit", "feedback", "reply", "1", "and with which version?")
+	app.must("repokit", "feedback", "reply", "1", "one more thing, written before reading")
+	app.says(start(app, "a4b"), "show 1")
+	app.must("repokit", "feedback", "show", "1")
 	keeper.must("repokit", "feedback", "done", "1", "it names the file since 1.0.1")
 	keeper.quiet("solved", start(keeper, "k2"))
+	moved := filepath.Join(app.home, "moved")
+	app.must("mv", app.dir, moved)
+	app.dir = moved
 	app.says(start(app, "a5"), "show 1")
 	app.says(app.must("repokit", "feedback", "show", "1"), "done 20", "since 1.0.1")
 	app.quiet("read the end", start(app, "a6"))
@@ -85,7 +92,11 @@ func TestFeedbackAboutASkill(t *testing.T) {
 	b.fails([]string{`has a skill named "noe"`}, "repokit", "feedback", "--skill", "noe", "it asked twice")
 	b.fails([]string{"name the skill"}, "repokit", "feedback", "--skill", "one")
 	b.must("repokit", "feedback", "--skill", "one", "it asked twice")
-	b.must("repokit", "feedback", "--skill", "copied", "it needs a step")
+	b.says(b.must("repokit", "feedback", "--skill", "copied", "it needs a step"), "copied is a copy", "A session in this repo")
+	outside := *b
+	outside.dir = b.home
+	outside.says(outside.must("repokit", "feedback", "--skill", "copied", "it needs another step"), "Nothing here will say", "show 3")
+	b.must("repokit", "feedback", "done", "3", "the same as the other")
 	b.must("repokit", "feedback", "the push was slow")
 
 	sha := clone.must("git", "rev-parse", "--short", "HEAD")
@@ -95,6 +106,14 @@ func TestFeedbackAboutASkill(t *testing.T) {
 	b.says(b.must("repokit", "feedback", "list"), "copied", "3 open")
 	b.says(clone.tell("SessionStart", fields{"source": "startup"}), "1 open feedback for this repo", "list somebody/skills`")
 	b.says(b.must("repokit", "feedback", "list", "somebody/skills"), "it asked twice", "1 open")
+
+	clone.must("git", "remote", "remove", "origin")
+	spaced := *clone
+	spaced.dir = filepath.Join(b.home, "my skills")
+	clone.must("mv", clone.dir, spaced.dir)
+	b.must("ln", "-sfn", filepath.Join(spaced.dir, "skills/one"), filepath.Join(b.home, ".agents/skills/one"))
+	b.must("repokit", "feedback", "--skill", "one", "a third one")
+	b.says(spaced.tell("SessionStart", fields{"source": "startup", "session_id": "s2"}), "1 open feedback", "list 'my skills'`")
 }
 
 func TestFeedbackFileWithABadLine(t *testing.T) {

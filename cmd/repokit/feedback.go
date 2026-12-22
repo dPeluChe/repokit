@@ -61,7 +61,15 @@ func giveFeedback(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Saved as number %d on this machine; it is not sent anywhere. A session in this repo will say when there is an answer\n", id)
+	fmt.Printf("Saved as number %d on this machine; it is not sent anywhere\n", id)
+	if e.Skill != "" && e.Keeper == "" {
+		fmt.Printf("%s is a copy, so no repo will be told: tell the person\n", e.Skill)
+	}
+	if feedback.Clone(".") == "" {
+		fmt.Printf("Nothing here will say when there is an answer: look with `repokit feedback show %d`\n", id)
+	} else {
+		fmt.Println("A session in this repo will say when there is an answer")
+	}
 	return nil
 }
 

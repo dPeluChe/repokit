@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -130,9 +131,18 @@ func (s *Session) mail(root string) string {
 		say = append(say, fmt.Sprintf("repokit: feedback this repo gave has an answer: `repokit feedback show %d`%s.", read[0], others(read)))
 	}
 	if solve > 0 {
-		say = append(say, fmt.Sprintf("repokit: %d open feedback for this repo: `repokit feedback list %s`. Tell the person; close each one with what changed.", solve, repo))
+		say = append(say, fmt.Sprintf("repokit: %d open feedback for this repo: `repokit feedback list %s`. Tell the person; close each one with what changed.", solve, argument(repo)))
 	}
 	return strings.Join(say, "\n")
+}
+
+var plain = regexp.MustCompile(`^[\w./-]+$`)
+
+func argument(s string) string {
+	if plain.MatchString(s) {
+		return s
+	}
+	return gitx.Quote(s)
 }
 
 func others(ids []int) string {

@@ -4,6 +4,7 @@ package feedback
 
 import (
 	"bufio"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,7 @@ type Entry struct {
 	Skill   string `json:"skill,omitempty"`  // what it is about; empty is repokit itself
 	Keeper  string `json:"keeper,omitempty"` // the repo that can change that skill, as owner/name
 	Repo    string `json:"repo,omitempty"`
-	Clone   string `json:"clone,omitempty"` // where it was written, the same for every worktree
+	Clone   string `json:"clone,omitempty"` // the name of the clone it was written in
 	Text    string `json:"text,omitempty"`
 	Blocked string `json:"blocked,omitempty"` // what repokit had just stopped
 	To      int    `json:"to,omitempty"`      // an answer
@@ -53,9 +54,9 @@ func (t *Thread) add(e Entry) {
 	default:
 		t.Closed = "" // an answer to a closed one opens it again
 	}
-	t.Unread = t.Clone != "" && t.Clone != e.Clone && e.Text != ""
 	if e.Text != "" {
 		t.Answers = append(t.Answers, e)
+		t.Unread = t.Unread || t.Clone != "" && t.Clone != e.Clone // its own reply does not read the others
 	}
 }
 
@@ -100,10 +101,32 @@ func Waiting(root string) (repo string, solve int, read []int) {
 	return repo, solve, read
 }
 
-// Clone names a clone with all its worktrees, or is empty outside a repo.
+// Clone names a clone with all its worktrees. The name is in its git folder, so it survives a
+// move, and it is empty when nobody reported anything from here.
 func Clone(root string) string {
-	dir, _ := gitx.CommonDir(root)
-	return dir
+	b, _ := os.ReadFile(cloneFile(root))
+	return string(b)
+}
+
+func cloneFile(root string) string {
+	dir, err := gitx.CommonDir(root)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "repokit", "clone")
+}
+
+// name gives the clone its name the first time; of two at once, the first one stays.
+// Without a name the feedback is still saved, and the command says that nobody will be told.
+func name(root string) string {
+	if file := cloneFile(root); file != "" && os.MkdirAll(filepath.Dir(file), 0o755) == nil {
+		tmp := file + "." + rand.Text()
+		if os.WriteFile(tmp, []byte(rand.Text()), 0o600) == nil {
+			_ = os.Link(tmp, file)
+		}
+		_ = os.Remove(tmp)
+	}
+	return Clone(root)
 }
 
 // File only grows, so two agents can write at once and a number never changes.
@@ -127,7 +150,7 @@ func Add(e Entry) (int, error) {
 	}
 	e.When = time.Now().Format(time.DateTime)
 	if root, err := gitx.Root("."); err == nil {
-		e.Repo, e.Clone = filepath.Base(root), Clone(root)
+		e.Repo, e.Clone = filepath.Base(root), name(root)
 	}
 	file, err := File()
 	if err != nil {
