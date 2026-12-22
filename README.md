@@ -68,7 +68,7 @@ A repo you just cloned cannot run its commands from the hooks until you say so w
 | Command | What it does |
 |---|---|
 | `repokit skills` | Can every agent load its skills, and are the clones they link to up to date? `--update` brings the latest |
-| `repokit feedback "..."` | Writes down what repokit got wrong, with the last thing it blocked. It stays in `~/.config/repokit/`; `repokit feedback list` shows it |
+| `repokit feedback "..."` | Writes down what repokit got wrong or could do better, with the last thing it blocked; `--skill <name>` does it for a skill. It stays in `~/.config/repokit/`. Each one is a thread: `list`, `show`, `reply` and `done`, and the next session of whoever has to read it says so |
 | `repokit repos [folder]` | Which repos use repokit |
 
 [Every setting](docs/GUIDES/CONFIG.md) · [Every rule, and how to turn it off](docs/GUIDES/RULES.md) ·

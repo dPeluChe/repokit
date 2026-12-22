@@ -1,22 +1,15 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/dPeluChe/repokit/internal/config"
-	"github.com/dPeluChe/repokit/internal/feedback"
-	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/report"
-	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/tree"
 )
 
@@ -134,74 +127,4 @@ func describe(found []tree.Orphan, days map[string]string, all bool) (lines []st
 		lines = append(lines, l)
 	}
 	return lines
-}
-
-func giveFeedback(args []string) error {
-	if len(args) == 0 {
-		return errors.New("say it in one text: repokit feedback \"what happened, and what you expected\". `repokit feedback list` shows what is saved")
-	}
-	switch {
-	case args[0] == "list" && (len(args) == 1 || len(args) == 2 && args[1] == "--all"):
-		return listFeedback(len(args) == 2)
-	case args[0] == "done" && len(args) == 2:
-		id, err := strconv.Atoi(args[1])
-		all, readErr := feedback.All()
-		if readErr != nil {
-			return readErr
-		}
-		if err != nil || id < 1 || id > len(all) {
-			return fmt.Errorf("there is no feedback number %s", args[1])
-		}
-		_, err = feedback.Add(feedback.Entry{Done: id})
-		return err
-	case len(args) > 1:
-		return errors.New("put the text in quotes: repokit feedback \"...\"")
-	}
-	e := feedback.Entry{Version: version, Text: strings.TrimSpace(args[0])}
-	if e.Text == "" || strings.HasPrefix(e.Text, "-") || !strings.Contains(e.Text, " ") {
-		return fmt.Errorf("%q does not say much: write what happened and what you expected", args[0])
-	}
-	if root, err := gitx.Root("."); err == nil {
-		e.Repo, e.Blocked = filepath.Base(root), feedback.LastBlock(root)
-	}
-	if rule, err := secrets.Text("feedback.txt", e.Text); err != nil {
-		return err
-	} else if rule != "" {
-		return fmt.Errorf("the text has a possible secret (%s): take it out and try again", rule)
-	}
-	if rule, err := secrets.Text("feedback.txt", e.Blocked); err != nil || rule != "" {
-		e.Blocked = ""
-	}
-	id, err := feedback.Add(e)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("Saved as number %d on this machine; it is not sent anywhere\n", id)
-	return nil
-}
-
-func listFeedback(all bool) error {
-	entries, err := feedback.All()
-	if err != nil {
-		return err
-	}
-	open := 0
-	for _, e := range entries {
-		if e.Closed != "" && !all {
-			continue
-		}
-		state := ""
-		if e.Closed != "" {
-			state = "  done " + e.Closed
-		} else {
-			open++
-		}
-		fmt.Printf("%d  %s  %s  repokit %s%s\n   %s\n", e.ID, e.When, e.Repo, e.Version, state, strings.ReplaceAll(e.Text, "\n", "\n   "))
-		if e.Blocked != "" {
-			fmt.Printf("   it had just stopped this:\n     %s\n", strings.ReplaceAll(e.Blocked, "\n", "\n     "))
-		}
-	}
-	file, _ := feedback.File()
-	fmt.Printf("%d open. Close one with `repokit feedback done <number>`. File: %s\n", open, file)
-	return nil
 }

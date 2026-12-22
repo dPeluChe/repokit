@@ -110,6 +110,25 @@ func Read(home string) (*Report, error) {
 	return r, nil
 }
 
+// Find is an installed skill and the clone it is linked from, which is nil for a copy.
+func (r *Report) Find(name string) (s *Skill, c *Clone) {
+	for _, c := range r.Clones {
+		for i := range c.Skills {
+			if c.Skills[i].Name == name {
+				return &c.Skills[i], c
+			}
+		}
+	}
+	for _, f := range r.Folders {
+		for i := range f.Skills {
+			if f.Skills[i].Name == name {
+				return &f.Skills[i], nil
+			}
+		}
+	}
+	return nil, nil
+}
+
 // look returns nil for what is not a skill; problem is set when it should have been one.
 func look(dir, realDir, name string) (s *Skill, problem string) {
 	p := filepath.Join(dir, name)
@@ -218,7 +237,7 @@ func cloneOf(clones map[string]*Clone, seen tracked, home, real string) *Clone {
 		return nil
 	}
 	if clones[root] == nil {
-		clones[root] = &Clone{Root: root, Name: remoteName(root)}
+		clones[root] = &Clone{Root: root, Name: gitx.RemoteName(root)}
 	}
 	return clones[root]
 }

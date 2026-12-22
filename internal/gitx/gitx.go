@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -103,6 +104,17 @@ func DefaultBranch(root string) string {
 		}
 	}
 	return ""
+}
+
+var ownerRepo = regexp.MustCompile(`([\w.-]+/[\w.-]+?)(\.git)?/?$`)
+
+// RemoteName is owner/name when there is an origin on a server, or else the name of the folder.
+func RemoteName(root string) string {
+	url, _ := Run(root, "remote", "get-url", "origin")
+	if m := ownerRepo.FindStringSubmatch(url); m != nil && !filepath.IsAbs(url) {
+		return m[1]
+	}
+	return filepath.Base(root)
 }
 
 // Path is a file inside the git folder of this checkout: never in a commit.

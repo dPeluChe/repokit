@@ -1,0 +1,118 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestFeedback(t *testing.T) {
+	b := sandbox(t)
+	b.write("k.txt", token)
+	b.must("git", "add", ".")
+	b.fails([]string{"BLOCKED secrets"}, "git", "commit", "-m", "x")
+	b.says(b.must("repokit", "feedback", "it blocked a value that is not a secret"), "Saved as number 1", "not sent anywhere")
+	b.must("rm", "k.txt")
+	c := sandbox2(b, "other")
+	c.says(c.must("repokit", "feedback", "the push was slow"), "number 2")
+	b.fails([]string{"possible secret"}, "repokit", "feedback", "my key is "+token)
+	b.fails([]string{"in quotes"}, "repokit", "feedback", "two", "words")
+	b.fails([]string{"does not say much"}, "repokit", "feedback", "lst")
+
+	out := b.must("repokit", "feedback", "list")
+	b.says(out, "1  ", "repo  repokit 1.0.0", "it had just stopped this:", "repokit hook pre-commit", "2  ", "other", "2 open")
+	b.silent(out, token)
+	b.fails([]string{"what to tell who reported it"}, "repokit", "feedback", "done", "1")
+	b.fails([]string{"possible secret"}, "repokit", "feedback", "done", "1", "it was "+token)
+	b.must("repokit", "feedback", "done", "1", "fixed in 1.0.1")
+	b.fails([]string{"no feedback number 9"}, "repokit", "feedback", "done", "9", "it is fixed")
+	out = b.must("repokit", "feedback", "list")
+	b.says(out, "the push was slow", "1 open")
+	b.silent(out, "not a secret")
+	b.says(b.must("repokit", "feedback", "list", "--all"), "not a secret", "done 20", "fixed in 1.0.1")
+}
+
+func TestFeedbackIsAThread(t *testing.T) {
+	app := sandbox(t)
+	app.commit("a.txt", "x\n", "x")
+	keeper, other := sandbox2(app, "keeper"), sandbox2(app, "third")
+	keeper.must("git", "remote", "add", "origin", "https://github.com/dPeluChe/repokit.git")
+	start := func(b *box, session string) string {
+		return b.tell("SessionStart", fields{"source": "resume", "session_id": session})
+	}
+	app.quiet("nobody said anything", start(app, "a0"))
+
+	app.must("repokit", "feedback", "the note is confusing")
+	app.quiet("its own feedback", start(app, "a1"))
+	other.quiet("not its feedback", start(other, "o1"))
+	keeper.says(start(keeper, "k1"), "1 open feedback for keeper", "repokit feedback list")
+	keeper.quiet("already told", keeper.tell("PreToolUse", fields{"session_id": "k1", "tool_name": "Bash", "tool_input": fields{"command": "ls"}}))
+
+	app.says(keeper.must("repokit", "feedback", "reply", "1", "which note was it?"), "next session in repo will be told")
+	out := start(app, "a2")
+	app.says(out, "`repokit feedback show 1`")
+	app.silent(out, "which note")
+	other.must("repokit", "feedback", "show", "1")
+	app.says(start(app, "a3"), "show 1") // somebody else read it
+
+	// a worktree of the same clone is the same reporter
+	tree := *app
+	tree.dir = filepath.Join(app.home, "tree")
+	app.must("git", "worktree", "add", "-q", tree.dir)
+	tree.says(tree.must("repokit", "feedback", "show", "1"), "the note is confusing", "keeper: which note was it?", "repokit feedback reply 1")
+	app.quiet("read already", start(app, "a4"))
+
+	app.must("repokit", "feedback", "reply", "1", "the one on push")
+	keeper.must("repokit", "feedback", "done", "1", "it names the file since 1.0.1")
+	keeper.quiet("solved", start(keeper, "k2"))
+	app.says(start(app, "a5"), "show 1")
+	app.says(app.must("repokit", "feedback", "show", "1"), "done 20", "since 1.0.1")
+	app.quiet("read the end", start(app, "a6"))
+
+	app.must("repokit", "feedback", "reply", "1", "it still does not")
+	keeper.says(start(keeper, "k3"), "1 open feedback")
+	keeper.write(".repokit.yml", "off: [agent-notes]\n")
+	keeper.quiet("turned off", start(keeper, "k4"))
+}
+
+func TestFeedbackAboutASkill(t *testing.T) {
+	b := sandbox(t)
+	clone := sandbox2(b, "clone")
+	clone.commit("skills/one/SKILL.md", "---\nname: one\ndescription: does one thing\n---\n", "one")
+	clone.must("git", "remote", "add", "origin", "git@github.com:somebody/skills.git")
+	copied := filepath.Join(b.home, ".agents/skills/copied")
+	if err := os.MkdirAll(copied, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(copied, "SKILL.md"), []byte("---\nname: copied\ndescription: x\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(clone.dir, "skills/one"), filepath.Join(b.home, ".agents/skills/one")); err != nil {
+		t.Fatal(err)
+	}
+	b.fails([]string{`has a skill named "noe"`}, "repokit", "feedback", "--skill", "noe", "it asked twice")
+	b.fails([]string{"name the skill"}, "repokit", "feedback", "--skill", "one")
+	b.must("repokit", "feedback", "--skill", "one", "it asked twice")
+	b.must("repokit", "feedback", "--skill", "copied", "it needs a step")
+	b.must("repokit", "feedback", "the push was slow")
+
+	sha := clone.must("git", "rev-parse", "--short", "HEAD")
+	out := b.must("repokit", "feedback", "list", "one")
+	b.says(out, "repo  one "+sha[:7], "it asked twice", "1 open")
+	b.silent(out, "needs a step", "slow")
+	b.says(b.must("repokit", "feedback", "list"), "copied", "3 open")
+	b.says(clone.tell("SessionStart", fields{"source": "startup"}), "1 open feedback for clone")
+}
+
+func TestFeedbackFileWithABadLine(t *testing.T) {
+	b := sandbox(t)
+	b.must("repokit", "feedback", "the first one")
+	f, err := os.OpenFile(filepath.Join(b.home, ".config/repokit/feedback.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString("not json\n")
+	_ = f.Close()
+	b.says(b.must("repokit", "feedback", "the first one"), "number 3")
+	b.says(b.must("repokit", "feedback", "list"), "the first one", "line 2 of the file cannot be read", "3 open")
+}

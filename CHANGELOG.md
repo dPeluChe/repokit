@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-22)
 
+- `repokit feedback` is a thread now, and also takes `--skill <name>` for a skill. `reply` and `done` need
+  a text, and the next session in the repo that reported it says there is an answer. A session in the repo
+  that keeps repokit or the skill says how many are open.
 - Claude Code and Codex are told which checks a repo has when a session starts and after its context is
   compacted, and at the end of a turn, which ones have not passed on the code that changed or how a check got
   weaker. Run `repokit install --agents` once more to get it; Codex asks for `/hooks` again. A project turns

@@ -40,8 +40,10 @@ This machine
   repos [folder]       which repos use repokit, flowkit or nothing
 
   skills [--update]    can every agent load its skills, and are their clones up to date?
-  feedback "text"      write down what repokit got wrong; it stays on this machine
-                       feedback list [--all], feedback done <number>
+  feedback "text"      write down what repokit got wrong or could do better; it stays on
+                       this machine. --skill <name> "text" does the same for a skill
+                       feedback list [skill] [--all], show <number>,
+                       reply <number> "text", done <number> "how it ended"
 
 Leaving flowkit
   clean [--apply]            this repo: shows the changes, makes them with --apply

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,16 +38,6 @@ func (c *Clone) names() (all []string) {
 		all = append(all, filepath.Base(filepath.Dir(f)))
 	}
 	return all
-}
-
-var ownerRepo = regexp.MustCompile(`([\w.-]+/[\w.-]+?)(\.git)?/?$`)
-
-func remoteName(root string) string {
-	url, _ := gitx.Run(root, "remote", "get-url", "origin")
-	if m := ownerRepo.FindStringSubmatch(url); m != nil && !filepath.IsAbs(url) {
-		return m[1]
-	}
-	return filepath.Base(root)
 }
 
 // State is how a clone is against its remote. Every agent loads the files that are checked
