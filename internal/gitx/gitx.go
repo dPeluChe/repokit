@@ -153,8 +153,12 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 // NoAttributes is the option that reads .gitattributes from an empty tree: `*.json binary` in
 // a repo cannot hide a file, and no merge driver of the person runs.
 func NoAttributes(root string) (string, error) {
-	empty, err := Run(root, "hash-object", "-t", "tree", os.DevNull)
+	empty, err := emptyTree(root)
 	return "--attr-source=" + empty, err
+}
+
+func emptyTree(root string) (string, error) {
+	return Run(root, "hash-object", "-t", "tree", os.DevNull)
 }
 
 // MergeHeads are the commits being merged, none outside a merge.

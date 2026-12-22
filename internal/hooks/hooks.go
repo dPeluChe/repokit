@@ -96,7 +96,7 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if cfg == nil || len(cfg.Push) == 0 {
 		return nil
 	}
-	if !slices.ContainsFunc(files, func(f string) bool { return path.Ext(f) != ".md" }) {
+	if config.OnlyDocs(files) {
 		h.say("only .md files in this push: checks skipped")
 		return nil
 	}
@@ -292,7 +292,7 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	}
 	if cfg.Enabled("lowered-bar") {
 		if diff, err := rules.StagedDiff(h.Root); err == nil {
-			if strict, _, _ := judge(cfg, rules.Bar(diff)); len(strict) > 0 {
+			if strict, _, _ := rules.Judge(cfg, rules.Bar(diff)); len(strict) > 0 {
 				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
 			}
 		}
@@ -385,16 +385,12 @@ func (h Hook) checks(cfg *config.Config, names, files []string) error {
 	}
 	var cs []config.Check
 	for _, n := range names {
-		if c, _ := cfg.Find(n); applies(c, files) {
-			cs = append(cs, c)
-		}
+		c, _ := cfg.Find(n)
+		cs = append(cs, c)
 	}
+	cs, _ = config.Needed(cs, files)
 	if !runner.Run(h.Out, h.Root, cs, false) {
 		return ErrBlocked
 	}
 	return nil
-}
-
-func applies(c config.Check, files []string) bool {
-	return c.When == "" || slices.ContainsFunc(files, func(f string) bool { return config.Match(c.When, f) })
 }

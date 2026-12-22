@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Claude Code and Codex are told which checks a repo has when a session starts and after its context is
+  compacted, and at the end of a turn, which ones have not passed on the code that changed or how a check got
+  weaker. Run `repokit install --agents` once more to get it; Codex asks for `/hooks` again. A project turns
+  it off with `off: [agent-notes]`.
 - `repokit doctor --lint` also proves Go, Swift and shell. It runs `lint` and every `lint-...` check,
   proves each package that has its own `when`, and works with a lint that asks git for its files. A
   language that is a small part of the code, such as the two scripts of a web app, is only a note.

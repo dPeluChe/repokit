@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"strings"
+	"time"
+
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
@@ -15,6 +18,38 @@ func StagedDiff(root string) (string, error) {
 // BranchDiff is everything since base; env is the one of gitx.WithNewFiles.
 func BranchDiff(root, base string, env []string) (string, error) {
 	return gitx.RunWith(root, env, "", append(diffArgs, base)...)
+}
+
+// Weaker finds what the diff since fork does to make a check pass without fixing the code.
+func Weaker(root, version string, cfg *config.Config, fork, diff string) []Lowered {
+	found := Bar(diff)
+	if !strings.Contains(diff, config.File) {
+		return found
+	}
+	if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
+		// a config this version cannot read has nothing to compare
+		if old, err := config.Parse([]byte(before), version); err == nil {
+			found = append(found, ConfigWeakened(old, cfg)...)
+		}
+	}
+	return found
+}
+
+// Judge splits findings into the ones that block, the reasoned ones a reviewer should
+// read, and how many a dated exception covers.
+func Judge(cfg *config.Config, found []Lowered) (strict, reasoned []string, allowed int) {
+	today := time.Now().Format(time.DateOnly)
+	for _, f := range found {
+		switch {
+		case f.Kind == Reasoned:
+			reasoned = append(reasoned, f.String())
+		case cfg.Allowed(f.Kind, f.File, today):
+			allowed++
+		default:
+			strict = append(strict, f.String())
+		}
+	}
+	return strict, reasoned, allowed
 }
 
 // ConfigWeakened compares the repo's own rules: a change may add checks, but dropping or

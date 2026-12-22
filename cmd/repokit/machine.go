@@ -15,17 +15,44 @@ import (
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/migrate"
 	"github.com/dPeluChe/repokit/internal/secrets"
+	"github.com/dPeluChe/repokit/internal/session"
 	"github.com/dPeluChe/repokit/internal/update"
 )
 
 var errGuard = errors.New("stopped by the guard")
 
-func guard() error {
-	blocked, err := agent.Handle(os.Stdin, os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile})
-	if blocked {
-		return errGuard
+// agentHook answers Claude Code and Codex: one command for every event.
+func agentHook() error {
+	call, err := agent.Read(os.Stdin)
+	if err != nil {
+		return err
 	}
-	return err
+	if call.Event == "" || call.Event == "PreToolUse" {
+		stop, err := call.Guard(os.Stderr, agent.Scanner{Secret: secrets.Text, IsEnv: envFile})
+		if err != nil {
+			return err
+		}
+		if stop {
+			return errGuard
+		}
+	}
+	s, err := session.Open(call.Session, version)
+	if err != nil {
+		return nil // a reminder is never worth an error in the middle of the work
+	}
+	switch call.Event {
+	case "SessionStart":
+		return call.Answer(os.Stdout, s.Start(call.Dir, call.Source == "startup"))
+	case "PreToolUse":
+		return call.Answer(os.Stdout, s.Touch(call.Folders()))
+	case "PostToolUse":
+		s.Ran(call.Command(), call.Dir)
+	case "Stop":
+		if !call.Waiting() {
+			return call.Answer(os.Stdout, s.End(call.Again))
+		}
+	}
+	return nil
 }
 
 // envFile follows the repo that holds the file: it can have the rule off.
@@ -33,12 +60,8 @@ func envFile(file string) bool {
 	if !hooks.IsEnv(file) {
 		return false
 	}
-	dir := filepath.Dir(file)
-	for !detect.Exists(dir, ".") && dir != filepath.Dir(dir) {
-		dir = filepath.Dir(dir)
-	}
-	root, err := gitx.Root(dir)
-	if err != nil {
+	root := gitx.Top(filepath.Dir(file))
+	if root == "" {
 		return true
 	}
 	cfg, err := config.Load(root, version)

@@ -14,7 +14,8 @@ explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes e
 | `internal/runner/`, `internal/report/` | Run a project's checks and shorten any linter's output |
 | `internal/tree/` | Who names whom in a repo: broken docs and orphan files |
 | `internal/skills/`, `internal/feedback/` | The skills of this machine; what people say about repokit |
-| `internal/agent/` | The guard for Claude Code and Codex |
+| `internal/agent/` | The hook of Claude Code and Codex: its format, its install and the guard |
+| `internal/session/` | What an agent is told when a session starts and when a turn ends |
 | `internal/detect/`, `internal/migrate/` | Propose a config; take flowkit out |
 | `internal/doctor/`, `internal/update/` | Prove the hooks work; update the binary |
 | `e2e/` | The real binary through real git, in a home of its own |

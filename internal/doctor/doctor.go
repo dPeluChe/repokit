@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/dPeluChe/repokit/internal/agent"
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
@@ -41,6 +43,13 @@ func Machine(out io.Writer) error {
 	if installed {
 		if err := probe(r); err != nil {
 			return err
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, f := range slices.Sorted(maps.Keys(agent.Agents(home))) {
+			if agent.Behind(f) {
+				r.note("agents", f+" has the hooks of an older repokit: `repokit install --agents`")
+			}
 		}
 	}
 	if r.failed {

@@ -5,13 +5,73 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
 
-type event struct {
-	Tool  string          `json:"tool_name"`
-	Input json.RawMessage `json:"tool_input"`
+// Call is what Claude Code and Codex send to a hook: the same fields in both.
+type Call struct {
+	Event      string          `json:"hook_event_name"`
+	Session    string          `json:"session_id"`
+	Dir        string          `json:"cwd"`
+	Source     string          `json:"source"`           // SessionStart: startup, resume, clear, compact or fork
+	Again      bool            `json:"stop_hook_active"` // Stop: this hook already spoke in this turn
+	Background json.RawMessage `json:"background_tasks"`
+	Tool       string          `json:"tool_name"`
+	Raw        json.RawMessage `json:"tool_input"`
+
+	in     input
+	unread error
+}
+
+// Read decodes one call.
+func Read(r io.Reader) (c Call, err error) {
+	if err = json.NewDecoder(r).Decode(&c); err != nil {
+		return c, fmt.Errorf("could not read the agent's call: %w", err)
+	}
+	if slices.Contains(watchedTools, c.Tool) { // another tool's input has its own shape
+		c.unread = json.Unmarshal(c.Raw, &c.in)
+	}
+	return c, nil
+}
+
+// Command is the shell command of a Bash call.
+func (c Call) Command() string {
+	if c.Tool != "Bash" {
+		return ""
+	}
+	return c.in.Command
+}
+
+// Folders are where the call acts: around the files it writes, or where a command runs.
+func (c Call) Folders() (dirs []string) {
+	if c.Tool == "Bash" {
+		return []string{c.Dir}
+	}
+	for _, w := range c.writes() {
+		dirs = append(dirs, filepath.Dir(w.path))
+	}
+	return dirs
+}
+
+// Waiting is true when the turn ends only until a subagent comes back.
+func (c Call) Waiting() bool {
+	var tasks []struct{ Type string }
+	_ = json.Unmarshal(c.Background, &tasks)
+	return slices.ContainsFunc(tasks, func(t struct{ Type string }) bool { return t.Type == "subagent" || t.Type == "workflow" })
+}
+
+// Answer writes text for the agent to read, in the shape the event takes.
+func (c Call) Answer(out io.Writer, text string) error {
+	if text == "" {
+		return nil
+	}
+	var v any = map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": c.Event, "additionalContext": text}}
+	if c.Event == "Stop" {
+		v = map[string]string{"decision": "block", "reason": text} // the one form both agents take
+	}
+	return json.NewEncoder(out).Encode(v)
 }
 
 type input struct {
@@ -36,31 +96,23 @@ type Scanner struct {
 	IsEnv  func(path string) bool
 }
 
-// Handle reads one tool call from Claude Code or Codex and reports whether to stop it.
-func Handle(call io.Reader, out io.Writer, s Scanner) (blocked bool, err error) {
-	var e event
-	if err := json.NewDecoder(call).Decode(&e); err != nil {
-		return false, fmt.Errorf("agent guard could not read the tool call: %w", err)
-	}
-	if !slices.Contains(watchedTools, e.Tool) {
-		return false, nil // another tool's input has its own shape
-	}
+// Guard reports whether to stop the tool call.
+func (c Call) Guard(out io.Writer, s Scanner) (blocked bool, err error) {
 	if os.Getenv("REPOKIT_GUARD") == "off" {
 		return false, nil
 	}
-	var in input
-	if err := json.Unmarshal(e.Input, &in); err != nil {
-		return false, fmt.Errorf("agent guard could not read the %s call: %w", e.Tool, err)
+	if c.unread != nil {
+		return false, fmt.Errorf("agent guard could not read the %s call: %w", c.Tool, c.unread)
 	}
-	if e.Tool == "Bash" {
-		v, stop := command(in.Command)
+	if c.Tool == "Bash" {
+		v, stop := command(c.in.Command)
 		if !stop {
 			return false, nil
 		}
 		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves this exact command: put %s in front of it.\n", v.What, v.Instead, Off)
 		return true, nil
 	}
-	for _, w := range writes(e.Tool, in) {
+	for _, w := range c.writes() {
 		if s.IsEnv(w.path) {
 			fmt.Fprintf(out, "BLOCKED by repokit: %s holds real keys\nWrite .env.example with placeholders and let the person fill in the .env.\n", w.path)
 			return true, nil
@@ -77,8 +129,9 @@ func Handle(call io.Reader, out io.Writer, s Scanner) (blocked bool, err error) 
 	return false, nil
 }
 
-func writes(tool string, in input) (ws []write) {
-	switch tool {
+func (c Call) writes() (ws []write) {
+	in := c.in
+	switch c.Tool {
 	case "Write":
 		ws = append(ws, write{in.FilePath, in.Content})
 	case "Edit":
@@ -91,6 +144,11 @@ func writes(tool string, in input) (ws []write) {
 		ws = append(ws, write{in.NotebookPath, in.NewSource})
 	case "apply_patch":
 		ws = patch(in.Command)
+	}
+	for i := range ws {
+		if !filepath.IsAbs(ws[i].path) {
+			ws[i].path = filepath.Join(c.Dir, ws[i].path)
+		}
 	}
 	return ws
 }

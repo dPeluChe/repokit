@@ -1,6 +1,7 @@
 package gitx
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,8 @@ import (
 const maxNewFile = 1 << 20
 
 // WithNewFiles gives the environment for git commands that also see the files not added
-// yet. It works on a copy: the repo's own index is never written.
+// yet. It works on a copy of the index and a folder of its own for new objects: neither
+// the index nor the object store of the repo is written.
 func WithNewFiles(root string) (env []string, done func(), err error) {
 	tmp, err := os.MkdirTemp("", "repokit-index-")
 	if err != nil {
@@ -21,11 +23,16 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 			done()
 		}
 	}()
-	index := filepath.Join(tmp, "index")
-	if err := copyIndex(root, index); err != nil {
+	out, err := Run(root, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects")
+	if err != nil {
 		return nil, nil, err
 	}
-	env = []string{"GIT_INDEX_FILE=" + index}
+	from, store, _ := strings.Cut(out, "\n")
+	index, objects := filepath.Join(tmp, "index"), filepath.Join(tmp, "objects")
+	if err := errors.Join(os.Mkdir(objects, 0o700), copyIndex(from, index)); err != nil {
+		return nil, nil, err
+	}
+	env = []string{"GIT_INDEX_FILE=" + index, "GIT_OBJECT_DIRECTORY=" + objects, "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + store}
 	files, err := NewFiles(root)
 	if err != nil {
 		return nil, nil, err
@@ -55,11 +62,7 @@ func NewFiles(root string) ([]string, error) {
 	return Files(root, "ls-files", "-o", "-z", "--exclude-standard")
 }
 
-func copyIndex(root, to string) error {
-	from, err := Path(root, "index")
-	if err != nil {
-		return err
-	}
+func copyIndex(from, to string) error {
 	b, err := os.ReadFile(from)
 	if os.IsNotExist(err) {
 		return nil

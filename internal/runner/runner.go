@@ -23,9 +23,10 @@ func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 	if len(checks) == 0 {
 		return true
 	}
+	before, snapErr := gitx.Tree(root)
 	env := append(gitx.CleanEnv(root), "NO_COLOR=1")
 	start := time.Now()
-	var passed []string
+	var passed []config.Check
 	ok, hinted := true, false
 	for _, c := range checks {
 		t := time.Now()
@@ -33,7 +34,7 @@ func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 		cmd.Dir, cmd.Env = root, env
 		out, err := cmd.CombinedOutput()
 		if err == nil {
-			passed = append(passed, c.Name)
+			passed = append(passed, c)
 			if each {
 				fmt.Fprintf(w, "ok   %s  %s  (%s)\n", c.Name, seconds(t), c.Cmd)
 			}
@@ -47,7 +48,13 @@ func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 		}
 	}
 	if ok && !each {
-		fmt.Fprintf(w, "repokit ok: %s in %s\n", strings.Join(passed, ", "), seconds(start))
+		fmt.Fprintf(w, "repokit ok: %s in %s\n", strings.Join(config.Names(passed), ", "), seconds(start))
+	}
+	// a check that rewrites files, or an edit in the meantime: nobody knows what it passed on
+	if len(passed) > 0 && snapErr == nil {
+		if after, err := gitx.Tree(root); err == nil && before == after {
+			Passed(root, after, passed)
+		}
 	}
 	return ok
 }

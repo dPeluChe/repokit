@@ -57,7 +57,7 @@ func setup(root string) error {
 	}
 	known := cfg
 	if cfg != nil {
-		fmt.Printf("\nThis repo already has %s: %s\n", config.File, list(names(cfg)))
+		fmt.Printf("\nThis repo already has %s: %s\n", config.File, list(config.Names(cfg.Checks)))
 		first = "Compare it with the commands the project has today"
 	} else if found, source := migrate.Propose(root); source == "" {
 		known = found
@@ -78,13 +78,6 @@ func setup(root string) error {
 	fmt.Print(format)
 	fmt.Printf(steps, first)
 	return nil
-}
-
-func names(cfg *config.Config) (out []string) {
-	for _, c := range cfg.Checks {
-		out = append(out, c.Name)
-	}
-	return out
 }
 
 // unlisted are the projects in folders that no check mentions.
