@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -21,7 +22,7 @@ func initRepo(root string) error {
 	}
 	cfg, source := migrate.Propose(root)
 	if source == "" {
-		return fmt.Errorf("no known commands at the root of this repo. Write %s by hand:\n\nchecks:\n  lint: <your command>", config.File)
+		return fmt.Errorf("no known project in this repo: write %s by hand. `repokit setup` has the format", config.File)
 	}
 	text, err := migrate.Render(version, cfg)
 	if err != nil {
@@ -30,14 +31,14 @@ func initRepo(root string) error {
 	if err := migrate.Write(root, text); err != nil {
 		return err
 	}
-	fmt.Printf("Wrote %s from %s:\n\n%s\nReview it, then `repokit run`\n", config.File, source, text)
+	fmt.Printf("Wrote %s from %s:\n\n%s\nThese come from the files here and nobody ran them yet: `repokit run`\n", config.File, source, text)
 	return hooks.Trust(root, cfg)
 }
 
 func load(root string) (*config.Config, error) {
 	cfg, err := config.Load(root, version)
 	if err == nil && cfg == nil {
-		err = fmt.Errorf("this repo has no %s: run `repokit init`", config.File)
+		err = fmt.Errorf("this repo has no %s: `repokit setup` explains how to write it", config.File)
 	}
 	return cfg, err
 }
@@ -54,7 +55,7 @@ func trust(root string) error {
 	return hooks.Trust(root, cfg)
 }
 
-func runChecks(root string, names []string) error {
+func runChecks(w io.Writer, root string, names []string) error {
 	cfg, err := load(root)
 	if err != nil {
 		return err
@@ -73,7 +74,7 @@ func runChecks(root string, names []string) error {
 	if len(checks) == 0 {
 		return fmt.Errorf("%s has no checks", config.File)
 	}
-	if !runner.Run(os.Stdout, root, checks, false) {
+	if !runner.Run(w, root, checks, false) {
 		return hooks.ErrBlocked
 	}
 	return nil

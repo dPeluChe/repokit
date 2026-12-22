@@ -2,12 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 
+	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/secrets"
@@ -19,10 +21,13 @@ var version = "dev" // set by the release build
 const usage = `repokit: the checks every repo needs, installed once per machine
 
 This repo
+  setup            start here: what runs in this repo, what to write and how to prove it
   init             write .repokit.yml with the commands this repo already has
   run [check...]   run the checks now (all of them by default)
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
                    --rules leaves the checks out
+  docs             links, commands and paths in the docs that are not there
+  orphans [--all]  files nobody names, imports or loads, to decide what to do with each
   status           what is active here
   trust            let the hooks run this clone's commands
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file
@@ -33,6 +38,10 @@ This machine
   uninstall            take both out
   update               get the latest version (it also happens once a day, on push)
   repos [folder]       which repos use repokit, flowkit or nothing
+
+  skills [--update]    can every agent load its skills, and are their clones up to date?
+  feedback "text"      write down what repokit got wrong; it stays on this machine
+                       feedback list [--all], feedback done <number>
 
 Leaving flowkit
   clean [--apply]            this repo: shows the changes, makes them with --apply
@@ -94,6 +103,11 @@ func run(args []string) error {
 		return noMore(args, selfUpdate)
 	case "repos":
 		return repos(args)
+	case "skills":
+		update := flag("--update")
+		return noMore(args, func() error { return checkSkills(update) })
+	case "feedback":
+		return giveFeedback(args)
 	case "clean":
 		apply := flag("--apply")
 		if flag("--machine") {
@@ -114,7 +128,17 @@ func run(args []string) error {
 	h := hooks.Hook{Root: root, Version: version, Out: os.Stderr}
 	switch cmd {
 	case "hook":
-		return hook(h, args)
+		if len(args) == 0 {
+			return errors.New("missing hook name")
+		}
+		return remember(root, os.Stderr, "repokit hook "+args[0], func(w io.Writer) error { h.Out = w; return hook(h, args) })
+	case "setup":
+		return noMore(args, func() error { return setup(root) })
+	case "docs":
+		return noMore(args, func() error { return docs(root) })
+	case "orphans":
+		all := flag("--all")
+		return noMore(args, func() error { return orphans(root, all) })
 	case "init":
 		return noMore(args, func() error { return initRepo(root) })
 	case "trust":
@@ -122,17 +146,28 @@ func run(args []string) error {
 	case "status":
 		return noMore(args, func() error { return status(root) })
 	case "run":
-		return runChecks(root, args)
+		return remember(root, os.Stdout, "repokit run", func(w io.Writer) error { return runChecks(w, root, args) })
 	case "gate":
-		h.Out = os.Stdout
 		rules := flag("--rules")
 		base := ""
 		if len(args) > 0 {
 			base, args = args[0], args[1:]
 		}
-		return noMore(args, func() error { return h.Gate(base, rules) })
+		return noMore(args, func() error {
+			return remember(root, os.Stdout, "repokit gate", func(w io.Writer) error { h.Out = w; return h.Gate(base, rules) })
+		})
 	}
 	return fmt.Errorf("unknown command %q, see `repokit help`", cmd)
+}
+
+// remember keeps what was blocked, for a `repokit feedback` that comes right after.
+func remember(root string, out io.Writer, name string, do func(io.Writer) error) error {
+	var text bytes.Buffer
+	err := do(io.MultiWriter(out, &text))
+	if errors.Is(err, hooks.ErrBlocked) {
+		feedback.Remember(root, name, text.String())
+	}
+	return err
 }
 
 // noMore refuses arguments nobody reads: a typo must not look like a success.
@@ -144,9 +179,6 @@ func noMore(args []string, do func() error) error {
 }
 
 func hook(h hooks.Hook, args []string) error {
-	if len(args) == 0 {
-		return errors.New("missing hook name")
-	}
 	switch {
 	case args[0] == "pre-commit":
 		return h.PreCommit()

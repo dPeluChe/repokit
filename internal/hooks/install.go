@@ -53,7 +53,7 @@ func Install() (string, error) {
 		return "", errors.New("repokit is not on your PATH: git needs a fixed place to find it")
 	}
 	for _, e := range Events {
-		for _, kv := range [][2]string{{"command", Quote(bin) + " hook " + e}, {"event", e}} {
+		for _, kv := range [][2]string{{"command", gitx.Quote(bin) + " hook " + e}, {"event", e}} {
 			if _, err := gitx.Run("", "config", "--global", "--replace-all", section(e)+"."+kv[0], kv[1]); err != nil {
 				return "", err
 			}
@@ -61,9 +61,6 @@ func Install() (string, error) {
 	}
 	return bin, nil
 }
-
-// Quote makes a path safe for the shell git and the agents use.
-func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func Uninstall() error {
 	for _, e := range Events {

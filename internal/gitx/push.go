@@ -1,7 +1,9 @@
 package gitx
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -65,20 +67,33 @@ func follows(root, remote string) bool {
 	return fetched != ""
 }
 
+// Remote runs a git command that uses the network: it never asks for a password and never hangs.
+func Remote(root string, env []string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = root, append(env, "GIT_TERMINAL_PROMPT=0"), time.Second
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		if msg, _, _ := strings.Cut(strings.TrimSpace(errb.String()), "\n"); msg != "" && ctx.Err() == nil {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	return out.String(), nil
+}
+
 // heads asks the remote for its branches. With no answer every commit is judged.
 func heads(root, url string) (shas []string) {
 	if url == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--heads", "--", url)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = root, append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), time.Second
-	out, err := cmd.Output()
+	out, err := Remote(root, os.Environ(), "ls-remote", "--heads", "--", url)
 	if err != nil {
 		return nil
 	}
-	for l := range strings.SplitSeq(string(out), "\n") {
+	for l := range strings.SplitSeq(out, "\n") {
 		if sha, _, ok := strings.Cut(l, "\t"); ok {
 			shas = append(shas, sha)
 		}

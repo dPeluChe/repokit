@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -108,6 +109,21 @@ func DefaultBranch(root string) string {
 func Path(root, name string) (string, error) {
 	return Run(root, "rev-parse", "--path-format=absolute", "--git-path", name)
 }
+
+// Save writes a file in the git folder: never in a commit. It returns where.
+func Save(root, name string, b []byte) (string, error) {
+	p, err := Path(root, name)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return "", err
+	}
+	return p, os.WriteFile(p, b, 0o600)
+}
+
+// Quote makes a path safe for sh.
+func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // Blobs reads many objects (":file", "HEAD:file") with one process; missing ones are absent.
 func Blobs(root string, specs []string) (map[string]string, error) {

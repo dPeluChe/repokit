@@ -1,0 +1,82 @@
+package hooks
+
+import (
+	"path"
+	"slices"
+
+	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/tree"
+)
+
+// whole compares the entire repo with how it was at the fork, and says only what this branch
+// broke: a doc that points at nothing, a file that nobody uses any more.
+func (h Hook) whole(cfg *config.Config, fork string, files []string) error {
+	links, orphans := cfg.Enabled("doc-links"), cfg.Enabled("orphans")
+	if len(files) == 0 || !links && !orphans {
+		return nil
+	}
+	now, err := tree.Read(h.Root)
+	if err != nil {
+		return err
+	}
+	changed, err := gitx.Files(h.Root, "diff", "--no-renames", "--name-only", "-z", fork)
+	if err != nil {
+		return err
+	}
+	before, err := now.Before(fork, unique(append(changed, files...)))
+	if err != nil {
+		return err
+	}
+	if links {
+		h.found("doc-links", "a doc points at something that is not there", newLinks(before, now))
+	}
+	if orphans {
+		h.found("orphans", "nobody uses these after this branch: use them, delete them, or see `repokit orphans`", newOrphans(before, now, cfg.Kept()))
+	}
+	return nil
+}
+
+func newLinks(before, now *tree.Tree) (lines []string) {
+	found := tree.Docs(now)
+	if len(found) == 0 {
+		return nil
+	}
+	old := map[string]bool{}
+	for _, b := range tree.Docs(before) {
+		old[b.File+"\n"+b.Target] = true
+	}
+	for _, b := range found {
+		// a path in prose can be a plan: it counts only when the file was here
+		if !old[b.File+"\n"+b.Target] && (!b.Note || before.Has(path.Clean(b.Target))) {
+			lines = append(lines, b.String())
+		}
+	}
+	return lines
+}
+
+func newOrphans(before, now *tree.Tree, keep []string) (lines []string) {
+	found := tree.Orphans(now, keep).Orphans
+	if len(found) == 0 {
+		return nil
+	}
+	old := map[string]bool{}
+	for _, o := range tree.Orphans(before, keep).Orphans {
+		old[o.File] = true
+	}
+	for _, o := range found {
+		if o.Why != tree.InFolder && !old[o.File] {
+			lines = append(lines, o.File)
+		}
+	}
+	slices.Sort(lines)
+	return lines
+}
+
+func (h Hook) found(rule, why string, lines []string) {
+	if len(lines) == 0 {
+		h.ok(rule)
+		return
+	}
+	h.note(rule, why, lines)
+}

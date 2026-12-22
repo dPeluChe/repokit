@@ -1,0 +1,146 @@
+package tree
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// repo makes a repo from "path: text" files; git does not need a commit to list them.
+func repo(t *testing.T, files map[string]string) *Tree {
+	t.Helper()
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	for name, text := range files {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr, err := Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr
+}
+
+func TestOrphans(t *testing.T) {
+	for name, c := range map[string]struct {
+		files map[string]string
+		keep  []string
+		want  map[string]Why
+	}{
+		"web": {
+			files: map[string]string{
+				"package.json": `{"scripts":{"seed":"node scripts/seed.mjs"}}`, "tsconfig.json": "{}", "vite.config.ts": "",
+				"index.html":   `<script src="/src/main.tsx"></script>`,
+				"src/main.tsx": `import { a } from "./used.js"; import "@/lib/alias"; const x = import("./lazy")`,
+				"src/used.ts":  "", "src/lib/alias.ts": "", "src/lazy/index.tsx": "",
+				"src/dead.ts": `import "./deadToo"`, "src/deadToo.ts": "",
+				"src/tested.ts": "", "src/tested.test.ts": `import "./tested"`,
+				"scripts/seed.mjs": "", "public/robots.txt": "",
+			},
+			want: map[string]Why{"src/dead.ts": Nobody, "src/deadToo.ts": OnlyHere, "src/tested.ts": NotCode},
+		},
+		"names built from parts and folders read whole": {
+			files: map[string]string{
+				"package.json":   `{"main":"src/index.ts","scripts":{"x":"sh scripts/run.sh"}}`,
+				"src/index.ts":   "const a = `./img/${n}.webp`; readdirSync('data/posts')",
+				"src/img/a.webp": "", "src/img/a.png": "", "data/posts/one.json": "",
+				"scripts/run.sh": `cat "$DIR/$1.schema.json"`, "scripts/prompts/x.schema.json": "{}",
+			},
+			want: map[string]Why{"src/img/a.png": Nobody, "data/posts/one.json": InFolder},
+		},
+		"files the system loads": {
+			files: map[string]string{
+				".repokit.yml": "", "AGENTS.md": "[d](docs/a.md)", "docs/a.md": "", "Dockerfile": "", ".github/workflows/ci.yml": "",
+				"docs/lost.md": "", "press/logo.svg": "",
+			},
+			keep: []string{"press/**"},
+			want: map[string]Why{"docs/lost.md": Nobody},
+		},
+		"odd names and encoded URLs": {
+			files: map[string]string{
+				"index.html":       `<img src="a/img%5Bfinal%5D.png"><img src="a/my%20photo%20(1).png"><img src="a/x%28y%29.png">`,
+				"a/img[final].png": "", "a/my photo (1).png": "", "a/x(y).png": "", "a/z(y).png": "",
+			},
+			want: map[string]Why{"a/z(y).png": Nobody},
+		},
+		"python": {
+			files: map[string]string{
+				"pyproject.toml": "[project]\nname='x'\n[project.scripts]\nx='app.main:run'", "app/__init__.py": "",
+				"app/main.py": "from .db import query\nfrom app.core import (\n  a,\n  b,\n)\n", "app/db/__init__.py": "", "app/db/query.py": "",
+				"app/core/a.py": "", "app/core/b.py": "", "app/old.py": "", "app/management/commands/doit.py": "",
+			},
+			want: map[string]Why{"app/old.py": Nobody},
+		},
+		"go and rust": {
+			files: map[string]string{
+				"go.mod": "module example.org/x\n", "main.go": "package main\nimport \"example.org/x/internal/a\"\n",
+				"internal/a/a.go": "package a\n", "internal/b/b.go": "package b\n", "internal/b/b_test.go": "package b\n",
+				"r/Cargo.toml": "", "r/src/main.rs": "mod used;\n", "r/src/used.rs": "", "r/src/lost.rs": "", "r/src/bin/tool.rs": "",
+			},
+			want: map[string]Why{"internal/b/b.go": Nobody, "r/src/lost.rs": Nobody},
+		},
+		"swift": {
+			files: map[string]string{
+				"Package.swift": "", "Sources/App.swift": "@main struct App { let v = Home() }",
+				"Sources/Home.swift": "struct Home {}", "Sources/Old.swift": "struct OldScreen {}",
+			},
+			want: map[string]Why{"Sources/Old.swift": Nobody},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := map[string]Why{}
+			for _, o := range Orphans(repo(t, c.files), c.keep).Orphans {
+				got[o.File] = o.Why
+			}
+			for f, why := range c.want {
+				if w, ok := got[f]; !ok || w != why {
+					t.Errorf("%s: want reason %d, got %d (listed: %v)", f, why, w, ok)
+				}
+				delete(got, f)
+			}
+			if len(got) > 0 {
+				t.Errorf("used files in the list: %v", got)
+			}
+		})
+	}
+}
+
+func TestDocs(t *testing.T) {
+	tr := repo(t, map[string]string{
+		"package.json": `{"scripts":{"dev":"x"}}`, "Makefile": "up down: x\n\techo\n", "src/a.ts": "", "docs/Guide.md": "", "docs/f(x).md": "", "docs/g[1].md": "", "docs/h i.md": "",
+		"README.md": strings.Join([]string{
+			"[ok](docs/Guide.md#top) [web](https://x.org/a.md) [gone](docs/GONE.md) [case](docs/guide.md)",
+			"`npm run dev` `npm run nope` `make up` `make nope` `src/a.ts` `src/b.ts` `other/x.ts`",
+			"[a](docs/f%28x%29.md) [b](docs/f(x).md) [c](docs/g%5B1%5D.md) [d](<docs/h i.md>) [e](docs/h%20i.md \"title\")",
+			"````", "```", "[in code](nope.md)", "```", "[in code](nope.md)", "````", "`[span](nope.md)`",
+		}, "\n"),
+		"docs/JOURNAL/2611.md":   "[old](gone.md)",
+		"docs/RESEARCH/study.md": "`src/theirs.ts` [gone](gone.md)",
+	})
+	var got []string
+	for _, b := range Docs(tr) {
+		kind := "broken "
+		if b.Note {
+			kind = "note "
+		}
+		got = append(got, kind+b.File+" "+b.Target)
+	}
+	want := []string{"broken README.md docs/GONE.md", "broken README.md docs/guide.md", "broken README.md npm run nope", "broken README.md make nope",
+		"note README.md src/b.ts", "broken docs/RESEARCH/study.md gone.md"}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

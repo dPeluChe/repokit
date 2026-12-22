@@ -3,6 +3,7 @@ package report
 
 import (
 	"fmt"
+	"io"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -168,4 +169,15 @@ func clip(s string) string {
 		return string(r[:maxMessage]) + "..."
 	}
 	return s
+}
+
+// List prints the first lines, indented, and how many are left.
+func List(w io.Writer, lines []string, most int) {
+	for i, l := range lines {
+		if i == most {
+			fmt.Fprintf(w, "  ... %d more\n", len(lines)-i)
+			return
+		}
+		fmt.Fprintf(w, "  %s\n", l)
+	}
 }

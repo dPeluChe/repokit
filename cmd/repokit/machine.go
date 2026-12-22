@@ -54,7 +54,7 @@ func install(agents bool) error {
 	if !agents {
 		return nil
 	}
-	return eachAgent(hooks.Quote(bin))
+	return eachAgent(gitx.Quote(bin))
 }
 
 func uninstall() error {

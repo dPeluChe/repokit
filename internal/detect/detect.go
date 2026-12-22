@@ -3,13 +3,17 @@ package detect
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/tree"
 )
 
 func Exists(root, name string) bool {
@@ -23,15 +27,82 @@ func Read(root, name string) string {
 	return string(b)
 }
 
-// Checks proposes commands for the stacks at the root; source says where they came from.
+// Checks proposes commands for the project at the root, or for the ones in its folders when
+// the root has none; source says where they came from.
 func Checks(root string) (checks []config.Check, source string) {
-	stacks := []struct {
+	if checks, source = stacks(root); len(checks) > 0 {
+		return checks, source
+	}
+	var from []string
+	for _, dir := range Projects(root) {
+		found, stack := stacks(filepath.Join(root, dir))
+		for _, c := range found {
+			name := c.Name + "-" + strings.ReplaceAll(dir, "/", "-")
+			c.Name = name
+			for n := 2; slices.ContainsFunc(checks, func(o config.Check) bool { return o.Name == c.Name }); n++ {
+				c.Name = fmt.Sprintf("%s-%d", name, n) // a/b and a-b
+			}
+			c.Cmd = "cd " + quote(dir) + " && " + c.Cmd
+			c.When = globSign.ReplaceAllString(dir, `\$0`) + "/**"
+			checks = append(checks, c)
+		}
+		if len(found) > 0 {
+			from = append(from, dir+" ("+stack+")")
+		}
+	}
+	return checks, strings.Join(from, ", ")
+}
+
+var (
+	manifests = []string{"package.json", "go.mod", "Cargo.toml", "pyproject.toml", "Package.swift"}
+	manifest  = regexp.MustCompile(`^(.+)/(` + strings.ReplaceAll(strings.Join(manifests, "|"), ".", `\.`) + `)$`)
+)
+
+// Member is true for a folder of the same kind as the root: its commands already cover it.
+func Member(root, dir string) bool {
+	return slices.ContainsFunc(manifests, func(m string) bool { return Exists(root, m) && Exists(root, dir+"/"+m) })
+}
+
+// Projects are the folders that hold a project of their own, outermost first.
+func Projects(root string) (dirs []string) {
+	files, _ := gitx.AllFiles(root)
+	for _, f := range files {
+		if m := manifest.FindStringSubmatch(f); m != nil && !tree.Borrowed(f) && !aside.MatchString(f) && !slices.Contains(dirs, m[1]) {
+			dirs = append(dirs, m[1])
+		}
+	}
+	slices.SortStableFunc(dirs, func(a, b string) int { return strings.Count(a, "/") - strings.Count(b, "/") })
+	var out []string
+	for _, d := range dirs {
+		if !slices.ContainsFunc(out, func(o string) bool { return strings.HasPrefix(d, o+"/") }) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+var (
+	aside     = regexp.MustCompile(`(^|/)(examples?|\.[^/]+)/`)
+	globSign  = regexp.MustCompile(`[\\*?\[\]{}]`)
+	plainName = regexp.MustCompile(`^[\w./@-]+$`)
+)
+
+// quote leaves plain names alone: the command is read by people.
+func quote(s string) string {
+	if plainName.MatchString(s) {
+		return s
+	}
+	return gitx.Quote(s)
+}
+
+func stacks(root string) (checks []config.Check, source string) {
+	all := []struct {
 		name string
 		find func(string) []config.Check
 	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}, {"shell", shell}}
 	var from []string
 	taken := map[string]bool{}
-	for _, s := range stacks {
+	for _, s := range all {
 		if s.name == "shell" && len(checks) > 0 {
 			continue
 		}

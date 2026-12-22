@@ -12,6 +12,8 @@ explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes e
 | `internal/hooks/` | What runs on commit, on push and in the gate; the install in git |
 | `internal/rules/`, `internal/secrets/` | The rules that need no project command |
 | `internal/runner/`, `internal/report/` | Run a project's checks and shorten any linter's output |
+| `internal/tree/` | Who names whom in a repo: broken docs and orphan files |
+| `internal/skills/`, `internal/feedback/` | The skills of this machine; what people say about repokit |
 | `internal/agent/` | The guard for Claude Code and Codex |
 | `internal/detect/`, `internal/migrate/` | Propose a config; take flowkit out |
 | `internal/doctor/`, `internal/update/` | Prove the hooks work; update the binary |
@@ -28,6 +30,7 @@ explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes e
 - A rule enters only after it failed for real in some project. Say which failure in the PR.
 - Updating repokit never asks a project for a PR. No version is pinned in a repo; `min_version`
   exists for a config that needs a newer key.
+- Work on repokit starts at `repokit feedback list`: what it got wrong, in real repos.
 - A new rule starts as a note. It blocks only if letting it through cannot be undone.
 - Skills work without repokit. They may mention it, never need it.
 - A project can turn off any rule except secrets.

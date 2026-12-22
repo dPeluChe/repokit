@@ -37,7 +37,7 @@ func Propose(root string) (cfg *config.Config, source string) {
 	}
 	cfg.Push = []string{}
 	for _, c := range cfg.Checks {
-		if c.When == "" && (strings.HasPrefix(c.Name, "lint") || strings.HasPrefix(c.Name, "typecheck")) {
+		if strings.HasPrefix(c.Name, "lint") || strings.HasPrefix(c.Name, "typecheck") {
 			cfg.Push = append(cfg.Push, c.Name)
 		}
 	}

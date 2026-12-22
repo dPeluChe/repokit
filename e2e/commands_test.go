@@ -15,8 +15,8 @@ import (
 
 func TestInitRunStatus(t *testing.T) {
 	b := sandbox(t)
-	b.fails([]string{"no known commands"}, "repokit", "init")
-	b.fails([]string{"repokit init"}, "repokit", "run")
+	b.fails([]string{"no known project"}, "repokit", "init")
+	b.fails([]string{"repokit setup"}, "repokit", "run")
 	b.write("package.json", `{"scripts":{"lint":"true","test":"true","build":"true"},"devDependencies":{}}`)
 	b.write("tsconfig.json", "{}")
 	b.write("pnpm-lock.yaml", "")

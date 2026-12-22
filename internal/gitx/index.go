@@ -45,6 +45,11 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 	return env, done, nil
 }
 
+// AllFiles are the ones git tracks and the ones it would.
+func AllFiles(root string) ([]string, error) {
+	return Files(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+}
+
 // NewFiles are the ones git does not track and does not ignore.
 func NewFiles(root string) ([]string, error) {
 	return Files(root, "ls-files", "-o", "-z", "--exclude-standard")

@@ -41,6 +41,17 @@ commands. The mark lives in the clone's own git config, which a repo cannot ship
 of the commands: if a pull changes them, they wait for a new `repokit trust`. It does not see a
 change inside what they call, such as a script in `package.json`.
 
+**Orphans are a list, not a rule.** No reading of names can prove that a file is useless, and a file
+deleted by mistake costs more than one that stays. The command shows why each one is there and how to
+check it, and the gate compares the repo with how it was at the fork, so it only mentions what the
+branch itself left without use. When in doubt a file counts as used: a list with false alarms is a list
+nobody reads.
+
+**Feedback and skills stay on the machine.** `repokit feedback` writes a local file, because this repo
+is public and the text comes from private ones. `repokit skills` reads the agents' folders and only
+`--update` changes something: a fast-forward of the main branch, and links for the skills that came
+with it. It never moves a clone from the branch somebody is working on.
+
 **The commit is fast, the gate is complete.** On commit there are rules and notes, in well under a
 second. The gate runs everything and shows every problem in one run. It
 also looks at what is not committed yet, except new files over 1 MB.

@@ -35,7 +35,9 @@ lefthook included, keep running.
 
 ## In a repo
 
-`repokit init` writes `.repokit.yml` from the scripts the repo already has:
+Ask your agent to run `repokit setup`. It changes nothing: it says what already runs, what
+repokit found in the repo, the format of `.repokit.yml` and how to prove that it works.
+`repokit init` writes the file from the scripts the repo already has:
 
 ```yaml
 checks:
@@ -51,11 +53,21 @@ Then:
 |---|---|
 | `repokit run [check...]` | Runs the checks now |
 | `repokit gate [base]` | Reviews the whole branch: every rule and every check. For a PR, and for CI |
+| `repokit docs` | Links, `npm run` and `make` commands in the docs that are not there |
+| `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one |
 | `repokit status` | What is active here |
 | `repokit doctor --lint` | Plants a broken file of each kind to prove your lint sees it |
 
 A repo you just cloned cannot run its commands from the hooks until you say so with
 `repokit trust`. It asks again when those commands change.
+
+## On your machine
+
+| Command | What it does |
+|---|---|
+| `repokit skills` | Can every agent load its skills, and are the clones they link to up to date? `--update` brings the latest |
+| `repokit feedback "..."` | Writes down what repokit got wrong, with the last thing it blocked. It stays in `~/.config/repokit/`; `repokit feedback list` shows it |
+| `repokit repos [folder]` | Which repos use repokit |
 
 [Every setting](docs/GUIDES/CONFIG.md) · [Every rule, and how to turn it off](docs/GUIDES/RULES.md) ·
 [CI](docs/GUIDES/CONFIG.md#in-ci) · [Leaving flowkit](docs/GUIDES/FROM_FLOWKIT.md)
