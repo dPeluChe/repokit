@@ -36,7 +36,8 @@ This machine
   install [--agents]   register the git hooks for every repo; --agents also adds the
                        guard and the reminders to Claude Code and Codex
   uninstall            take both out
-  update               get the latest version (it also happens once a day, on push)
+  update               get the latest version, and the hooks of the agents when it has new
+                       ones (the version alone also comes once a day, on push)
   repos [folder]       which repos use repokit, flowkit or nothing
 
   skills [--update]    can every agent load its skills, and are their clones up to date?
@@ -102,7 +103,8 @@ func run(args []string) error {
 	case "uninstall":
 		return noMore(args, uninstall)
 	case "update":
-		return noMore(args, selfUpdate)
+		background := flag(update.Background)
+		return noMore(args, func() error { return selfUpdate(background) })
 	case "repos":
 		return repos(args)
 	case "skills":

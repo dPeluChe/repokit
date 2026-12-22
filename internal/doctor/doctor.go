@@ -48,7 +48,7 @@ func Machine(out io.Writer) error {
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, f := range slices.Sorted(maps.Keys(agent.Agents(home))) {
 			if agent.Behind(f) {
-				r.note("agents", f+" has the hooks of an older repokit: `repokit install --agents`")
+				r.note("agents", f+" has the hooks of an older repokit: `repokit update`")
 			}
 		}
 	}

@@ -369,9 +369,13 @@ func TestUpdate(t *testing.T) {
 	b.must("cp", build("1.0.0"), bin)
 	b.fails([]string{"no published release"}, bin, "update")
 	srv.publish("1.1.0", pack(t, build("1.1.0")))
-	b.says(b.must(bin, "update"), "repokit 1.0.0 -> 1.1.0")
+	b.oldGuard()
+	b.silent(b.must(bin, "update", "--background"), "agent guard") // nobody would see that Codex waits for a yes
 	b.says(b.must(bin, "version"), "1.1.0")
-	b.says(b.must(bin, "update"), "is the latest")
+	b.says(b.must("repokit", "doctor"), "older repokit")
+	b.says(b.must(bin, "update"), "is the latest", "agent guard in "+b.home+"/.claude/settings.json")
+	b.silent(b.must("repokit", "doctor"), "older repokit")
+	b.silent(b.must(bin, "update"), "agent guard")
 
 	srv.publish("1.2.0", pack(t, build("1.2.0")))
 	srv.sums = strings.Repeat("0", 64) + "  " + asset + "\n"
@@ -381,7 +385,8 @@ func TestUpdate(t *testing.T) {
 	b.says(b.must(bin, "version"), "1.1.0")
 
 	srv.publish("1.0.0", pack(t, build("1.0.0"))) // the owner rolls back
-	b.says(b.must(bin, "update"), "repokit 1.1.0 -> 1.0.0")
+	b.oldGuard()
+	b.says(b.must(bin, "update"), "repokit 1.1.0 -> 1.0.0", "agent guard in")
 }
 
 var asset = fmt.Sprintf("repokit_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)

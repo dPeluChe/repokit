@@ -29,6 +29,9 @@ const (
 	maxSize = 200 << 20
 )
 
+// Background is the flag of an update nobody is looking at.
+const Background = "--background"
+
 var client = &http.Client{Timeout: 2 * time.Minute}
 
 // Latest is the version of the release marked latest: marking an older one rolls every
@@ -138,7 +141,7 @@ func InBackground(version string) {
 		return
 	}
 	defer func() { _ = log.Close() }()
-	cmd := exec.Command(bin, "update")
+	cmd := exec.Command(bin, "update", Background)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(stamp), log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if cmd.Start() == nil {

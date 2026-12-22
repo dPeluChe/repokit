@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 
@@ -117,14 +118,19 @@ func eachAgent(bin string) error {
 	return nil
 }
 
-func selfUpdate() error {
+// selfUpdate also brings the hooks of the agents up to date, but only when a person runs it:
+// Codex skips a hook that changed until it is approved, and nobody would see that.
+func selfUpdate(background bool) error {
 	latest, err := update.Latest()
 	if err != nil {
 		return err
 	}
 	if latest == version {
 		fmt.Println("repokit", version, "is the latest")
-		return nil
+		if background {
+			return nil
+		}
+		return refreshAgents()
 	}
 	bin, err := os.Executable()
 	if err != nil {
@@ -137,6 +143,22 @@ func selfUpdate() error {
 		return err
 	}
 	fmt.Printf("repokit %s -> %s\n", version, latest)
+	if background {
+		return nil
+	}
+	next := exec.Command(bin, "update") // the new version knows its own hooks
+	next.Stdout, next.Stderr = os.Stdout, os.Stderr
+	return next.Run()
+}
+
+func refreshAgents() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(slices.Collect(maps.Keys(agent.Agents(home))), agent.Behind) {
+		return install(true)
+	}
 	return nil
 }
 
