@@ -35,7 +35,7 @@ type language struct {
 }
 
 var (
-	built     = `(^|/)(dist|public|_?generated)/|(^|/)\.`
+	built     = `(?i)(^|/)(dist|public|_?generated)/|(^|/)\.`
 	aside     = regexp.MustCompile(built + `|(^|/)(tests?|__tests__|scripts)/`)
 	languages = []language{
 		{regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte)$`), regexp.MustCompile(aside.String() + `|\.d\.ts$|\.(test|spec|config|min)\.`), 10},

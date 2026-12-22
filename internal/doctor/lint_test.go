@@ -30,7 +30,7 @@ func TestPlants(t *testing.T) {
 			},
 		},
 		"packages": {
-			files: append(append(many(40, "web/src/%d.tsx"), many(5, "admin/%d.tsx")...), "api/a.go", "api/b.go", "tools/x.ts", "run.sh"),
+			files: append(append(many(40, "web/src/%d.tsx"), many(5, "admin/%d.tsx")...), "api/a.go", "api/b.go", "api/Tests/c.go", "tools/x.ts", "run.sh"),
 			whens: []string{"web/**", "admin/**", "api/"},
 			want: []plant{
 				{".ts", "tools", 1, true},
