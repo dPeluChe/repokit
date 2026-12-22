@@ -2,6 +2,7 @@ package agent
 
 import (
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,25 +58,33 @@ func listed(file *syntax.File, src string) map[string]bool {
 // parser follows a command the way a shell runs it, as far as the text alone tells.
 type parser struct {
 	state
-	place Place
-	calls []call
-	funcs map[string]*function
+	broke   state // where a `break` or `continue` left the loop we are in
+	back    state // where a `return` left the function we are in
+	local   map[string]bool
+	place   Place
+	calls   []call
+	in      *script
+	running map[*syntax.Stmt]bool // a function that calls itself is read once
+	off     bool                  // everything here was launched with the way out in front
+	depth   int
+	steps   int
+	lost    bool // it nests or repeats too much to read to the end
+}
+
+type script struct {
 	src   string
 	found map[string]bool
-	off   bool // everything here was launched with the way out in front
-	depth int
 }
 
 type function struct {
-	body    *syntax.Stmt
-	src     string
-	found   map[string]bool
-	running bool // a function that calls itself is read once
+	body *syntax.Stmt
+	in   *script
 }
 
 const (
-	maxDepth = 8    // of eval, bash -c and functions inside each other
-	maxCalls = 5000 // before reading no more of them
+	maxDepth = 8     // of eval, bash -c and functions inside each other
+	maxSteps = 20000 // commands read, each time a loop or a function repeats one
+	maxExact = 16    // turns of a loop to follow one by one
 )
 
 func (c call) name() string {
@@ -95,13 +104,28 @@ func (p *parser) add(k call) {
 	switch k.name() {
 	case "cd", "pushd":
 		p.dirs = p.place.cd(k)
-	case "exit", "return", "break", "continue":
+	case "popd":
+		p.dirs = []string{unknown}
+	case "read", "unset":
+		for _, a := range k.args[1:] {
+			p.vars[a] = []string{unknown}
+		}
+	case "shift":
+		p.args = p.args[min(1, len(p.args)):]
+	case "return":
+		p.back = join(p.back, p.fork())
+		p.over = true
+	case "break", "continue":
+		p.broke = join(p.broke, p.fork())
+		p.over = true
+	case "exit":
 		p.over = true
 	}
 }
 
 func (p *parser) parse(src string) {
-	if p.depth >= maxDepth || len(p.calls) >= maxCalls {
+	if p.depth >= maxDepth {
+		p.lost = true
 		return
 	}
 	p.depth++
@@ -118,27 +142,29 @@ func (p *parser) parse(src string) {
 			p.add(k)
 		}
 	} else {
-		p.within(src, listed(file, src), file)
+		p.within(&script{src, listed(file, src)}, file)
 	}
 	p.depth--
 }
 
 // within walks a node that comes from another source than the current one.
-func (p *parser) within(src string, found map[string]bool, n syntax.Node) {
-	oldSrc, oldFound := p.src, p.found
-	p.src, p.found = src, found
+func (p *parser) within(in *script, n syntax.Node) {
+	old := p.in
+	p.in = in
 	p.walk(n)
-	p.src, p.found = oldSrc, oldFound
+	p.in = old
 }
 
 func (p *parser) walk(n syntax.Node) { syntax.Walk(n, p.visit) }
 
-// aside runs what cannot change the shell it is in: a subshell, one side of a pipe.
-func (p *parser) aside(list ...*syntax.Stmt) {
-	before := p.fork()
-	p.stmts(list)
-	p.state = before
+// apart runs what cannot change the shell it is in: a subshell, one side of a pipe.
+func (p *parser) apart(run func()) {
+	before, broke, back := p.fork(), p.broke, p.back
+	run()
+	p.state, p.broke, p.back = before, broke, back
 }
+
+func (p *parser) aside(list ...*syntax.Stmt) { p.apart(func() { p.stmts(list) }) }
 
 func (p *parser) stmts(list []*syntax.Stmt) {
 	for _, s := range list {
@@ -164,12 +190,11 @@ func (p *parser) visit(n syntax.Node) bool {
 			}
 			rest, body = append(rest, b), b.X
 		}
-		p.funcs[n.Name.Value] = &function{body: body, src: p.src, found: p.found}
-		before := p.fork()
-		p.dirs = []string{""}
-		p.arguments(nil)
-		p.walk(body)
-		p.state = before
+		p.funcs[n.Name.Value] = []function{{body, p.in}}
+		p.apart(func() {
+			p.dirs, p.args = []string{unknown}, nil
+			p.walk(body)
+		})
 		for _, b := range slices.Backward(rest) {
 			if b.Op == syntax.AndStmt {
 				p.walk(b.Y)
@@ -199,25 +224,25 @@ func (p *parser) visit(n syntax.Node) bool {
 		p.state = after
 		return false
 	case *syntax.WhileClause:
-		p.stmts(n.Cond)
-		p.loop(n.Do)
+		p.loop(n.Cond, n.Do)
 		return false
 	case *syntax.ForClause:
-		if it, ok := n.Loop.(*syntax.WordIter); ok {
-			var all []string
-			for _, w := range it.Items {
-				p.walk(w)
-				all = append(all, slices.Concat(p.words(w)...)...)
-			}
-			p.vars[it.Name.Value] = all
-		}
-		p.loop(n.Do)
+		p.each(n)
 		return false
 	case *syntax.DeclClause:
 		for _, a := range n.Args {
-			if a.Name != nil && !a.Naked {
+			if a.Name == nil {
+				continue
+			}
+			scoped := n.Variant.Value != "export" && n.Variant.Value != "readonly"
+			if scoped {
+				p.local[a.Name.Value] = true
+			}
+			if !a.Naked {
 				p.set(a)
 				p.add(call{env: []string{p.assign(a)}})
+			} else if scoped {
+				p.vars[a.Name.Value] = []string{unknown}
 			}
 		}
 	case *syntax.Stmt:
@@ -226,14 +251,60 @@ func (p *parser) visit(n syntax.Node) bool {
 	return true
 }
 
-func (p *parser) loop(do []*syntax.Stmt) {
-	before := p.fork()
-	p.stmts(do)
-	p.over = false
-	p.state = join(p.state, before)
+// each follows a `for`: turn by turn when it is short and its words are known.
+func (p *parser) each(n *syntax.ForClause) {
+	it, ok := n.Loop.(*syntax.WordIter)
+	if !ok {
+		p.loop(nil, n.Do)
+		return
+	}
+	var turns [][]string
+	for _, w := range it.Items {
+		p.walk(w)
+		turns = append(turns, p.words(w)...)
+	}
+	all := slices.Concat(turns...)
+	if len(turns) == 0 || len(turns) > maxExact || slices.ContainsFunc(all, func(v string) bool { return strings.Contains(v, unknown) }) {
+		p.vars[it.Name.Value] = append(all, unknown)
+		p.loop(nil, n.Do)
+		return
+	}
+	outer := p.broke
+	p.broke = nowhere()
+	for _, values := range turns {
+		p.vars[it.Name.Value] = values
+		p.stmts(n.Do)
+		p.state = join(p.state, p.broke)
+	}
+	p.broke = outer
+}
+
+// loop reads a body until another turn brings nothing new; past a few turns the folder is unknown.
+func (p *parser) loop(cond, do []*syntax.Stmt) {
+	outer := p.broke
+	p.broke = nowhere()
+	after := p.fork()
+	settled := false
+	for turn := 0; turn < 3 && !settled; turn++ {
+		p.stmts(cond)
+		tested := p.fork()
+		p.stmts(do)
+		next := join(join(after, tested), join(p.state, p.broke))
+		settled = reflect.DeepEqual(next, after)
+		after = next
+		p.state = after.fork()
+	}
+	if !settled {
+		p.dirs = append(p.dirs, unknown)
+	}
+	p.broke = outer
 }
 
 func (p *parser) stmt(n *syntax.Stmt) bool {
+	if p.steps++; p.steps > maxSteps {
+		p.lost = true
+		return false
+	}
 	if n.Background {
 		front := *n
 		front.Background = false
@@ -308,46 +379,57 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 	case name == "eval":
 		p.parse(strings.Join(k.args[1:], " "))
 	case isShell(name):
-		before := p.fork()
-		if i := slices.IndexFunc(k.args, func(a string) bool { return regexp.MustCompile(`^-[a-z]*c$`).MatchString(a) }); i > 0 && i+1 < len(k.args) {
-			p.parse(k.args[i+1])
-		}
-		for _, r := range n.Redirs {
-			if r.Hdoc != nil {
-				p.parse(p.text(r.Hdoc))
-			} else if r.Op == syntax.WordHdoc {
-				p.parse(p.text(r.Word))
+		p.apart(func() {
+			if i := slices.IndexFunc(k.args, func(a string) bool { return regexp.MustCompile(`^-[a-z]*c$`).MatchString(a) }); i > 0 && i+1 < len(k.args) {
+				p.parse(k.args[i+1])
 			}
-		}
-		p.state = before
+			for _, r := range n.Redirs {
+				if r.Hdoc != nil {
+					p.parse(p.text(r.Hdoc))
+				} else if r.Op == syntax.WordHdoc {
+					p.parse(p.text(r.Word))
+				}
+			}
+		})
 	default:
-		if f := p.funcs[name]; f != nil && !f.running && p.depth < maxDepth && len(p.calls) < maxCalls {
-			p.depth++
-			f.running = true
-			p.arguments(k.full[1:])
-			p.within(f.src, f.found, f.body)
-			p.arguments(nil)
-			f.running, p.over = false, false
-			p.depth--
-		}
+		p.run(p.funcs[name], k.full[1:])
 	}
 	p.off = off
 }
 
-// arguments are $1, $2 and $@ of the function that runs now.
-func (p *parser) arguments(full [][]string) {
-	for _, n := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"} {
-		delete(p.vars, n)
+// run calls a function; there are several when only the shell knows which one was defined.
+func (p *parser) run(funcs []function, args [][]string) {
+	if len(funcs) == 0 {
+		return
 	}
-	for i, values := range full {
-		if i < 9 {
-			p.vars[string(rune('1'+i))] = values
+	if p.depth >= maxDepth {
+		p.lost = true
+		return
+	}
+	p.depth++
+	before, broke, back, local := p.fork(), p.broke, p.back, p.local
+	after := nowhere()
+	for _, f := range funcs {
+		p.state = before.fork()
+		if !p.running[f.body] {
+			p.running[f.body] = true
+			p.args, p.back, p.local = args, nowhere(), map[string]bool{}
+			p.within(f.in, f.body)
+			delete(p.running, f.body)
+			p.state = join(p.state, p.back)
+			p.args = before.args
+			for name := range p.local {
+				if v, ok := before.vars[name]; ok {
+					p.vars[name] = v
+				} else {
+					delete(p.vars, name)
+				}
+			}
 		}
+		after = join(after, p.state)
 	}
-	if len(full) > 0 {
-		p.vars["@"] = slices.Concat(full...)
-		p.vars["*"] = p.vars["@"]
-	}
+	p.state, p.broke, p.back, p.local = after, broke, back, local
+	p.depth--
 }
 
 func isShell(name string) bool {
@@ -366,9 +448,9 @@ func (p *parser) toCall(c *syntax.CallExpr) call {
 		syntax.Walk(w, func(n syntax.Node) bool {
 			switch n := n.(type) {
 			case *syntax.CmdSubst:
-				k.sub = append(k.sub, source(n, p.src))
+				k.sub = append(k.sub, source(n, p.in.src))
 			case *syntax.ParamExp:
-				k.found = k.found || n.Param != nil && p.found[n.Param.Value]
+				k.found = k.found || n.Param != nil && p.in.found[n.Param.Value]
 			}
 			return true
 		})

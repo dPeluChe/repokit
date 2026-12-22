@@ -156,7 +156,7 @@ func (c Call) Guard(out io.Writer, s Scanner, p Place) (blocked bool, question s
 func toAsk(asked, let []verdict) string {
 	var say []string
 	for _, v := range asked {
-		say = append(say, "repokit: "+v.What+". Say yes only if it can go for good.")
+		say = append(say, "repokit: "+v.What+". What it deletes does not come back: say yes only if you know what goes.")
 	}
 	for _, v := range let {
 		say = append(say, "repokit: the agent asks to go past a rule. "+v.What+". "+v.Instead)

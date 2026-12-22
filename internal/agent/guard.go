@@ -2,10 +2,13 @@
 package agent
 
 import (
+	"cmp"
 	"os"
 	"path"
 	"slices"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // Off is the way out a person can approve for one command.
@@ -23,10 +26,13 @@ func stop(what, instead string) verdict { return verdict{What: what, Instead: in
 // message or a heredoc is never taken for a command. It returns what stops it, or else what a
 // person has to agree to: asked for a delete, let for a rule that REPOKIT_GUARD=off goes past.
 func command(src, dir string, place Place) (blocked verdict, asked, let []verdict) {
-	p := parser{place: place, funcs: map[string]*function{}, state: state{
-		dirs: []string{dir}, vars: map[string][]string{"HOME": {place.Home}, "TMPDIR": {os.TempDir()}},
-	}}
+	p := parser{place: place, state: nowhere(), broke: nowhere(), back: nowhere(), local: map[string]bool{}, running: map[*syntax.Stmt]bool{}}
+	p.over, p.dirs = false, []string{cmp.Or(dir, unknown)}
+	p.vars["HOME"], p.vars["TMPDIR"] = []string{place.Home}, []string{os.TempDir()}
 	p.parse(src)
+	if p.lost {
+		asked = append(asked, verdict{What: "the command nests or repeats too much to read it all", Instead: "Split it into simpler commands.", Ask: true})
+	}
 	for _, c := range p.calls {
 		switch v := judge(c, place); {
 		case v.What == "":

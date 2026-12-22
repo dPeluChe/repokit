@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCommandBlocks(t *testing.T) {
@@ -36,6 +38,8 @@ func TestCommandBlocks(t *testing.T) {
 		"git push -f",
 		"git push --mirror",
 		"F=--force; git push $F",
+		"S=; $S git push -f",
+		"for f in --tags --force; do git push $f; done",
 		"X='push --force'; git $X",
 		"git push {origin,--force}",
 		"f() { git push \"$@\"; }; f -f",
@@ -215,10 +219,8 @@ func TestCommandPasses(t *testing.T) {
 		"rg pkill",
 		"REPOKIT_GUARD=off git push -f",
 		"REPOKIT_GUARD=off bash -c 'cd x && git push -f'",
-		"x='eval $x'; eval \"$x\"",
 		"f() { f; }; f",
 		"f() { git status; } && f a && f b && f c && f d && f e && f g && f h && f i && f j && f k",
-		"a() { b; b; b; }; b() { c; c; c; }; c() { d; d; d; }; d() { e; e; e; }; e() { g; g; g; }; g() { h; h; h; }; h() { i; i; i; }; a; a; a",
 		"",
 	} {
 		if v, _, _ := command(c, "/x", Place{}); v.What != "" {
@@ -350,5 +352,31 @@ func TestInstall(t *testing.T) {
 	}
 	if _, err := Install(file, "Bash", bin); err == nil {
 		t.Error("broken JSON was rewritten")
+	}
+}
+
+func TestGuardAsksAboutWhatItCannotFollow(t *testing.T) {
+	shells := "git push -f"
+	for range 10 {
+		shells = "bash -c " + strconv.Quote(shells)
+	}
+	for _, c := range []string{
+		shells,
+		"x='eval $x'; eval \"$x\"",
+		"a() { b; b; b; b; }; b() { c; c; c; c; }; c() { d; d; d; d; }; d() { e; e; e; e; }; e() { g; g; g; g; }; g() { h; h; h; h; }; h() { i; i; i; i; }; a; a; a; a",
+		strings.Repeat("for i in 1 2 3 4 5 6 7 8; do ", 6) + "y" + strings.Repeat("; done", 6),
+	} {
+		start := time.Now()
+		if _, asked, _ := command(c, "/x", Place{}); len(asked) == 0 {
+			t.Errorf("passed without a word: %.80s", c)
+		}
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("took %s: %.80s", took, c)
+		}
+	}
+	start := time.Now()
+	command("echo "+strings.Repeat("{a,b}", 40)+" {1..999999999}", "/x", Place{})
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("braces took %s", took)
 	}
 }

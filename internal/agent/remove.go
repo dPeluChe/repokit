@@ -28,7 +28,7 @@ func PlaceOf(c Call) Place {
 	return p
 }
 
-// cd is where a command may move to; "" when only the shell knows. As in a shell, `cd link/..`
+// cd is where a command may move to, or unknown. As in a shell, `cd link/..`
 // comes back to the folder of the link.
 func (p Place) cd(c call) (dirs []string) {
 	words := c.full[1:]
@@ -41,8 +41,8 @@ func (p Place) cd(c call) (dirs []string) {
 	for _, to := range words[0] {
 		for _, dir := range c.dirs {
 			switch {
-			case strings.Contains(to, unknown) || strings.HasPrefix(to, "-") || dir == "" && !filepath.IsAbs(to):
-				dir = ""
+			case strings.Contains(to, unknown) || strings.HasPrefix(to, "-") || dir == unknown && !filepath.IsAbs(to):
+				dir = unknown
 			case filepath.IsAbs(to):
 				dir = filepath.Clean(to)
 			default:
@@ -65,7 +65,7 @@ func (p Place) remove(c call) verdict {
 	p = p.resolved()
 	for _, dir := range c.dirs {
 		for _, t := range targets {
-			if t == "" || strings.Contains(t, unknown) || dir == "" && !filepath.IsAbs(t) {
+			if t == "" || strings.Contains(t, unknown) || dir == unknown && !filepath.IsAbs(t) {
 				continue
 			}
 			if !filepath.IsAbs(t) {

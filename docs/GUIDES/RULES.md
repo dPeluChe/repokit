@@ -94,8 +94,8 @@ repos inside, the folder the session works in, the home folder, or anything outs
 or workspace. Temporary folders, caches and what is inside the repo go without a question. It
 follows `cd`, variables, loops, conditions and functions of the same command, and where a command
 may be in two folders it looks at both. A variable set somewhere else, or names that come through
-a pipe to `xargs`, cannot be read: that `rm` passes. If the same command also has something the
-guard stops, it stops.
+a pipe to `xargs`, cannot be read: that `rm` passes. A command that nests or repeats too much to
+read it all asks too. If the same command also has something the guard stops, it stops.
 
 In Claude Code the question is its own permission prompt, in auto mode too. Codex has no such
 prompt, and a session that skips permissions would not stop for it: there the command is
