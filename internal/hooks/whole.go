@@ -37,12 +37,13 @@ func (h Hook) whole(cfg *config.Config, fork string, files []string) error {
 }
 
 func newLinks(before, now *tree.Tree) (lines []string) {
-	found := tree.Docs(now)
+	found, _ := tree.Docs(now)
 	if len(found) == 0 {
 		return nil
 	}
 	old := map[string]bool{}
-	for _, b := range tree.Docs(before) {
+	were, _ := tree.Docs(before)
+	for _, b := range were {
 		old[b.File+"\n"+b.Target] = true
 	}
 	for _, b := range found {

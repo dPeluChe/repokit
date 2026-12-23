@@ -109,6 +109,9 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 // Borrowed is true for a path whose content is not this project's own work.
 func Borrowed(f string) bool { return vendor.MatchString(f) || fixture.MatchString(f) }
 
+// Past is true for what tells the history of the project, or its list of tasks.
+func Past(f string) bool { return history.MatchString(f) || taskFile.MatchString(f) }
+
 // Has is true for a file or a folder.
 func (t *Tree) Has(p string) bool {
 	_, file := t.index[p]

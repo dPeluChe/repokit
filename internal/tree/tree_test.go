@@ -97,6 +97,16 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"Sources/Old.swift": Nobody},
 		},
+		"go embed": {
+			files: map[string]string{
+				"go.mod": "module x", "main.go": "package main\n\nimport _ \"x/ui\"\n\n//go:embed schema.sql \"seed data.json\"\nvar f embed.FS\n",
+				"schema.sql": "", "seed data.json": "", "other.sql": "",
+				"ui/ui.go":          "package ui\n\n//go:embed web\n//go:embed tpl/*.html all:raw\nvar f embed.FS\n",
+				"ui/web/index.html": "", "ui/web/js/app.js": "", "ui/web/_draft.html": "", "ui/tpl/a.html": "", "ui/tpl/b.txt": "", "ui/raw/_c.html": "",
+				"dead/dead.go": "package dead\n\n//go:embed page.html\nvar s string\n", "dead/page.html": "",
+			},
+			want: map[string]Why{"other.sql": Nobody, "ui/web/_draft.html": Nobody, "ui/tpl/b.txt": Nobody, "dead/dead.go": Nobody, "dead/page.html": OnlyHere},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := map[string]Why{}
@@ -129,7 +139,8 @@ func TestDocs(t *testing.T) {
 		"docs/RESEARCH/study.md": "`src/theirs.ts` [gone](gone.md)",
 	})
 	var got []string
-	for _, b := range Docs(tr) {
+	broken, seen := Docs(tr)
+	for _, b := range broken {
 		got = append(got, b.Kind.String()+" "+b.File+" "+b.Target)
 	}
 	want := []string{"link README.md docs/GONE.md", "link README.md docs/guide.md", "command README.md npm run nope", "command README.md make nope",
@@ -144,6 +155,9 @@ func TestDocs(t *testing.T) {
 	}
 	if !tr.Had(Broken{File: "docs/x.md", Kind: Path, Target: "Guide.md"}) || tr.Had(Broken{File: "x.md", Kind: Path, Target: "Guide.md"}) {
 		t.Error("Had does not start a path at its doc")
+	}
+	if want := (Seen{Docs: 6, Of: [3]int{Link: 9, Path: 2, Command: 4}}); seen != want {
+		t.Errorf("seen %+v, want %+v", seen, want)
 	}
 	slices.Sort(got)
 	slices.Sort(want)

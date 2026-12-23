@@ -27,6 +27,12 @@ const (
 	Command
 )
 
+// Seen counts what was looked up, by Kind, and the docs it was in.
+type Seen struct {
+	Docs int
+	Of   [3]int
+}
+
 func (k Kind) String() string { return [...]string{"link", "path", "command"}[k] }
 
 func (b Broken) String() string {
@@ -49,7 +55,7 @@ var (
 )
 
 // Docs reads the Markdown that describes the repo today; history may point at what is gone.
-func Docs(t *Tree) (out []Broken) {
+func Docs(t *Tree) (out []Broken, seen Seen) {
 	folded := map[string]bool{}
 	for _, f := range t.Files {
 		for ; f != "."; f = path.Dir(f) {
@@ -73,6 +79,7 @@ func Docs(t *Tree) (out []Broken) {
 		if !ok || !markdown.MatchString(f) || history.MatchString(f) || vendor.MatchString(f) || fixture.MatchString(f) {
 			continue
 		}
+		seen.Docs++
 		about := !aside.MatchString(f) && !taskFile.MatchString(f) && !generated.MatchString(f)
 		dir, fenced := path.Dir(f), "" // the mark that opened it: only one as long closes it
 		for n, l := range strings.Split(text, "\n") {
@@ -88,6 +95,7 @@ func Docs(t *Tree) (out []Broken) {
 				continue
 			}
 			add := func(target, problem string, kind Kind) {
+				seen.Of[kind]++
 				if problem != "" {
 					out = append(out, Broken{f, target, problem, n + 1, kind})
 				}
@@ -102,13 +110,19 @@ func Docs(t *Tree) (out []Broken) {
 					continue
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
-					if names, problem := t.namesFor(r); names != nil && !names[r[3]] {
+					if names, problem := t.namesFor(r); names[r[3]] {
+						add(span, "", Command)
+					} else if names != nil {
 						add(span, problem, Command)
 					}
 					continue
 				}
-				if first, _, _ := strings.Cut(strings.TrimPrefix(span, "./"), "/"); localPath.MatchString(span) && t.dirs[first] && missing(path.Join(dir, span)) != "" {
-					add(span, missing(path.Clean(span)), Path)
+				if first, _, _ := strings.Cut(strings.TrimPrefix(span, "./"), "/"); localPath.MatchString(span) && t.dirs[first] {
+					problem := missing(path.Join(dir, span))
+					if problem != "" {
+						problem = missing(path.Clean(span))
+					}
+					add(span, problem, Path)
 				}
 			}
 			if spans {
@@ -129,7 +143,7 @@ func Docs(t *Tree) (out []Broken) {
 			}
 		}
 	}
-	return out
+	return out, seen
 }
 
 // Had is true when the path or the command of b is in this tree. A link starts at its doc: not for links.

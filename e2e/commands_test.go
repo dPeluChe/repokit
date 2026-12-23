@@ -136,6 +136,20 @@ func TestDoctorLintGoSwiftAndShell(t *testing.T) {
 	b.fails([]string{"FAIL  .go"}, "repokit", "doctor", "--lint")
 }
 
+func TestDoctorLintByAnotherName(t *testing.T) {
+	b := sandbox(t)
+	for _, f := range []string{"a.sh", "b.sh", "c.sh"} {
+		b.commit("bin/"+f, "echo 1\n", "x")
+	}
+	const scripts = "for f in $(git ls-files '*.sh'); do sh -n $f || exit 1; done"
+	b.write(".repokit.yml", "checks:\n  lint: 'true'\n  scripts: {run: \""+scripts+"\", when: '**/*.sh'}\npush: [scripts]\n")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .sh", "the check `scripts` sees them in bin/")
+	b.write(".repokit.yml", "checks:\n  lint: 'true'\n  scripts: {run: \""+scripts+"\", when: 'web/**'}\npush: [scripts]\n")
+	b.fails([]string{"FAIL  .sh"}, "repokit", "doctor", "--lint")
+	b.write(".repokit.yml", "checks:\n  lint: 'true'\n  typecheck: \""+scripts+"\"\npush: [typecheck]\n")
+	b.fails([]string{"FAIL  .sh"}, "repokit", "doctor", "--lint")
+}
+
 func TestDoctorLintInASparseCheckout(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".repokit.yml", "checks: {lint: gofmt -l .}\n", "x")
@@ -182,6 +196,21 @@ func TestCleanRepo(t *testing.T) {
 		t.Errorf("hooksPath: %s", out)
 	}
 	b.says(b.must("repokit", "clean"), "nothing from flowkit")
+}
+
+func TestCleanNamesWhoStillCallsFlowkit(t *testing.T) {
+	b := sandbox(t)
+	b.commit("lefthook.yml", wired, "x")
+	b.commit("CLAUDE.md", "## preship config\n\n```yaml\nlint: 'true'\nchecks: [flowkit changelog --branch]\nloc_limit: 500\n```\n", "x")
+	b.commit("scripts/clean.sh", "command -v flowkit && flowkit janitor\n", "x")
+	b.commit("docs/JOURNAL/a.md", "flowkit gate\n", "x")
+	b.commit(".gitignore", ".claude/\n", "x")
+	b.write(".claude/skills/ship/SKILL.md", "Run `flowkit gate`.\n")
+	b.write(".claude/worktrees/w/x.sh", "flowkit gate\n")
+	out := b.must("repokit", "clean")
+	b.says(out, "file_lines: 500", "check flowkit-changelog-branch still calls flowkit: https://", "FROM_FLOWKIT.md",
+		"still call flowkit: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md (flowkit changelog), scripts/clean.sh (flowkit janitor)", "Change `flowkit gate` first")
+	b.silent(out, "JOURNAL", "worktrees")
 }
 
 func TestCleanKeepsTheProjectsJobs(t *testing.T) {

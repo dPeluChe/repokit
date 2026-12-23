@@ -171,6 +171,17 @@ func most(ext string, dirs map[string]int, side bool) plant {
 	return p
 }
 
+// mayLint: a linter can have a name of its own, such as `scripts` for shellcheck. Only the checks
+// of commit and push, which are quick; a compiler sees every file and proves nothing about a lint.
+func mayLint(cfg *config.Config, c config.Check) bool {
+	for _, not := range []string{"typecheck", "build", "test"} {
+		if strings.HasPrefix(c.Name, not) {
+			return false
+		}
+	}
+	return slices.Contains(cfg.Commit, c.Name) || slices.Contains(cfg.Push, c.Name)
+}
+
 // Lint plants a broken file next to the real ones of each kind and runs the repo's own lint:
 // a kind it does not complain about is a kind nobody is checking.
 func Lint(out io.Writer, root, version string) (err error) {
@@ -179,9 +190,13 @@ func Lint(out io.Writer, root, version string) (err error) {
 		return err
 	}
 	var lints, whens []string
+	var others []config.Check
 	if cfg != nil {
 		for _, c := range cfg.Checks {
 			if c.Name != "lint" && !strings.HasPrefix(c.Name, "lint-") {
+				if mayLint(cfg, c) {
+					others = append(others, c)
+				}
 				continue
 			}
 			lints = append(lints, c.Cmd)
@@ -244,24 +259,48 @@ func Lint(out io.Writer, root, version string) (err error) {
 	}
 	defer done()
 	env := append(append(gitx.CleanEnv(root), index...), "NO_COLOR=1")
-	var log []byte
+	// it has to fail and to name the file: a command that passes may only be listing it
+	try := func(command string) string {
+		cmd := exec.CommandContext(ctx, "sh", "-c", command)
+		cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
+		b, err := cmd.CombinedOutput()
+		if err == nil {
+			return ""
+		}
+		return string(b) + "\n"
+	}
+	log := ""
 	other := map[string][]string{} // the lints that failed for a reason of their own
 	for _, lint := range lints {
-		cmd := exec.CommandContext(ctx, "sh", "-c", lint)
-		cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
-		// it has to fail and to name the file: a command that passes may only be listing it
-		if b, err := cmd.CombinedOutput(); err != nil {
-			log = append(append(log, b...), '\n')
-			if !strings.Contains(string(b), probeName) {
-				other[lint] = report.Tail(string(b))
+		said := try(lint)
+		log += said
+		if said != "" && !strings.Contains(said, probeName) {
+			other[lint] = report.Tail(said)
+		}
+	}
+	named := func(log, file string) bool {
+		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).MatchString(log)
+	}
+	by := map[int]string{} // the kinds that only a check with another name sees
+	for _, c := range others {
+		var left []int
+		for i, k := range found {
+			if by[i] == "" && !named(log, name(i)) && (c.When == "" || config.Match(c.When, path.Join(k.dir, name(i)))) {
+				left = append(left, i)
+			}
+		}
+		if len(left) == 0 {
+			continue
+		}
+		said := try(c.Cmd)
+		for _, i := range left {
+			if named(said, name(i)) {
+				by[i] = c.Name
 			}
 		}
 	}
 	if ctx.Err() != nil {
 		return errors.New("stopped")
-	}
-	named := func(file string) bool {
-		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).Match(log)
 	}
 	r := &proof{out: out}
 	for i, k := range found {
@@ -269,12 +308,16 @@ func Lint(out io.Writer, root, version string) (err error) {
 		if k.dir == "." {
 			where = "the root"
 		}
-		seen := named(name(i))
+		if by[i] != "" {
+			r.line(true, k.ext, "the check `"+by[i]+"` sees them in "+where, "")
+			continue
+		}
+		seen := named(log, name(i))
 		if !seen && k.side {
 			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code", where, k.files))
 			continue
 		}
-		if seen && sloppy(k.ext) != "" && !named("rules_"+name(i)) {
+		if seen && sloppy(k.ext) != "" && !named(log, "rules_"+name(i)) {
 			r.note(k.ext, fmt.Sprintf("only the syntax: in %s, no rule complained about `debugger` and an unknown name. Its config may have no rules for %s, unless it stops at the first error", where, k.ext))
 			continue
 		}

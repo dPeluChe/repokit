@@ -66,7 +66,8 @@ names built from parts. What it never reaches goes in the list, from the surest 
 | Something reads or describes their whole folder | Data or content that may be read without its name |
 
 It reads names and does not run the project, so it can be wrong both ways. The list is for a person or
-an agent to decide on, and the command never fails. Go is judged by package, and Swift and Kotlin by the
+an agent to decide on, and the command never fails. Go is judged by package, with what it takes in with
+`go:embed`, and Swift and Kotlin by the
 types they declare. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
 

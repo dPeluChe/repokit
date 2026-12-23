@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `repokit run` and `repokit gate` say when the next commit or push will skip the checks because this clone has
+  not approved them, and `repokit prompt` says when to run `repokit trust`.
+- `repokit clean` names the files that still call flowkit, says what to use instead, and always copies the
+  file size limit of the preship config.
+- `repokit orphans` knows the files that Go takes in with `go:embed`.
+- `repokit doctor --lint` also tries the other quick checks, such as a `scripts` that runs shellcheck.
+- `repokit docs` says how many links, paths and commands it looked up.
+
 ## 0.2.3 (2026-12-23)
 
 - A push says when uncommitted files were there for its checks: they read the folder, not the commits.

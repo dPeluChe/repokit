@@ -15,6 +15,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/detect"
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/tree"
 )
 
 const remote = "dPeluChe/skills"
@@ -119,7 +120,7 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 			p.add("write "+config.File+"  from "+source+indented, func() error { return Write(root, text) })
 			for _, c := range proposed.Checks {
 				if strings.Contains(c.Cmd, "flowkit") {
-					p.notes = append(p.notes, "check "+c.Name+" still calls flowkit")
+					p.notes = append(p.notes, "check "+c.Name+" still calls flowkit: "+instead)
 				}
 			}
 		}
@@ -142,8 +143,42 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 		p.remove(filepath.Join(root, ".floor-guard-allow"), "now `allow` in "+config.File)
 	}
 	p.baseline()
+	p.callers()
 	p.gitFolder(git, lefthookStays)
 	return p.steps, p.notes, nil
+}
+
+const instead = "https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in its place"
+
+var call = regexp.MustCompile(`\bflowkit (changelog|check|ci|floor-guard|gate|harness|hooks|ios-compare|janitor|prune|screen-map|seo-live|unhook|upgrade|workspace|[a-z]+-(?:scan|health))\b`)
+
+// callers names the files that still run flowkit. Agents also follow the ones git ignores.
+func (p *plan) callers() {
+	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!"+config.File, ":!lefthook*.yml")
+	agents, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-w", "-F", "flowkit", "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
+	files = append(files, agents...)
+	slices.Sort(files)
+	var found []string
+	gate := false
+	for _, f := range slices.Compact(files) {
+		if tree.Past(f) {
+			continue
+		}
+		calls := call.FindAllString(detect.Read(p.root, f), -1)
+		if slices.Sort(calls); len(calls) > 0 {
+			calls = slices.Compact(calls)
+			gate = gate || slices.Contains(calls, "flowkit gate")
+			found = append(found, f+" ("+strings.Join(calls, ", ")+")")
+		}
+	}
+	if len(found) == 0 {
+		return
+	}
+	note := "still call flowkit: " + strings.Join(found, ", ") + ". " + instead
+	if gate {
+		note += ". Change `flowkit gate` first: without the commands of the preship config it passes and runs none of them"
+	}
+	p.notes = append(p.notes, note)
 }
 
 // baseline removes the empty list of old findings flowkit wrote for gitleaks, unless a file that

@@ -209,7 +209,7 @@ func cleanRepo(apply bool) error {
 			return err
 		}
 	}
-	fmt.Println("\nNow: `repokit run`, then commit it in a branch of its own")
+	fmt.Println("\nNow: `repokit run`, then commit it in a branch of its own. If you change a command in " + config.File + ": `repokit trust`")
 	return nil
 }
 

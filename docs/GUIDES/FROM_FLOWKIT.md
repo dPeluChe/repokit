@@ -25,5 +25,29 @@ What `clean` does in a repo:
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
   needed: the files on the list can be committed and the rest cannot.
 
+- Names the files that still call flowkit, also the skills in `.claude/` that git ignores.
+
+What to use in place of each command:
+
+| flowkit | Now |
+|---|---|
+| `gate`, `ci` | `repokit gate`. Change these first: without the commands of the preship config, `flowkit gate` passes and runs none of them |
+| `docs-health` | `repokit docs` and `repokit orphans` |
+| `lint-health` | `repokit doctor --lint` |
+| `changelog --branch` | A check of the project, below. repokit has no rule for it: few projects keep fragments |
+| `janitor`, `ui-scan`, `seo-scan` and the other scanners | Nothing in repokit. flowkit is frozen, but these still work where it is installed |
+
+A check that asks for a changelog fragment, or for a commit that says `Changelog: none`:
+
+```yaml
+checks:
+  changelog:
+    when: "{cmd,internal}/**"   # what your users notice
+    run: |
+      git diff --name-only --diff-filter=A origin/main...HEAD -- changelog.d | grep -q . ||
+      git log --format=%B origin/main..HEAD | grep -q '^Changelog: none' ||
+      { echo 'commit a file in changelog.d/, or a message with the line "Changelog: none"'; exit 1; }
+```
+
 It leaves the `preship config` block where it is. The preship skill takes the commands from
 `.repokit.yml` and only the rest, such as `merge_policy`, from the block.

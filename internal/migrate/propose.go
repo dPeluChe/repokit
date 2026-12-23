@@ -131,7 +131,7 @@ func fromPreship(cfg *config.Config, doc string) bool {
 	for _, pr := range p.Proofs {
 		add("proof", pr.Run, glob(pr.When))
 	}
-	if p.Limit != config.DefaultFileLines {
+	if p.Limit > 0 {
 		cfg.Limits.FileLines = p.Limit
 	}
 	return len(cfg.Checks) > 0

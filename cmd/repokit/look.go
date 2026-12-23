@@ -18,8 +18,10 @@ func docs(root string) error {
 	if err != nil {
 		return err
 	}
+	all, seen := tree.Docs(t)
+	fmt.Printf("repokit docs  looked up %d links, %d paths and %d commands of %d docs\n", seen.Of[tree.Link], seen.Of[tree.Path], seen.Of[tree.Command], seen.Docs)
 	found := map[tree.Kind][]string{}
-	for _, b := range tree.Docs(t) {
+	for _, b := range all {
 		found[b.Kind] = append(found[b.Kind], b.String())
 	}
 	for _, kind := range []tree.Kind{tree.Command, tree.Path} {

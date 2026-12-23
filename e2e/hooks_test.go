@@ -69,7 +69,10 @@ func TestChecksOnCommitAndPush(t *testing.T) {
 
 	out := b.commit("a.ts", "let a = 1\n", "not trusted")
 	b.says(out, "quick did NOT run", "repokit trust")
+	b.says(b.must("repokit", "run", "quick"), "note trust", "will NOT run lint, proof, quick")
+	b.says(b.must("repokit", "gate", "--rules"), "note trust", "PASS")
 	b.must("repokit", "trust")
+	b.silent(b.must("repokit", "run", "quick"), "trust")
 	b.silent(b.must("repokit", "status"), "trust")
 	b.must("git", "switch", "-c", "changed")
 	b.write(".repokit.yml", "checks: {quick: echo other-command}\ncommit: [quick]\n")
