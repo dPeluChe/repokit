@@ -143,6 +143,9 @@ func run(args []string) error {
 		if len(args) == 0 {
 			return errors.New("missing hook name")
 		}
+		if args[0] == "commit-msg" {
+			return hook(h, args) // it never blocks: nothing to remember on every commit
+		}
 		return remember(root, os.Stderr, "repokit hook "+args[0], func(w io.Writer) error { h.Out = w; return hook(h, args) })
 	case "prompt":
 		return noMore(args, func() error { return prompt(root) })

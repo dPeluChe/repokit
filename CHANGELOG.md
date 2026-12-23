@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-23)
 
 - A push says when uncommitted files were there for its checks: they read the folder, not the commits.
 - `repokit doctor` proves that a push with a failing check is stopped, and `doctor --lint` also looks at the
