@@ -26,13 +26,9 @@ func Propose(root string) (cfg *config.Config, source string) {
 	if cfg.Only = lockedRoot(root); cfg.Only != nil {
 		return cfg, "the files this workspace root tracks"
 	}
-	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
-		if fromPreship(cfg, detect.Read(root, f)) {
-			source = "the preship config in " + f
-			break
-		}
-	}
-	if source == "" {
+	if doc := declared(root, cfg); doc != "" {
+		source = "the preship config in " + doc
+	} else {
 		cfg.Checks, source = detect.Checks(root)
 	}
 	cfg.Push = []string{}
@@ -43,6 +39,16 @@ func Propose(root string) (cfg *config.Config, source string) {
 	}
 	cfg.Allow = floorAllow(detect.Read(root, ".floor-guard-allow"))
 	return cfg, source
+}
+
+// declared takes the commands of a preship config, and says which doc has it.
+func declared(root string, cfg *config.Config) string {
+	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
+		if fromPreship(cfg, detect.Read(root, f)) {
+			return f
+		}
+	}
+	return ""
 }
 
 const header = "# What repokit runs here: https://github.com/dPeluChe/repokit\n"

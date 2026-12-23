@@ -143,11 +143,6 @@ func Add(e Entry) (int, error) {
 	} else if rule != "" {
 		return 0, fmt.Errorf("the text has a possible secret (%s): take it out and try again", rule)
 	}
-	if e.Blocked != "" {
-		if rule, err := secrets.Text("feedback.txt", e.Blocked); err != nil || rule != "" {
-			e.Blocked = ""
-		}
-	}
 	e.When = time.Now().Format(time.DateTime)
 	if root, err := gitx.Root("."); err == nil {
 		e.Repo, e.Clone = filepath.Base(root), name(root)
@@ -221,9 +216,18 @@ func Remember(root, command, output string) {
 	_, _ = gitx.Save(root, lastFile, []byte(command+"\n"+output)) // feedback works without it
 }
 
+// Forget drops it: that command passed, or a feedback already took it.
+func Forget(root, command string) {
+	p, _ := gitx.Path(root, lastFile)
+	if b, err := os.ReadFile(p); err == nil && strings.HasPrefix(string(b), command+"\n") {
+		_ = os.Remove(p)
+	}
+}
+
 const maxBlock = 12
 
-// LastBlock is what repokit stopped here in the last hour, cut to its first lines.
+// LastBlock is what repokit stopped here in the last hour, cut to its first lines. It is
+// empty when they may have a secret.
 func LastBlock(root string) string {
 	p, _ := gitx.Path(root, lastFile)
 	info, err := os.Stat(p)
@@ -235,5 +239,9 @@ func LastBlock(root string) string {
 	if len(lines) > maxBlock {
 		lines = append(lines[:maxBlock], "...")
 	}
-	return strings.Join(lines, "\n")
+	text := strings.Join(lines, "\n")
+	if rule, err := secrets.Text("feedback.txt", text); err != nil || rule != "" {
+		return ""
+	}
+	return text
 }

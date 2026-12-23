@@ -32,6 +32,13 @@ either, and `docs/` is everything below it.
 `keep` is new in 0.2.0: write `min_version: 0.2.0` with it, so an older repokit asks for the update
 and does not report an unknown key.
 
+A push with only `.md` files runs no checks. To skip one when nothing it looks at changed, give
+it a `when` with everything that can break it: `when: "{src/**,package*.json,tsconfig*.json}"`. A change
+to `.repokit.yml` runs the checks without a `when`, on purpose: it is what proves that its commands work.
+
+The checks run in your folder, not on the commits: with uncommitted files, the push names them, because
+they can break or save a check.
+
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
 as `lint-web`, with `when: web/**`.
 

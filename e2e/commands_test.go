@@ -67,7 +67,9 @@ func TestGate(t *testing.T) {
 func TestDoctor(t *testing.T) {
 	b := sandbox(t)
 	b.commit("a.txt", "x\n", "x")
-	b.says(b.must("repokit", "doctor"), "a planted token was blocked", "a planted .env was blocked", "without the agent signature")
+	b.says(b.must("repokit", "doctor"), "a planted token was blocked", "a planted .env was blocked", "without the agent signature", "failing check was stopped")
+	b.must("git", "config", "--global", "protocol.file.allow", "never") // it is about real remotes, not about this probe
+	b.says(b.must("repokit", "doctor"), "failing check was stopped")
 	b.must("git", "config", "hook.repokit-pre-push.enabled", "false")
 	b.fails([]string{"does not run repokit on pre-push"}, "repokit", "doctor")
 	b.must("repokit", "uninstall")
@@ -80,7 +82,23 @@ func TestDoctorLint(t *testing.T) {
 	b.commit(".repokit.yml", "checks: {lint: 'for f in src/*.js; do grep -q \"= ;\" $f && echo \"$f:1:1: error: syntax\" && exit 1; done; true'}\n", "x")
 	b.commit("src/a.js", "let a = 1\n", "x")
 	b.commit("src/a.ts", "let a = 1\n", "x")
-	b.fails([]string{"ok    .js", "FAIL  .ts", "NOT linted"}, "repokit", "doctor", "--lint")
+	b.fails([]string{"note  .js", "unless it stops at the first error", "FAIL  .ts", "NOT linted"}, "repokit", "doctor", "--lint")
+	if out := b.must("git", "status", "--porcelain"); out != "" {
+		t.Errorf("left behind: %s", out)
+	}
+}
+
+func TestDoctorLintWantsRulesToo(t *testing.T) {
+	b := sandbox(t)
+	b.commit("scripts/a.mjs", "let a = 1\n", "x")
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	// like ESLint without a config for .mjs: it reads them all, and its rules are for .ts
+	b.commit("lint.sh", "grep -l '= ;' */*.*s\ngrep -l debugger src/*.ts\nexit 1\n", "x")
+	b.commit(".repokit.yml", "checks: {lint: sh lint.sh}\n", "x")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .ts", "note  .mjs       only the syntax: in scripts/")
+	b.write("lint.sh", "grep -lE '= ;|debugger' */*.*s\nexit 1\n")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .mjs")
+	b.must("git", "restore", "lint.sh")
 	if out := b.must("git", "status", "--porcelain"); out != "" {
 		t.Errorf("left behind: %s", out)
 	}
@@ -104,7 +122,7 @@ func TestDoctorLintGoSwiftAndShell(t *testing.T) {
 		b.write(fmt.Sprintf("p%d.go", i), "package a\n")
 	}
 	b.must("git", "add", ".")
-	b.says(b.must("repokit", "doctor", "--lint"), "ok    .go", "note  .sh", "2 files, a small part")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .go", "note  .sh", "NOT linted", "2 files, only helpers or a small part")
 
 	b.write("repokit_lint_probe_0.go", "package mine\n")
 	b.fails([]string{"repokit_lint_probe_0.go is already there"}, "repokit", "doctor", "--lint")
@@ -150,7 +168,7 @@ func TestCleanRepo(t *testing.T) {
 	if !b.has("lefthook.yml") || b.has(".repokit.yml") {
 		t.Fatal("the dry run changed something")
 	}
-	b.says(b.must("repokit", "clean", "--apply"), ".git/hooks/pre-push also runs commands of its own")
+	b.says(b.must("repokit", "clean", "--apply"), ".git/hooks/pre-push also runs commands of its own", "the preship config in CLAUDE.md still has commands")
 	b.says(b.read(".repokit.yml"), "lint: npm run lint\n", "test: npm test\n", "push: [lint]", "file_lines: 700", "rule: lowered-bar", "why: a port in progress")
 	for _, f := range []string{"lefthook.yml", ".floor-guard-allow", ".git/hooks/pre-commit", ".git/hooks/post-checkout", ".git/info/lefthook-remotes"} {
 		if b.has(f) {
@@ -376,6 +394,9 @@ func TestUpdate(t *testing.T) {
 	b.says(b.must(bin, "update"), "is the latest", "agent guard in "+b.home+"/.claude/settings.json")
 	b.silent(b.must("repokit", "doctor"), "older repokit")
 	b.silent(b.must(bin, "update"), "agent guard")
+	b.write("../.codex/hooks.json", "{}") // a person took the guard out of Codex only
+	b.oldGuard()
+	b.silent(b.must(bin, "update"), ".codex")
 
 	srv.publish("1.2.0", pack(t, build("1.2.0")))
 	srv.sums = strings.Repeat("0", 64) + "  " + asset + "\n"

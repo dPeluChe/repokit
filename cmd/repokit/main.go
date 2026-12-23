@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -143,6 +144,9 @@ func run(args []string) error {
 		if len(args) == 0 {
 			return errors.New("missing hook name")
 		}
+		if args[0] == "commit-msg" {
+			return hook(h, args) // it never blocks: nothing to remember on every commit
+		}
 		return remember(root, os.Stderr, "repokit hook "+args[0], func(w io.Writer) error { h.Out = w; return hook(h, args) })
 	case "prompt":
 		return noMore(args, func() error { return prompt(root) })
@@ -158,7 +162,7 @@ func run(args []string) error {
 	case "status":
 		return noMore(args, func() error { return status(root) })
 	case "run":
-		return remember(root, os.Stdout, "repokit run", func(w io.Writer) error { return runChecks(w, root, args) })
+		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args) })
 	case "gate":
 		rules := flag("--rules")
 		base := ""
@@ -178,6 +182,8 @@ func remember(root string, out io.Writer, name string, do func(io.Writer) error)
 	err := do(io.MultiWriter(out, &text))
 	if errors.Is(err, hooks.ErrBlocked) {
 		feedback.Remember(root, name, text.String())
+	} else if err == nil {
+		feedback.Forget(root, name)
 	}
 	return err
 }

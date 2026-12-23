@@ -65,8 +65,8 @@ func probe(r *proof) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	git := func(args ...string) (string, error) {
-		c := exec.Command("git", append([]string{"-c", "user.name=repokit", "-c", "user.email=repokit@localhost", "-c", "commit.gpgsign=false"}, args...)...)
-		c.Dir, c.Env = dir, gitx.CleanEnv(dir)
+		c := exec.Command("git", append([]string{"-c", "user.name=repokit", "-c", "user.email=repokit@localhost", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
+		c.Dir, c.Env = dir, append(gitx.CleanEnv(dir), "REPOKIT_NO_UPDATE=1")
 		b, err := c.CombinedOutput()
 		return string(b), err
 	}
@@ -92,6 +92,25 @@ func probe(r *proof) error {
 	out, err = try("ok.txt", "hello\n")
 	msg, _ := git("log", "-1", "--format=%B")
 	r.line(err == nil && !strings.Contains(msg, "Claude"), "signature", "a clean commit passed without the agent signature", "a clean commit failed or kept the agent signature:\n"+out+msg)
+	return push(r, dir, git, try)
+}
+
+func push(r *proof, dir string, git func(...string) (string, error), try func(string, string) (string, error)) error {
+	if out, err := git("init", "-q", "--bare", "remote.git"); err != nil {
+		return errors.New(out)
+	}
+	if out, err := try(config.File, "checks: {probe: exit 1}\npush: [probe]\n"); err != nil {
+		return errors.New(out)
+	}
+	cfg, err := config.Load(dir, "")
+	if err != nil {
+		return err
+	}
+	if err := hooks.Trust(dir, cfg); err != nil {
+		return err
+	}
+	out, err := git("push", "-q", "./remote.git", "HEAD:refs/heads/main")
+	r.line(err != nil && strings.Contains(out, "FAIL probe"), "push", "a push with a failing check was stopped", "a push with a failing check went through, or failed for another reason:\n"+out)
 	return nil
 }
 

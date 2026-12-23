@@ -117,7 +117,7 @@ func gitSub(sub string, args []string) verdict {
 		}
 	case "branch":
 		if has("D") || (is("--delete") || has("d")) && (is("--force") || has("f")) {
-			return stop("git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose.")
+			return stop("git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose. For a test, `git switch --detach` needs no branch, and `repokit doctor` proves the hooks.")
 		}
 	case "filter-branch", "filter-repo":
 		return stop("git "+sub+" rewrites the history", "A person runs this on purpose.")
