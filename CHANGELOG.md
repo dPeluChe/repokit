@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `repokit janitor` sorts the local branches and extra worktrees of a clone: already in the main branch, also
+  after a squash; could lose work, and why; in use. `--apply` deletes the first ones and writes down how to bring
+  each one back.
+
 ## 0.2.4 (2026-12-23)
 
 - A push stops when this clone has not approved the commands of `.repokit.yml`, or they changed: read them, run

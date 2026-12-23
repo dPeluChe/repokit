@@ -55,6 +55,13 @@ waits for the next session in the repo that keeps the tool or the skill. That no
 never the text, which another repo wrote. Closing one asks for a sentence: a report nobody answers is the
 last one that person writes. Teammates on other machines use the issues of the repo.
 
+**Janitor deletes only what it can prove.** A branch merged with a squash looks unmerged to git, so branches
+pile up by the hundred, and the guard stops an agent that tries `git branch -D`. `repokit janitor` asks GitHub:
+a branch is done when its commits are in the main branch, or in the last commit of a pull request that was merged
+into it. Every doubt goes to the person, with its reason. `--apply` deletes only those branches, only in this
+clone, and first writes the line that brings each one back. A worktree it only names, because its folder can
+hold files that git does not have.
+
 **Skills are read, not managed.** `repokit skills` reads the agents' folders and only
 `--update` changes something: a fast-forward of the main branch, and links for the skills that came
 with it. It never moves a clone from the branch somebody is working on.

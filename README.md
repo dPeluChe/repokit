@@ -57,6 +57,7 @@ Then:
 | `repokit run [check...]` | Runs the checks now |
 | `repokit gate [base]` | Reviews the whole branch: every rule and every check. It also says when the branch weakens a check, swallows an error or leaves fewer tests. For a PR, and for CI |
 | `repokit docs` | Links in the docs that are not there; as a note, paths and commands. It says how many it looked up |
+| `repokit janitor` | Local branches and extra worktrees: which ones are already in the main branch and which ones could lose work. `--apply` deletes the first ones |
 | `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one |
 | `repokit status` | What is active here |
 | `repokit doctor --lint` | Plants a broken file of each kind (JavaScript family, Python, Go, Swift, shell) to prove your lint sees it; for the JavaScript family, also that some rule applies |
