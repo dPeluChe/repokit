@@ -32,6 +32,15 @@ Tests and builds usually stay out of commit and push: ` + "`repokit gate`" + ` r
 before a PR.
 `
 
+const limits = `
+Limits of this job:
+  - Work in a branch of its own, from the main branch. If there is uncommitted work, stop and ask
+  - Change only .repokit.yml and what ` + "`repokit clean`" + ` takes out. Lint errors, docs and unused files:
+    list them, do not fix them here
+  - When a hook blocks, fix the cause or stop and ask. Never go around it
+  - Open the PR and leave the merge to the person
+`
+
 const steps = `
 What to do:
   1. %s
@@ -40,31 +49,48 @@ What to do:
      once, or ` + "`golangci-lint run --new-from-merge-base=main`" + `. Do not leave the lint out
   3. repokit doctor --lint    proves that the lint sees every kind of code file
   4. repokit docs             links, paths and commands in the docs that are not there
-  5. repokit orphans          files nobody uses; decide on each one with the person
-  6. Commit .repokit.yml in a branch of its own and open a PR
-If repokit or a skill got something wrong or could do better: repokit feedback [--skill <name>] "what happened, and what you expected"
+  5. repokit orphans          files nobody uses, for the person to decide
+  6. %s
+
+Then tell the person, in their language:
+  - The PR, which checks run on commit, on push and in the gate, and how long the push took
+  - What failed, and if it already failed before this job
+  - What repokit blocked by mistake, let through or did not run: the command and its exact output
+  - From steps 3 to 5, how many findings there are and the ones that deserve a task
+  - What was confusing or slow
+Save each one that is about repokit or a skill, without secrets, so that its repo gets it:
+  repokit feedback [--skill <name>] "what happened, and what you expected"
 `
 
-// setup changes nothing: it is what an agent reads to write a good config.
-func setup(root string) error {
-	fmt.Print("repokit setup  read this, it changes nothing\n\n", always)
-	if migrate.Wired(root) {
-		fmt.Println("\nThis repo still has flowkit. `repokit clean` shows how it would move its checks to\n" +
-			config.File + " and take the old files out; `repokit clean --apply` does it. Then go on at step 2.")
-	}
-	first := "repokit init              writes the file above; or write it by hand"
+// prompt changes nothing: it is the whole job, for an agent that has not seen repokit before.
+func prompt(root string) error {
 	cfg, err := config.Load(root, version)
 	if err != nil {
 		return err
 	}
+	wired := migrate.Wired(root)
+	goal, first, last := "give this repo a "+config.File+" whose checks pass", "repokit init              writes the file above; or write it by hand",
+		"Commit, `repokit gate`, push and open the PR"
+	switch {
+	case wired:
+		goal = "move this repo from flowkit to repokit"
+		first = "repokit clean             shows how it moves the checks to " + config.File + " and takes the old\n" +
+			"     files out; `repokit clean --apply` does it"
+	case cfg != nil:
+		goal = "check that what repokit runs in this repo is still right"
+		first = "Compare " + config.File + " with the commands the project has today"
+		last = "If the file changed: commit, `repokit gate`, push and open the PR"
+	}
+	fmt.Printf("repokit prompt  this is the job; reading it changes nothing\n\nRepo: %s\nGoal: %s, and tell the person how it went\n\n%s", root, goal, always)
 	known := cfg
 	if cfg != nil {
 		fmt.Printf("\nThis repo already has %s: %s\n", config.File, list(config.Names(cfg.Checks)))
-		first = "Compare it with the commands the project has today"
 	} else if found, source := migrate.Propose(root); source == "" {
 		known = found
 		fmt.Printf("\nNo known project here. Look for how it is checked (README, CI, scripts/) and write\n%s by hand.\n", config.File)
-		first = "Write " + config.File
+		if !wired {
+			first = "Write " + config.File
+		}
 	} else {
 		known = found
 		text, err := migrate.Render(version, found)
@@ -77,8 +103,8 @@ func setup(root string) error {
 		fmt.Printf("\nOther projects in folders, without a check: %s\n", list(others))
 		fmt.Println("Add theirs as `cd <folder> && <command>`, with `when: <folder>/**`")
 	}
-	fmt.Print(format)
-	fmt.Printf(steps, first)
+	fmt.Print(format, limits)
+	fmt.Printf(steps, first, last)
 	return nil
 }
 

@@ -6,7 +6,8 @@ that still has flowkit, repokit checks secrets, `.env` files and signatures, and
 1. **The machine, once:** install repokit, then `repokit install --agents`. In Claude Code the
    guard takes the place of flowkit's two; `settings.json.before-repokit` is the copy.
 2. **Which repos are left:** `repokit repos ~/code`.
-3. **Each repo, in a branch:** `repokit clean` shows the changes, `repokit clean --apply` makes
+3. **Each repo, in a branch:** tell its agent "run `repokit prompt .` and do what it says", or do it
+   by hand: `repokit clean` shows the changes, `repokit clean --apply` makes
    them. Then `repokit run`, commit and open the PR. It is the last PR about hooks: from here on,
    nothing in the repo follows a version.
 4. **The machine, at the end:** when no repo needs lefthook from the global hooks,
@@ -24,4 +25,5 @@ What `clean` does in a repo:
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
   needed: the files on the list can be committed and the rest cannot.
 
-It leaves the `preship config` block where it is, because the preship skill still reads it.
+It leaves the `preship config` block where it is. The preship skill takes the commands from
+`.repokit.yml` and only the rest, such as `merge_policy`, from the block.

@@ -81,7 +81,7 @@ variables, functions. What it cannot know, such as a path that another command p
 [RULES.md](../GUIDES/RULES.md) lists those cases. Codex has no question to ask, so there it blocks.
 
 **Linters keep their own debt.** ESLint and golangci-lint already fail on new errors only. A baseline in
-repokit would be a second copy of that, matched worse, so `repokit setup` says how to use theirs.
+repokit would be a second copy of that, matched worse, so `repokit prompt` says how to use theirs.
 
 **The scan fails closed, the guard fails open.** If the secret scan cannot finish, the commit
 stops. If the agent guard cannot read a call, the agent keeps working and sees the error: the

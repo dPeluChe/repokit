@@ -108,7 +108,7 @@ func Repo(out io.Writer, root, version string) error {
 	case err != nil:
 		r.line(false, "config", "", err.Error())
 	case cfg == nil:
-		r.note("config", "no "+config.File+": only the rules run. `repokit setup` explains how to write it")
+		r.note("config", "no "+config.File+": only the rules run. `repokit prompt` explains how to write it")
 	default:
 		r.line(true, "config", fmt.Sprintf("%d checks, %d on commit, %d on push", len(cfg.Checks), len(cfg.Commit), len(cfg.Push)), "")
 		if len(cfg.Commit)+len(cfg.Push) > 0 {

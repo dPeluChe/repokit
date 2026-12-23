@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `repokit prompt [folder]` replaces `repokit setup`, which still works. It prints the whole job for an agent
+  that has not seen repokit: the goal for that repo, the steps, what not to touch and what to report.
+
 ## 0.2.1 (2026-12-22)
 
 - `repokit feedback` is a thread now, and also takes `--skill <name>` for a skill. `reply` and `done` need

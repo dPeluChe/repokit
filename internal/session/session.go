@@ -82,7 +82,7 @@ func (s *Session) Start(dir string, fresh bool) string {
 func (s *Session) start(root string, fresh bool) string {
 	if !detect.Exists(root, config.File) {
 		if fresh && !migrate.Wired(root) {
-			return "repokit: this repo has no " + config.File + ", so nothing runs its lint or tests on push. If the person wants that, `repokit setup` explains how."
+			return "repokit: this repo has no " + config.File + ", so nothing runs its lint or tests on push. If the person wants that, `repokit prompt` explains how."
 		}
 		return ""
 	}

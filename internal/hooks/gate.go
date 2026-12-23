@@ -85,7 +85,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	}
 	switch {
 	case cfg == nil:
-		h.note("checks", "no "+config.File+": only the rules ran. `repokit setup` explains how to write it", nil)
+		h.note("checks", "no "+config.File+": only the rules ran. `repokit prompt` explains how to write it", nil)
 	case !rulesOnly:
 		cs, skip := config.Needed(cfg.Checks, files)
 		for _, c := range skip {
