@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-23)
 
 - `repokit prompt [folder]` replaces `repokit setup`, which still works. It prints the whole job for an agent
   that has not seen repokit: the goal for that repo, the steps, what not to touch and what to report.
