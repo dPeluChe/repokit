@@ -34,13 +34,12 @@ func Trust(root string, cfg *config.Config) error {
 	return err
 }
 
-// Waiting is what to say where the checks do run, when the hooks of this clone will skip them.
+// Waiting is what to say where the checks do run, when the hooks of this clone will not run them.
 func Waiting(root string, cfg *config.Config) string {
-	names := config.Names(cfg.Quick())
-	if _, on := Installed("pre-push"); !on || len(names) == 0 || Trusted(root, cfg) { // CI has no hooks
+	if _, on := Installed("pre-push"); !on || len(cfg.Quick()) == 0 || Trusted(root, cfg) { // CI has no hooks
 		return ""
 	}
-	return fmt.Sprintf("the next commit or push will NOT run %s: this clone has not approved the commands in %s, or they changed. Read them, then run `repokit trust`", strings.Join(names, ", "), config.File)
+	return "this clone has not approved the commands in " + config.File + ", or they changed: a commit skips them and a push that needs them stops. Read them, then run `repokit trust`"
 }
 
 func commands(cfg *config.Config) string {

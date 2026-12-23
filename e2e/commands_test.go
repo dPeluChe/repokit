@@ -36,6 +36,7 @@ func TestGate(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
 	b.commit(".repokit.yml", "checks: {lint: 'true', test: 'true', api: {run: 'false', when: api/}}\n", "config")
+	b.must("repokit", "trust")
 	b.commit("src/a.ts", "let a = 1\n", "x")
 	b.must("git", "push")
 	b.must("git", "switch", "-c", "feat")
