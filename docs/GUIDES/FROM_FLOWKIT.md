@@ -44,7 +44,7 @@ What to use in place of each command:
 | `docs-health` | `repokit docs`. It does not look for docs that git ignores |
 | `lint-health` | `--canary` is `repokit doctor --lint`. Nothing audits the `eslint-disable` and the rules turned off that were already there; `lowered-bar` stops a new one without a reason, and a rule turned off |
 | `changelog --branch` | A check of the project, below. repokit has no rule for it: few projects keep fragments |
-| `janitor` | `repokit janitor`. `--apply` also deletes the branches that are already in the main branch |
+| `janitor` | `repokit janitor`. `--apply` also deletes the branches that are already in the main branch. It takes no `--base`, and shows no folder sizes, free disk or state of the remote branch |
 | `screen-map`, `design-health`, `seo-live`, `ios-compare` and every `-scan` | Nothing in repokit. flowkit is frozen, but these still work where it is installed |
 
 A check that asks for a changelog fragment, or for a commit that says `Changelog: none`:

@@ -1,7 +1,6 @@
 package janitor
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,44 +10,64 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
-// Delete removes the branches that are Done and in no worktree. How to bring each one back is
-// written before the first one goes.
-func Delete(root string, items []Item) (deleted int, undo string, failed []string, err error) {
-	var gone []Item
+// Delete removes these branches. How to bring each one back is written before the first one goes.
+func Delete(root string, items []Item) (undo string, failed []string, err error) {
 	var lines strings.Builder
 	fmt.Fprintf(&lines, "# %s\n", time.Now().Format(time.DateTime))
 	for _, i := range items {
-		if i.Fate == Done && i.Folder == "" {
-			gone = append(gone, i)
-			fmt.Fprintf(&lines, "git branch %s %s  # %s\n", gitx.Quote(i.Branch), i.SHA, i.Why)
-		}
-	}
-	if len(gone) == 0 {
-		return 0, "", nil, nil
+		fmt.Fprintf(&lines, "git branch %s %s  # %s\n", gitx.Quote(i.Branch), i.SHA, i.Why)
 	}
 	common, err := gitx.CommonDir(root)
 	if err != nil {
-		return 0, "", nil, err
+		return "", nil, err
 	}
 	undo = filepath.Join(common, "repokit", "deleted-branches.txt")
 	if err := add(undo, lines.String()); err != nil {
-		return 0, "", nil, err
+		return "", nil, err
 	}
-	for _, i := range gone {
-		now, err := gitx.Run(root, "rev-parse", "refs/heads/"+i.Branch)
-		if err == nil && now != i.SHA {
-			err = errors.New("it has a new commit")
+	now, err := branches(root)
+	if err != nil {
+		return "", nil, err
+	}
+	args := []string{"branch", "-D", "--"}
+	for _, i := range items {
+		if now[i.Branch] == i.SHA {
+			args = append(args, i.Branch)
+		} else if now[i.Branch] != "" {
+			failed = append(failed, i.Branch+"  it has a new commit")
 		}
-		if err == nil {
-			_, err = gitx.Run(root, "branch", "-D", "--", i.Branch)
-		}
-		if err != nil {
-			failed = append(failed, i.Branch+"  "+err.Error())
+	}
+	if len(args) == 3 {
+		return undo, failed, nil
+	}
+	if _, err := gitx.Run(root, args...); err == nil {
+		return undo, failed, nil
+	}
+	// one that git cannot write stops all of them: go one by one
+	left, err := branches(root)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, b := range args[3:] {
+		if left[b] == "" {
 			continue
 		}
-		deleted++
+		if _, err := gitx.Run(root, "branch", "-D", "--", b); err != nil {
+			why, _, _ := strings.Cut(err.Error(), "\n")
+			failed = append(failed, b+"  "+strings.TrimPrefix(why, "error: "))
+		}
 	}
-	return deleted, undo, failed, nil
+	return undo, failed, nil
+}
+
+func branches(root string) (map[string]string, error) {
+	out, err := gitx.Run(root, "for-each-ref", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads")
+	at := map[string]string{}
+	for l := range strings.SplitSeq(out, "\n") {
+		name, sha, _ := strings.Cut(l, " ")
+		at[name] = sha
+	}
+	return at, err
 }
 
 func add(file, text string) error {

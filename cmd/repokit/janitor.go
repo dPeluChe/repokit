@@ -5,7 +5,6 @@ import (
 	"os"
 	"slices"
 
-	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/janitor"
 	"github.com/dPeluChe/repokit/internal/report"
 )
@@ -29,59 +28,37 @@ func clearBranches(root string, all, apply bool) error {
 		fmt.Println("ok    nothing to clean")
 		return nil
 	}
-	branches, folders, gone := 0, []string{}, false
 	for fate, title := range fates {
 		var lines []string
 		for _, i := range r.Items {
-			if int(i.Fate) != fate {
-				continue
-			}
-			lines = append(lines, line(i))
-			switch {
-			case i.Fate != janitor.Done:
-			case i.Gone:
-				gone = true
-			case i.Folder != "":
-				folders = append(folders, "git worktree remove "+gitx.Quote(i.Folder))
-			default:
-				branches++
+			if int(i.Fate) == fate {
+				lines = append(lines, line(i))
 			}
 		}
-		if len(lines) == 0 {
-			continue
+		if len(lines) > 0 {
+			slices.Sort(lines)
+			group(title, len(lines), lines, all)
 		}
-		slices.Sort(lines)
-		most := maxSome
-		if all {
-			most = len(lines)
-		}
-		fmt.Printf("\n%s (%d)\n", title, len(lines))
-		report.List(os.Stdout, lines, most)
 	}
-	if branches+len(folders) > 0 || gone {
-		fmt.Println()
-	}
-	if gone {
-		folders = append(folders, "git worktree prune   # forgets the folders that are gone")
-	}
-	if len(folders) > 0 {
-		fmt.Println("These worktrees can go, with the files that git ignores in them. Their branches show up in the next run:")
+	if folders := r.Commands(); len(folders) > 0 {
+		fmt.Println("\nThese worktrees can go, with the files that git ignores in them. Their branches show up in the next run:")
 		report.List(os.Stdout, folders, len(folders))
 	}
-	if branches == 0 {
+	some := r.Deletable()
+	if len(some) == 0 {
 		return nil
 	}
 	if !apply {
-		fmt.Printf("Nothing changed. `repokit janitor --apply` deletes the %d branches whose work is in the main branch, only in this clone\n", branches)
+		fmt.Printf("\nNothing changed. `repokit janitor --apply` deletes, only in this clone, the branches whose work is in the main branch: %d\n", len(some))
 		return nil
 	}
-	n, undo, failed, err := janitor.Delete(root, r.Items)
+	undo, failed, err := janitor.Delete(root, some)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("deleted %d branches. To bring one back, its line is in %s\n", n, undo)
+	fmt.Printf("\nDeleted branches: %d. To bring one back, its line is in %s\n", len(some)-len(failed), undo)
 	if len(failed) > 0 {
-		fmt.Printf("%d could not be deleted:\n", len(failed))
+		fmt.Printf("Not deleted: %d\n", len(failed))
 		report.List(os.Stdout, failed, len(failed))
 	}
 	return nil

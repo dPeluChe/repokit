@@ -67,6 +67,7 @@ func TestJanitorBranches(t *testing.T) {
 	b.must("git", "branch", "review-copy", squashed)
 	b.must("git", "branch", "fix/inside")
 	b.must("git", "branch", "prod")
+	b.must("git", "tag", "fix/squashed") // the same name as the branch
 	b.must("git", "branch", "stack")
 	prs := []string{
 		pr(1, "MERGED", "fix/squashed", squashed, "main"), pr(2, "MERGED", "fix/moved", "0000000000000000000000000000000000000000", "main"),
@@ -81,10 +82,10 @@ func TestJanitorBranches(t *testing.T) {
 		"lose something (4)", "fix/moved  it has commits that PR #2 did not merge", "fix/closed  PR #5 was closed without a merge",
 		"fix/epic  PR #6 went into epic, not into main", "fix/lonely  commits in no PR and not in main: 1",
 		"they stay (3)", "fix/open  PR #4 is open", "prod  by its name, a deploy reads it", "stack  PR #4 is open against it",
-		"Nothing changed", "deletes the 4 branches")
+		"Nothing changed", "main branch: 4")
 	b.says(b.must("git", "branch"), "fix/squashed", "fix/inside")
 
-	b.says(b.must("repokit", "janitor", "--apply"), "deleted 4 branches", "deleted-branches.txt")
+	b.says(b.must("repokit", "janitor", "--apply"), "Deleted branches: 4.", "deleted-branches.txt")
 	left := b.must("git", "branch", "--format=%(refname:short)")
 	if want := "fix/closed\nfix/epic\nfix/lonely\nfix/moved\nfix/open\nmain\nprod\nstack\n"; left != want {
 		t.Errorf("left:\n%s", left)
@@ -103,7 +104,7 @@ func TestJanitorWithoutGitHub(t *testing.T) {
 	b.gh()
 	out := b.must("repokit", "janitor")
 	b.says(out, "pull requests could not be read", "fix/squashed  commits that are not in main: 1, and its PR is unknown", "main branch (1)", "fix/inside")
-	b.says(b.must("repokit", "janitor", "--apply"), "deleted 1 branches")
+	b.says(b.must("repokit", "janitor", "--apply"), "Deleted branches: 1.")
 	b.must("git", "rev-parse", "--verify", "refs/heads/fix/squashed")
 	b.fails([]string{"unexpected"}, "repokit", "janitor", "--aply")
 }
@@ -119,16 +120,16 @@ func TestJanitorWorktrees(t *testing.T) {
 	b.must("git", "worktree", "add", "-q", "--detach", at("detached"))
 	b.must("git", "worktree", "lock", at("locked"))
 	put := func(name, file string) {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(at(name), file)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(at(name), file), []byte("x\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		c := *b
+		c.dir = at(name)
+		c.write(file, "x\n")
 	}
-	put("free", "node_modules/x.js")
+	b.must("git", "config", "--global", "status.showUntrackedFiles", "no") // it must not hide what would be lost
+	put("free", "node_modules/x/.env")
+	put("free", ".env.example")
 	put("edited", "a.txt")
-	put("new", "notes.txt")
+	put("new", "notes/a.txt")
+	put("new", "notes/b.txt")
 	put("env", "apps/web/.env.local")
 	for _, name := range []string{"free", "edited", "new", "env", "detached"} {
 		b.untouched(at(name))
@@ -140,7 +141,7 @@ func TestJanitorWorktrees(t *testing.T) {
 	out := b.must("repokit", "janitor")
 	b.says(out, "7 branches and 8 extra worktrees", "main branch (3)",
 		"wt-free (free)  every commit is in main", "wt-detached  every commit is in main", "wt-gone (gone)  its folder is gone; the commits: every commit is in main",
-		"wt-edited (edited)  files changed and not committed: 1", "wt-new (new)  new files that are not in git: 1",
+		"wt-edited (edited)  files changed and not committed: 1", "wt-new (new)  new files that are not in git: 2",
 		"wt-env (env)  apps/web/.env.local would go with it", "wt-recent (recent)  used today", "wt-locked (locked)  locked",
 		"git worktree remove '"+at("free")+"'", "git worktree remove '"+at("detached")+"'", "git worktree prune")
 	b.silent(out, "remove '"+at("env"), "remove '"+at("gone"), "--apply")
@@ -150,4 +151,16 @@ func TestJanitorWorktrees(t *testing.T) {
 	c := *b
 	c.dir = at("free")
 	b.silent(c.must("repokit", "janitor"), "wt-free", " free ")
+}
+
+func TestJanitorSaysWhatGitDidNotDelete(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "x")
+	b.must("git", "branch", "fix/one")
+	b.must("git", "branch", "fix/two")
+	b.gh()
+	// a lock is what another git leaves while it writes that branch
+	b.write(".git/refs/heads/fix/two.lock", "")
+	b.says(b.must("repokit", "janitor", "--apply"), "Deleted branches: 1.", "Not deleted: 1", "fix/two  ")
+	b.silent(b.must("git", "branch"), "fix/one")
 }

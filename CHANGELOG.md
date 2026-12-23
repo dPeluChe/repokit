@@ -3,8 +3,8 @@
 ## Unreleased
 
 - `repokit janitor` sorts the local branches and extra worktrees of a clone: already in the main branch, also
-  after a squash; could lose work, and why; in use. `--apply` deletes the first ones and writes down how to bring
-  each one back.
+  after a squash if `gh` is logged in; could lose work, and why; in use. `--apply` deletes the first ones and writes down how to bring
+  each one back. The guard names it when it stops a `git branch -D`.
 
 ## 0.2.4 (2026-12-23)
 

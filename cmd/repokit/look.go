@@ -42,6 +42,16 @@ func docs(root string) error {
 
 const maxSome = 20
 
+// group prints one part of a list; a line can stand for several of the n.
+func group(title string, n int, lines []string, all bool) {
+	most := maxSome
+	if all {
+		most = len(lines)
+	}
+	fmt.Printf("\n%s (%d)\n", title, n)
+	report.List(os.Stdout, lines, most)
+}
+
 var whyOrphan = []string{
 	tree.Nobody:   "Nobody names them",
 	tree.NotCode:  "Code that only a test or a doc names",
@@ -75,10 +85,6 @@ func orphans(root string, all bool) error {
 		fmt.Println("ok    somebody names every file")
 		return nil
 	}
-	most := maxSome
-	if all {
-		most = len(r.Orphans)
-	}
 	var files []string
 	for _, o := range r.Orphans {
 		files = append(files, o.File)
@@ -87,8 +93,7 @@ func orphans(root string, all bool) error {
 	for why, title := range whyOrphan {
 		found := slices.DeleteFunc(slices.Clone(r.Orphans), func(o tree.Orphan) bool { return int(o.Why) != why })
 		if len(found) > 0 {
-			fmt.Printf("\n%s (%d)\n", title, len(found))
-			report.List(os.Stdout, describe(found, days, all), most)
+			group(title, len(found), describe(found, days, all), all)
 		}
 	}
 	fmt.Print(howToDecide)

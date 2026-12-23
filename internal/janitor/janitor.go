@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/hooks"
 )
 
 // Fate is what to do with one of them. Every doubt lands in Decide: a wrong Done loses work.
@@ -31,6 +32,12 @@ type Item struct {
 	Fate                Fate
 	Why                 string
 	Days                int
+	ahead               string // commits that the main branch does not have
+}
+
+func (i Item) as(f Fate, why string, args ...any) Item {
+	i.Fate, i.Why = f, fmt.Sprintf(why, args...)
+	return i
 }
 
 // Report is the whole clone; Note says what could not be looked up.
@@ -42,10 +49,8 @@ type Report struct {
 }
 
 const (
-	day     = 24 * time.Hour
-	inUse   = 4 // days: an agent session that comes back tomorrow still finds its folder
-	fields  = "%(refname:short)%1f%(objectname)%1f%(committerdate:unix)"
-	between = "\x1f"
+	day   = 24 * time.Hour
+	inUse = 4 // days: an agent session that comes back tomorrow still finds its folder
 )
 
 // Names that a deploy reads: often merged in full, and never finished.
@@ -53,16 +58,13 @@ var environment = regexp.MustCompile(`^(main|master|trunk|dev|develop|developmen
 
 type clone struct {
 	root, base, main string
-	prs              map[string][]pull
-	heads            map[string][]pull
+	prs, heads       map[string][]pull // by branch and by last commit; nil when GitHub did not answer
 	bases            map[string]int
-	known            bool
-	merged           map[string]bool
 }
 
 // Read changes nothing, not even the index of a worktree.
 func Read(root string) (r Report, err error) {
-	c := clone{root: root, base: gitx.DefaultBranch(root), merged: map[string]bool{}}
+	c := clone{root: root, base: gitx.DefaultBranch(root)}
 	if c.base == "" {
 		return r, errors.New("no main or master branch to compare with")
 	}
@@ -72,61 +74,79 @@ func Read(root string) (r Report, err error) {
 	if err != nil {
 		return r, err
 	}
-	out, err := gitx.Run(root, "for-each-ref", "--format="+fields, "refs/heads")
+	out, err := gitx.Run(root, "for-each-ref", "--format=%(refname:lstrip=2) %(objectname) %(committerdate:unix) %(ahead-behind:"+c.base+")", "refs/heads")
 	if err != nil {
 		return r, err
-	}
-	in, err := gitx.Run(root, "for-each-ref", "--merged", c.base, "--format=%(refname:short)", "refs/heads")
-	if err != nil {
-		return r, err
-	}
-	for b := range strings.SplitSeq(in, "\n") {
-		c.merged[b] = true
 	}
 	r.Note = c.pulls()
 
 	at := map[string]worktree{}
-	for i, t := range trees {
-		here := i == 0 || t.folder == root
+	for _, t := range trees {
 		if t.branch != "" {
 			at[t.branch] = t
 		}
-		if !here {
-			r.Trees++
-		}
-		if here || t.branch != "" {
+		if t.here {
 			continue
 		}
-		item := c.judge(Item{SHA: t.sha, Folder: t.folder, Days: age(gitx.Run(root, "log", "-1", "--format=%ct", t.sha))})
-		r.Items = append(r.Items, t.judge(item))
+		r.Trees++
+		if t.branch == "" {
+			when, _ := gitx.Run(root, "log", "-1", "--format=%ct", t.sha)
+			ahead, _ := gitx.Run(root, "rev-list", "--count", c.base+".."+t.sha)
+			r.Items = append(r.Items, t.judge(c.judge(Item{SHA: t.sha, Folder: t.folder, Days: age(when), ahead: ahead})))
+		}
 	}
 	for l := range strings.SplitSeq(out, "\n") {
-		f := strings.Split(l, between)
-		if len(f) != 3 || f[0] == c.main {
-			continue
-		}
-		t, checkedOut := at[f[0]]
-		if checkedOut && (t.folder == trees[0].folder || t.folder == root) {
+		f := strings.Fields(l) // name, commit, date, ahead, behind
+		if len(f) != 5 || f[0] == c.main || at[f[0]].here {
 			continue
 		}
 		r.Branches++
-		item := c.judge(Item{Branch: f[0], SHA: f[1], Days: age(f[2], nil)})
-		if checkedOut {
-			item.Folder = t.folder
-			item = t.judge(item)
+		item := c.judge(Item{Branch: f[0], SHA: f[1], Folder: at[f[0]].folder, Days: age(f[2]), ahead: f[3]})
+		if item.Folder != "" {
+			item = at[f[0]].judge(item)
 		}
 		r.Items = append(r.Items, item)
 	}
 	return r, nil
 }
 
-func age(unix string, err error) int {
-	s, bad := strconv.ParseInt(unix, 10, 64)
-	if err != nil || bad != nil {
+// Deletable is what Delete takes: finished, and not in any worktree.
+func (r Report) Deletable() (some []Item) {
+	for _, i := range r.Items {
+		if i.Fate == Done && i.Folder == "" {
+			some = append(some, i)
+		}
+	}
+	return some
+}
+
+// Commands are for the person to run: a folder can hold files that git does not have.
+func (r Report) Commands() (lines []string) {
+	prune := false
+	for _, i := range r.Items {
+		switch {
+		case i.Fate != Done || i.Folder == "":
+		case i.Gone:
+			prune = true
+		default:
+			lines = append(lines, "git worktree remove "+gitx.Quote(i.Folder))
+		}
+	}
+	if prune {
+		lines = append(lines, "git worktree prune   # forgets the folders that are gone")
+	}
+	return lines
+}
+
+func age(unix string) int {
+	s, err := strconv.ParseInt(unix, 10, 64)
+	if err != nil {
 		return 0
 	}
-	return int(time.Since(time.Unix(s, 0)) / day)
+	return daysSince(time.Unix(s, 0))
 }
+
+func daysSince(t time.Time) int { return int(time.Since(t) / day) }
 
 // Ago says the days as a person would.
 func Ago(days int) string {
@@ -141,52 +161,44 @@ func Ago(days int) string {
 
 // judge looks at the commits: would they still be somewhere?
 func (c clone) judge(i Item) Item {
-	say := func(f Fate, why string, args ...any) Item {
-		i.Fate, i.Why = f, fmt.Sprintf(why, args...)
-		return i
-	}
 	prs := c.prs[i.Branch]
 	if len(prs) == 0 {
 		prs = c.heads[i.SHA] // a copy with another name, or a worktree without a branch
 	}
 	for _, p := range prs {
 		if p.State == open {
-			return say(Stays, "PR #%d is open", p.Number)
+			return i.as(Stays, "PR #%d is open", p.Number)
 		}
 	}
 	if environment.MatchString(i.Branch) {
-		return say(Stays, "by its name, a deploy reads it")
+		return i.as(Stays, "by its name, a deploy reads it")
 	}
 	if n := c.bases[i.Branch]; n > 0 {
-		return say(Stays, "PR #%d is open against it", n)
+		return i.as(Stays, "PR #%d is open against it", n)
 	}
-	if c.merged[i.Branch] || i.Branch == "" && c.within(i.SHA, c.base) {
-		return say(Done, "every commit is in %s", c.main)
+	if i.ahead == "0" {
+		return i.as(Done, "every commit is in %s", c.main)
 	}
 	for _, p := range prs {
 		if p.State == merged && p.Base == c.main && (p.SHA == i.SHA || c.within(i.SHA, p.SHA)) {
-			return say(Done, "PR #%d merged", p.Number)
+			return i.as(Done, "PR #%d merged", p.Number)
 		}
 	}
 	for _, p := range prs {
 		switch {
 		case p.State == merged && p.Base != c.main:
-			return say(Decide, "PR #%d went into %s, not into %s", p.Number, p.Base, c.main)
+			return i.as(Decide, "PR #%d went into %s, not into %s", p.Number, p.Base, c.main)
 		case p.State == merged:
-			return say(Decide, "it has commits that PR #%d did not merge", p.Number)
+			return i.as(Decide, "it has commits that PR #%d did not merge", p.Number)
 		}
 	}
 	if len(prs) > 0 {
-		return say(Decide, "PR #%d was closed without a merge", prs[0].Number)
+		return i.as(Decide, "PR #%d was closed without a merge", prs[0].Number)
 	}
-	n, err := gitx.Run(c.root, "rev-list", "--count", c.base+".."+i.SHA)
-	if err != nil {
-		return say(Decide, "its commits could not be read")
+	if c.prs == nil {
+		return i.as(Decide, "commits that are not in %s: %s, and its PR is unknown", c.main, i.ahead)
 	}
-	if !c.known {
-		return say(Decide, "commits that are not in %s: %s, and its PR is unknown", c.main, n)
-	}
-	return say(Decide, "commits in no PR and not in %s: %s", c.main, n)
+	return i.as(Decide, "commits in no PR and not in %s: %s", c.main, i.ahead)
 }
 
 func (c clone) within(sha, of string) bool {
@@ -196,6 +208,7 @@ func (c clone) within(sha, of string) bool {
 
 type worktree struct {
 	folder, branch, sha string
+	here                bool // the main one, or the one the person stands in
 	locked, gone        bool
 }
 
@@ -205,7 +218,7 @@ func worktrees(root string) (all []worktree, err error) {
 	for _, l := range lines {
 		key, value, _ := strings.Cut(l, " ")
 		if key == "worktree" {
-			all = append(all, worktree{folder: value})
+			all = append(all, worktree{folder: value, here: len(all) == 0 || value == root})
 			continue
 		}
 		t := &all[len(all)-1]
@@ -225,50 +238,38 @@ func worktrees(root string) (all []worktree, err error) {
 
 // judge looks at the folder: what only exists there wins over what its commits say.
 func (t worktree) judge(i Item) Item {
-	stop := func(f Fate, why string) Item {
-		i.Fate, i.Why = f, why
-		return i
-	}
 	if t.locked {
-		return stop(Stays, "locked")
+		return i.as(Stays, "locked")
 	}
 	if t.gone {
 		i.Gone = true
-		return stop(i.Fate, "its folder is gone; the commits: "+i.Why)
+		return i.as(i.Fate, "its folder is gone; the commits: %s", i.Why)
 	}
-	out, err := gitx.Run(t.folder, "--no-optional-locks", "status", "--porcelain")
-	if err != nil {
-		return stop(Decide, "its files could not be read")
-	}
-	// status folds a folder of ignored files into one line, and a .env inside is not seen
-	env, err := gitx.Files(t.folder, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
-		":(glob)**/.env*", ":(exclude,glob)**/node_modules/**")
-	if err != nil {
-		return stop(Decide, "its files could not be read")
-	}
-	edits, untracked := 0, 0
-	for l := range strings.SplitSeq(out, "\n") {
-		switch {
-		case l == "":
-		case strings.HasPrefix(l, "??"):
-			untracked++
-		default:
-			edits++
-		}
-	}
+	edits, err := gitx.Files(t.folder, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=no")
+	added, err2 := gitx.NewFiles(t.folder)
+	env, err3 := t.env()
 	switch days := t.lastUse(); {
-	case edits > 0:
-		return stop(Stays, fmt.Sprintf("files changed and not committed: %d", edits))
+	case errors.Join(err, err2, err3) != nil:
+		return i.as(Decide, "its files could not be read")
+	case len(edits) > 0:
+		return i.as(Stays, "files changed and not committed: %d", len(edits))
 	case i.Fate == Stays:
 		return i
 	case days < inUse:
-		return stop(Stays, "used "+Ago(days))
-	case untracked > 0:
-		return stop(Decide, fmt.Sprintf("new files that are not in git: %d; the commits: %s", untracked, i.Why))
+		return i.as(Stays, "used %s", Ago(days))
+	case len(added) > 0:
+		return i.as(Decide, "new files that are not in git: %d; the commits: %s", len(added), i.Why)
 	case len(env) > 0:
-		return stop(Decide, env[0]+" would go with it; the commits: "+i.Why)
+		return i.as(Decide, "%s would go with it; the commits: %s", env[0], i.Why)
 	}
 	return i
+}
+
+// env lists the ignored .env files. .envrc is not one for the commit hook, but it can hold keys.
+func (t worktree) env() ([]string, error) {
+	files, err := gitx.Files(t.folder, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+		":(glob)**/.env*", ":(exclude,glob)**/node_modules/**")
+	return slices.DeleteFunc(files, func(f string) bool { return !hooks.IsEnv(f) && filepath.Base(f) != ".envrc" }), err
 }
 
 // lastUse is the last time git wrote for that folder: a commit, a checkout or a status.
@@ -277,14 +278,14 @@ func (t worktree) lastUse() int {
 	if err != nil {
 		return 0
 	}
-	days := []int{}
+	var last time.Time
 	for _, f := range []string{"index", "HEAD", "logs/HEAD"} {
-		if info, err := os.Stat(filepath.Join(git, f)); err == nil {
-			days = append(days, int(time.Since(info.ModTime())/day))
+		if info, err := os.Stat(filepath.Join(git, f)); err == nil && info.ModTime().After(last) {
+			last = info.ModTime()
 		}
 	}
-	if len(days) == 0 {
+	if last.IsZero() {
 		return 0
 	}
-	return slices.Min(days)
+	return daysSince(last)
 }
