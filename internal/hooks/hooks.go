@@ -60,7 +60,7 @@ func (h Hook) PreCommit() error {
 	if cfg == nil {
 		return nil
 	}
-	return h.checks(cfg, cfg.Commit, files, false, nil)
+	return h.checks(cfg, cfg.Commit, files, nil)
 }
 
 func (h Hook) CommitMsg(file string) error {
@@ -100,7 +100,7 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 		h.say("only .md files in this push: checks skipped")
 		return nil
 	}
-	return h.checks(cfg, cfg.Push, files, true, func() { h.sayWhatIsRead(pushes) })
+	return h.checks(cfg, cfg.Push, files, pushes)
 }
 
 // sayWhatIsRead: the checks read the folder, so what is not in the push can break or save them.
@@ -389,21 +389,20 @@ func (h Hook) firstToday(name string) bool {
 	return true
 }
 
-// checks calls before only when something is going to run. Commands nobody approved never run: a
-// commit goes on, because nothing leaves the machine yet.
-func (h Hook) checks(cfg *config.Config, names, files []string, push bool, before func()) error {
-	if len(names) == 0 {
-		return nil
-	}
+// checks has no pushes on a commit. Commands nobody approved never run: a commit goes on, because
+// nothing leaves the machine yet.
+func (h Hook) checks(cfg *config.Config, names, files []string, pushes []gitx.Push) error {
 	var cs []config.Check
 	for _, n := range names {
 		c, _ := cfg.Find(n)
 		cs = append(cs, c)
 	}
-	cs, _ = config.Needed(cs, files)
-	if len(cs) > 0 && !Trusted(h.Root, cfg) {
+	if cs, _ = config.Needed(cs, files); len(cs) == 0 {
+		return nil
+	}
+	if !Trusted(h.Root, cfg) {
 		why := fmt.Sprintf("%s did NOT run: nobody approved the commands in %s for this clone, or they changed", strings.Join(config.Names(cs), ", "), config.File)
-		if !push {
+		if len(pushes) == 0 {
 			h.say("%s. Read them, then run `repokit trust`", why)
 			return nil
 		}
@@ -411,8 +410,8 @@ func (h Hook) checks(cfg *config.Config, names, files []string, push bool, befor
 		fmt.Fprintln(h.Out, "Read them, then run `repokit trust` and push again. If somebody else changed them, ask the person first.")
 		return ErrBlocked
 	}
-	if before != nil && len(cs) > 0 {
-		before()
+	if len(pushes) > 0 {
+		h.sayWhatIsRead(pushes)
 	}
 	if !runner.Run(h.Out, h.Root, cs, false) {
 		return ErrBlocked

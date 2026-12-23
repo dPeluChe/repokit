@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (2026-12-23)
 
 - A push stops when this clone has not approved the commands of `.repokit.yml`, or they changed: read them, run
   `repokit trust` and push again. It used to go out without the checks, with a warning. A commit still goes on.

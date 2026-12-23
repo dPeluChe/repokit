@@ -18,6 +18,9 @@ var Events = []string{"pre-commit", "commit-msg", "pre-push"}
 
 const trustKey = "repokit.trusted"
 
+// Untrusted is what the hooks do with commands nobody approved in this clone.
+const Untrusted = "a commit skips them and a push that needs them stops"
+
 // Trusted lives in the clone's own git config, which a repository cannot ship: a global
 // hook must not run commands from a repo somebody just cloned, or that a pull changed. Each
 // approved set of commands stays, so two branches do not ask in turns.
@@ -39,7 +42,7 @@ func Waiting(root string, cfg *config.Config) string {
 	if _, on := Installed("pre-push"); !on || len(cfg.Quick()) == 0 || Trusted(root, cfg) { // CI has no hooks
 		return ""
 	}
-	return "this clone has not approved the commands in " + config.File + ", or they changed: a commit skips them and a push that needs them stops. Read them, then run `repokit trust`"
+	return "this clone has not approved the commands in " + config.File + ", or they changed: " + Untrusted + ". Read them, then run `repokit trust`"
 }
 
 func commands(cfg *config.Config) string {
