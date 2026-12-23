@@ -126,6 +126,9 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	} else if locked(root) && len(cfg.Only) == 0 {
 		return nil, nil, errors.New("this workspace root is locked by lefthook and " + config.File + " has no `only`: add it first")
 	}
+	if doc := declared(root); doc != "" && !locked(root) {
+		p.notes = append(p.notes, "the preship config in "+doc+" still has commands, and "+config.File+" is the one that counts: take them out of there; keep the rest, such as merge_policy")
+	}
 	// lefthook reads more names than the two flowkit wrote
 	lefthookStays := slices.ContainsFunc(otherConfigs, func(f string) bool { return detect.Exists(root, f) })
 	for _, f := range lefthookFiles {

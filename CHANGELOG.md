@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A push says when uncommitted files were there for its checks: they read the folder, not the commits.
+- `repokit doctor` proves that a push with a failing check is stopped, and `doctor --lint` also looks at the
+  kinds of file that only live in `scripts/` or `tests/`, and says when the lint reads a JavaScript or
+  TypeScript file and applies no rule to it.
+- `repokit clean` says when the preship config still has the commands that moved to `.repokit.yml`.
+- `repokit feedback` takes along what repokit had just stopped once, and only while it still fails.
+- `repokit update` leaves alone an agent whose guard a person took out.
+
 ## 0.2.2 (2026-12-23)
 
 - `repokit prompt [folder]` replaces `repokit setup`, which still works. It prints the whole job for an agent

@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,22 +27,23 @@ import (
 
 const probeName = "repokit_lint_probe"
 
-// language is what one linter takes: its files, the ones no lint is expected to read, and the
-// part of the code, one in `main`, from which a lint has to see it.
+// language is what one linter takes: its files, the ones no lint is expected to read, the
+// helpers it may leave out, and the part of the code, one in `main`, from which it has to see it.
 type language struct {
-	files, skip *regexp.Regexp
-	main        int
+	files, skip, aside *regexp.Regexp
+	main               int
 }
 
 var (
-	built     = `(?i)(^|/)(dist|public|_?generated)/|(^|/)\.`
-	aside     = regexp.MustCompile(built + `|(^|/)(tests?|__tests__|scripts)/`)
+	built     = regexp.MustCompile(`(?i)(^|/)(dist|public|_?generated)/|(^|/)\.`)
+	aside     = regexp.MustCompile(`(?i)(^|/)(tests?|__tests__|scripts)/`)
+	none      = regexp.MustCompile(`$^`)
 	languages = []language{
-		{regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte)$`), regexp.MustCompile(aside.String() + `|\.d\.ts$|\.(test|spec|config|min)\.`), 10},
-		{regexp.MustCompile(`\.py$`), aside, 10},
-		{regexp.MustCompile(`\.go$`), aside, 10},
-		{regexp.MustCompile(`\.swift$`), regexp.MustCompile(aside.String() + `|(^|/)Package\.swift$`), 10},
-		{regexp.MustCompile(`\.(sh|bash)$`), regexp.MustCompile(built), 2}, // as in detect: helper scripts are not the project
+		{regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte)$`), regexp.MustCompile(built.String() + `|\.d\.ts$|\.(test|spec|config|min)\.`), aside, 10},
+		{regexp.MustCompile(`\.py$`), built, aside, 10},
+		{regexp.MustCompile(`\.go$`), built, aside, 10},
+		{regexp.MustCompile(`\.swift$`), regexp.MustCompile(built.String() + `|(^|/)Package\.swift$`), aside, 10},
+		{regexp.MustCompile(`\.(sh|bash)$`), built, none, 2}, // as in detect: helper scripts are not the project
 	}
 )
 
@@ -67,11 +67,26 @@ func broken(ext string) string {
 	return "const = ;\n"
 }
 
+// sloppy parses, and breaks a rule that every set of recommended ones has: ESLint reads .js and
+// .mjs also when the config of the project has no rules for them.
+func sloppy(ext string) string {
+	const code = "debugger;\nif (repokitProbe = 2) {}\n"
+	switch ext {
+	case ".astro":
+		return "---\n" + code + "---\n<div></div>\n"
+	case ".vue", ".svelte":
+		return "<script>\n" + code + "</script>\n"
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
+		return code
+	}
+	return ""
+}
+
 // plant is a kind of file that a lint should see, and the folder that has most of them.
 type plant struct {
 	ext, dir string
 	files    int
-	side     bool // a small part of the code: worth a note, not a failure
+	side     bool // a small part of the code, or only helpers: worth a note, not a failure
 }
 
 // plants looks at the files of each `when` on its own, so every package of a monorepo gets its
@@ -116,8 +131,8 @@ func plants(files, whens []string) (out []plant) {
 }
 
 func (l language) plants(files []string, total int) (out []plant) {
-	dirs := map[string]map[string]int{}
-	all, count := 0, map[string]int{}
+	main, helpers := map[string]map[string]int{}, map[string]map[string]int{} // files by ext and folder
+	all := 0
 	for _, f := range files {
 		if !l.files.MatchString(f) {
 			continue
@@ -126,18 +141,34 @@ func (l language) plants(files []string, total int) (out []plant) {
 		if l.skip.MatchString(f) {
 			continue
 		}
-		ext := path.Ext(f)
-		if dirs[ext] == nil {
-			dirs[ext] = map[string]int{}
+		in, ext := main, path.Ext(f)
+		if l.aside.MatchString(f) {
+			in = helpers
 		}
-		dirs[ext][path.Dir(f)]++
-		count[ext]++
+		if in[ext] == nil {
+			in[ext] = map[string]int{}
+		}
+		in[ext][path.Dir(f)]++
 	}
-	for _, ext := range slices.Sorted(maps.Keys(dirs)) {
-		most := slices.MaxFunc(slices.Sorted(maps.Keys(dirs[ext])), func(a, b string) int { return cmp.Compare(dirs[ext][a], dirs[ext][b]) })
-		out = append(out, plant{ext, most, count[ext], all*l.main < total})
+	for _, ext := range slices.Sorted(maps.Keys(main)) {
+		out = append(out, most(ext, main[ext], all*l.main < total))
+	}
+	for _, ext := range slices.Sorted(maps.Keys(helpers)) {
+		if main[ext] == nil {
+			out = append(out, most(ext, helpers[ext], true))
+		}
 	}
 	return out
+}
+
+func most(ext string, dirs map[string]int, side bool) plant {
+	p := plant{ext: ext, side: side}
+	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
+		if p.files += dirs[dir]; dirs[dir] > dirs[p.dir] {
+			p.dir = dir
+		}
+	}
+	return p
 }
 
 // Lint plants a broken file next to the real ones of each kind and runs the repo's own lint:
@@ -184,8 +215,8 @@ func Lint(out io.Writer, root, version string) (err error) {
 		}
 	}()
 	name := func(i int) string { return fmt.Sprintf("%s_%d%s", probeName, i, found[i].ext) } // a log may leave the folder out
-	for i, k := range found {
-		p := filepath.Join(root, k.dir, name(i))
+	put := func(dir, name, text string) error {
+		p := filepath.Join(root, dir, name)
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // never over a file that is there
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("%s is already there, maybe from a run that was killed: look at it and delete it", p)
@@ -194,9 +225,17 @@ func Lint(out io.Writer, root, version string) (err error) {
 			return err
 		}
 		planted = append(planted, p)
-		_, err = f.WriteString(broken(k.ext))
-		if err := errors.Join(err, f.Close()); err != nil {
+		_, err = f.WriteString(text)
+		return errors.Join(err, f.Close())
+	}
+	for i, k := range found {
+		if err := put(k.dir, name(i), broken(k.ext)); err != nil {
 			return err
+		}
+		if text := sloppy(k.ext); text != "" {
+			if err := put(k.dir, "rules_"+name(i), text); err != nil {
+				return err
+			}
 		}
 	}
 	index, done, err := gitx.WithNewFiles(root) // a lint may ask git for its files
@@ -221,15 +260,22 @@ func Lint(out io.Writer, root, version string) (err error) {
 	if ctx.Err() != nil {
 		return errors.New("stopped")
 	}
+	named := func(file string) bool {
+		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).Match(log)
+	}
 	r := &proof{out: out}
 	for i, k := range found {
 		where := k.dir + "/"
 		if k.dir == "." {
 			where = "the root"
 		}
-		seen := regexp.MustCompile(regexp.QuoteMeta(name(i)) + `([^\w]|$)`).Match(log)
+		seen := named(name(i))
 		if !seen && k.side {
-			r.note(k.ext, fmt.Sprintf("not linted in %s: %d files, a small part of the code", where, k.files))
+			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code", where, k.files))
+			continue
+		}
+		if seen && sloppy(k.ext) != "" && !named("rules_"+name(i)) {
+			r.note(k.ext, fmt.Sprintf("only the syntax: in %s, no rule complained about `debugger` and an unknown name. Its config may have no rules for %s, unless it stops at the first error", where, k.ext))
 			continue
 		}
 		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`")

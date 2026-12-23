@@ -24,6 +24,7 @@ func TestPlants(t *testing.T) {
 			want: []plant{
 				{".astro", "src", 1, false}, // one file, but of the main language
 				{".tsx", "src/ui", 30, false},
+				{".ts", "scripts", 1, true}, // helpers a lint may leave out, but it has to say so
 				{".py", ".", 1, true},
 				{".go", "internal", 5, false},
 				{".sh", "scripts", 3, true},
@@ -43,6 +44,10 @@ func TestPlants(t *testing.T) {
 		"scripts of a language with no probe": {
 			files: append(many(20, "src/%d.rs"), "a.sh"),
 			want:  []plant{{".sh", ".", 1, true}},
+		},
+		"only helpers": {
+			files: append(many(3, "scripts/%d.mjs"), "src/a.ts", "eslint.config.js", "tests/b.mjs", "tests/c.ts"),
+			want:  []plant{{".ts", "src", 1, false}, {".mjs", "scripts", 4, true}},
 		},
 		"patterns that overlap": {
 			files: []string{"api/src/a.go", "go.mod"},

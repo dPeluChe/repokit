@@ -108,7 +108,22 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if !slices.Contains(gitx.Resolve(h.Root, tips), head) {
 		h.say("pushing %s, which is not checked out: the checks run on the files you have now", pushes[0].LocalRef)
 	}
+	h.sayUncommitted()
 	return h.checks(cfg, cfg.Push, files)
+}
+
+// sayUncommitted: the checks read the folder, so what is not committed can break or save them.
+func (h Hook) sayUncommitted() {
+	loose, err := h.uncommitted()
+	loose = slices.DeleteFunc(loose, func(f string) bool { return config.OnlyDocs([]string{f}) })
+	if err != nil || len(loose) == 0 {
+		return
+	}
+	what := loose[0]
+	if n := len(loose) - 1; n > 0 {
+		what += fmt.Sprintf(" and %d more", n)
+	}
+	h.say("not in this push, but the checks read it too and can pass or fail because of it: %s", what)
 }
 
 // guardStaged looks at what the next commit adds. In a merge, that is what neither side

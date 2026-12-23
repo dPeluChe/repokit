@@ -35,8 +35,8 @@ before a PR.
 const limits = `
 Limits of this job:
   - Work in a branch of its own, from the main branch. If there is uncommitted work, stop and ask
-  - Change only .repokit.yml, what ` + "`repokit clean`" + ` takes out and, if step 2 needs it, the list of old
-    lint errors. The errors themselves, docs and unused files: list them, do not fix them here
+  - Change only .repokit.yml, what ` + "`repokit clean`" + ` takes out or tells you to and, if step 2 needs it,
+    the list of old lint errors. The errors themselves, docs and unused files: list them, do not fix them here
   - When a hook blocks, fix the cause or stop and ask. Never go around it
   - Open the PR and leave the merge to the person
 `

@@ -178,6 +178,8 @@ func remember(root string, out io.Writer, name string, do func(io.Writer) error)
 	err := do(io.MultiWriter(out, &text))
 	if errors.Is(err, hooks.ErrBlocked) {
 		feedback.Remember(root, name, text.String())
+	} else if err == nil {
+		feedback.Forget(root, name)
 	}
 	return err
 }

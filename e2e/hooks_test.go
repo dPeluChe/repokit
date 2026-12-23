@@ -84,11 +84,12 @@ func TestChecksOnCommitAndPush(t *testing.T) {
 	b.must("git", "commit", "-m", "fine")
 
 	b.write("lint-bad", "")
-	b.fails([]string{"FAIL lint  1 error", "  src/a.ts:4:2  error: no", "Full output: "}, "git", "push", "-u", "origin", "feat")
+	b.write("TODO.md", "")
+	b.fails([]string{"not in this push, but the checks read it too", ": lint-bad\n", "FAIL lint  1 error", "  src/a.ts:4:2  error: no", "Full output: "}, "git", "push", "-u", "origin", "feat")
 	b.must("rm", "lint-bad")
 	out = b.must("git", "push", "-u", "origin", "feat")
 	b.says(out, "repokit ok: lint in ", "note docs")
-	b.silent(out, "proof-ran")
+	b.silent(out, "proof-ran", "not in this push")
 
 	b.commit("api/x.ts", "let b = 1\n", "api")
 	b.fails([]string{"FAIL proof", "proof-ran"}, "git", "push")
