@@ -7,7 +7,7 @@
   kinds of file that only live in `scripts/` or `tests/`, and says when the lint reads a JavaScript or
   TypeScript file and applies no rule to it.
 - `repokit clean` says when the preship config still has the commands that moved to `.repokit.yml`.
-- `repokit feedback` takes along what repokit had just stopped once, and only while it still fails.
+- `repokit feedback` takes along what repokit had just stopped once, and not after the same command passed.
 - `repokit update` leaves alone an agent whose guard a person took out.
 
 ## 0.2.2 (2026-12-23)

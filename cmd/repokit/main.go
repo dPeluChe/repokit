@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -161,7 +162,7 @@ func run(args []string) error {
 	case "status":
 		return noMore(args, func() error { return status(root) })
 	case "run":
-		return remember(root, os.Stdout, "repokit run", func(w io.Writer) error { return runChecks(w, root, args) })
+		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args) })
 	case "gate":
 		rules := flag("--rules")
 		base := ""

@@ -68,6 +68,8 @@ func TestDoctor(t *testing.T) {
 	b := sandbox(t)
 	b.commit("a.txt", "x\n", "x")
 	b.says(b.must("repokit", "doctor"), "a planted token was blocked", "a planted .env was blocked", "without the agent signature", "failing check was stopped")
+	b.must("git", "config", "--global", "protocol.file.allow", "never") // it is about real remotes, not about this probe
+	b.says(b.must("repokit", "doctor"), "failing check was stopped")
 	b.must("git", "config", "hook.repokit-pre-push.enabled", "false")
 	b.fails([]string{"does not run repokit on pre-push"}, "repokit", "doctor")
 	b.must("repokit", "uninstall")

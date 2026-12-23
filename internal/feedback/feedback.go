@@ -143,11 +143,6 @@ func Add(e Entry) (int, error) {
 	} else if rule != "" {
 		return 0, fmt.Errorf("the text has a possible secret (%s): take it out and try again", rule)
 	}
-	if e.Blocked != "" {
-		if rule, err := secrets.Text("feedback.txt", e.Blocked); err != nil || rule != "" {
-			e.Blocked = ""
-		}
-	}
 	e.When = time.Now().Format(time.DateTime)
 	if root, err := gitx.Root("."); err == nil {
 		e.Repo, e.Clone = filepath.Base(root), name(root)
@@ -231,7 +226,8 @@ func Forget(root, command string) {
 
 const maxBlock = 12
 
-// LastBlock is what repokit stopped here in the last hour, cut to its first lines.
+// LastBlock is what repokit stopped here in the last hour, cut to its first lines. It is
+// empty when they may have a secret.
 func LastBlock(root string) string {
 	p, _ := gitx.Path(root, lastFile)
 	info, err := os.Stat(p)
@@ -243,5 +239,9 @@ func LastBlock(root string) string {
 	if len(lines) > maxBlock {
 		lines = append(lines[:maxBlock], "...")
 	}
-	return strings.Join(lines, "\n")
+	text := strings.Join(lines, "\n")
+	if rule, err := secrets.Text("feedback.txt", text); err != nil || rule != "" {
+		return ""
+	}
+	return text
 }

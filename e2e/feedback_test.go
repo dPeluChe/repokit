@@ -39,6 +39,22 @@ func TestFeedback(t *testing.T) {
 	b.says(b.must("repokit", "feedback", "list", "--all"), "not a secret", "done 20", "fixed in 1.0.1")
 }
 
+func TestFeedbackKeepsTheBlockItDoesNotTake(t *testing.T) {
+	b := sandbox(t)
+	b.write(".repokit.yml", "checks: {lint: exit 1, other: exit 0, leak: 'cat k.txt; exit 1'}\n")
+	b.fails(nil, "repokit", "run", "lint")
+	b.must("repokit", "run", "other")
+	b.says(b.must("repokit", "feedback", "the lint is wrong"), "With it goes what `repokit run lint`")
+
+	b.write("k.txt", "a.ts:1:1: error: "+token+"\n")
+	b.fails(nil, "repokit", "run", "leak")
+	b.silent(b.must("repokit", "feedback", "the lint printed something odd"), "With it goes")
+	if !b.has(".git/repokit/last-block.txt") {
+		t.Error("the only copy is gone")
+	}
+	b.silent(b.must("repokit", "feedback", "list"), token)
+}
+
 func TestFeedbackIsAThread(t *testing.T) {
 	app := sandbox(t)
 	app.commit("a.txt", "x\n", "x")

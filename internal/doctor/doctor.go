@@ -65,7 +65,7 @@ func probe(r *proof) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	git := func(args ...string) (string, error) {
-		c := exec.Command("git", append([]string{"-c", "user.name=repokit", "-c", "user.email=repokit@localhost", "-c", "commit.gpgsign=false"}, args...)...)
+		c := exec.Command("git", append([]string{"-c", "user.name=repokit", "-c", "user.email=repokit@localhost", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
 		c.Dir, c.Env = dir, append(gitx.CleanEnv(dir), "REPOKIT_NO_UPDATE=1")
 		b, err := c.CombinedOutput()
 		return string(b), err
