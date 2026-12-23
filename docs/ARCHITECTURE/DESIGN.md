@@ -47,8 +47,14 @@ check it, and the gate compares the repo with how it was at the fork, so it only
 branch itself left without use. When in doubt a file counts as used: a list with false alarms is a list
 nobody reads.
 
-**Feedback and skills stay on the machine.** `repokit feedback` writes a local file, because this repo
-is public and the text comes from private ones. `repokit skills` reads the agents' folders and only
+**Feedback is a thread, and it stays on the machine.** `repokit feedback` writes a local file, because
+this repo is public and the text comes from private ones. Whoever reports something is usually an agent
+whose session ends minutes later, so the answer waits for the next session in that clone, and new feedback
+waits for the next session in the repo that keeps the tool or the skill. That notice gives numbers and
+never the text, which another repo wrote. Closing one asks for a sentence: a report nobody answers is the
+last one that person writes. Teammates on other machines use the issues of the repo.
+
+**Skills are read, not managed.** `repokit skills` reads the agents' folders and only
 `--update` changes something: a fast-forward of the main branch, and links for the skills that came
 with it. It never moves a clone from the branch somebody is working on.
 

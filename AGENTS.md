@@ -31,7 +31,8 @@ explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes e
 - A rule enters only after it failed for real in some project. Say which failure in the PR.
 - Updating repokit never asks a project for a PR. No version is pinned in a repo; `min_version`
   exists for a config that needs a newer key.
-- Work on repokit starts at `repokit feedback list`: what it got wrong, in real repos.
+- Work on repokit starts at `repokit feedback list repokit`: what it got wrong, in real repos. Close each
+  one with `repokit feedback done <number> "..."`, saying what changed or why not: who reported it is told.
 - A new rule starts as a note. It blocks only if letting it through cannot be undone.
 - Skills work without repokit. They may mention it, never need it.
 - A project can turn off any rule except secrets.

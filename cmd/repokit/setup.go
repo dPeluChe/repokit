@@ -42,7 +42,7 @@ What to do:
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses; decide on each one with the person
   6. Commit .repokit.yml in a branch of its own and open a PR
-If repokit got something wrong: repokit feedback "what happened, and what you expected"
+If repokit or a skill got something wrong or could do better: repokit feedback [--skill <name>] "what happened, and what you expected"
 `
 
 // setup changes nothing: it is what an agent reads to write a good config.

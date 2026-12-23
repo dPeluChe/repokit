@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-22)
 
+- `repokit feedback` is a thread now, and also takes `--skill <name>` for a skill. `reply` and `done` need
+  a text, and the next session in the repo that reported it says there is an answer. A session in the repo
+  that keeps repokit or the skill says how many are open.
+- `repokit update` also brings the hooks of the agents up to date when a version has new ones. The daily update
+  does not: Codex skips a hook that changed until a person approves it.
 - Claude Code and Codex are told which checks a repo has when a session starts and after its context is
   compacted, and at the end of a turn, which ones have not passed on the code that changed or how a check got
-  weaker. Run `repokit install --agents` once more to get it; Codex asks for `/hooks` again. A project turns
+  weaker. From 0.2.0, run `repokit install --agents` once more to get it; Codex asks for `/hooks` again. A project turns
   it off with `off: [agent-notes]`.
 - The agent guard asks the person before a recursive `rm` of a whole repo, its `.git`, the home folder or
   anything outside the repo or workspace. It also stops `gh repo delete`, `gh pr merge --admin` and deleting

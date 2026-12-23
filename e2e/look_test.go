@@ -34,30 +34,6 @@ func TestPushSaysThereIsNoConfigOnceADay(t *testing.T) {
 	b.silent(b.must("git", "push"), "repokit setup")
 }
 
-func TestFeedback(t *testing.T) {
-	b := sandbox(t)
-	b.write("k.txt", token)
-	b.must("git", "add", ".")
-	b.fails([]string{"BLOCKED secrets"}, "git", "commit", "-m", "x")
-	b.says(b.must("repokit", "feedback", "it blocked a value that is not a secret"), "Saved as number 1", "not sent anywhere")
-	b.must("rm", "k.txt")
-	c := sandbox2(b, "other")
-	c.says(c.must("repokit", "feedback", "the push was slow"), "number 2")
-	b.fails([]string{"possible secret"}, "repokit", "feedback", "my key is "+token)
-	b.fails([]string{"in quotes"}, "repokit", "feedback", "two", "words")
-	b.fails([]string{"does not say much"}, "repokit", "feedback", "lst")
-
-	out := b.must("repokit", "feedback", "list")
-	b.says(out, "1  ", "repo  repokit 1.0.0", "it had just stopped this:", "repokit hook pre-commit", "2  ", "other", "2 open")
-	b.silent(out, token)
-	b.must("repokit", "feedback", "done", "1")
-	b.fails([]string{"no feedback number 9"}, "repokit", "feedback", "done", "9")
-	out = b.must("repokit", "feedback", "list")
-	b.says(out, "the push was slow", "1 open")
-	b.silent(out, "not a secret")
-	b.says(b.must("repokit", "feedback", "list", "--all"), "not a secret", "done 20")
-}
-
 func TestDocsAndOrphans(t *testing.T) {
 	b := sandbox(t)
 	b.write("package.json", `{"main":"src/index.ts"}`)
@@ -118,19 +94,6 @@ func TestGateDoesNotBlameTheBranchForOldOrphans(t *testing.T) {
 	b.write("src/index.ts", "export {}\n")
 	b.write("src/logger.ts", "export const l = 2\n")
 	b.says(b.must("repokit", "gate"), "ok   orphans", "ok   doc-links")
-}
-
-func TestFeedbackFileWithABadLine(t *testing.T) {
-	b := sandbox(t)
-	b.must("repokit", "feedback", "the first one")
-	f, err := os.OpenFile(filepath.Join(b.home, ".config/repokit/feedback.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.WriteString("not json\n")
-	_ = f.Close()
-	b.says(b.must("repokit", "feedback", "the first one"), "number 3")
-	b.says(b.must("repokit", "feedback", "list"), "the first one", "line 2 of the file cannot be read", "3 open")
 }
 
 func TestInitWithOddFolders(t *testing.T) {

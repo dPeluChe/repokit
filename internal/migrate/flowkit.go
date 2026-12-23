@@ -91,7 +91,7 @@ func stash(file, backup string, committed bool) error {
 
 // Repo lists what takes flowkit out of a repo. The project's own lefthook jobs stay.
 func Repo(root, version string) (steps []Step, notes []string, err error) {
-	git, err := gitx.Run(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	git, err := gitx.CommonDir(root)
 	if err != nil {
 		return nil, nil, err
 	}

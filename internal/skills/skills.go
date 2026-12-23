@@ -110,6 +110,17 @@ func Read(home string) (*Report, error) {
 	return r, nil
 }
 
+// Find says whether some agent has the skill, and the clone it is linked from: nil for a copy.
+func (r *Report) Find(name string) (from *Clone, ok bool) {
+	named := func(s Skill) bool { return s.Name == name }
+	for _, c := range r.Clones {
+		if slices.ContainsFunc(c.Skills, named) {
+			return c, true
+		}
+	}
+	return nil, slices.ContainsFunc(r.Folders, func(f Folder) bool { return slices.ContainsFunc(f.Skills, named) })
+}
+
 // look returns nil for what is not a skill; problem is set when it should have been one.
 func look(dir, realDir, name string) (s *Skill, problem string) {
 	p := filepath.Join(dir, name)
@@ -218,7 +229,7 @@ func cloneOf(clones map[string]*Clone, seen tracked, home, real string) *Clone {
 		return nil
 	}
 	if clones[root] == nil {
-		clones[root] = &Clone{Root: root, Name: remoteName(root)}
+		clones[root] = &Clone{Root: root, Name: gitx.RemoteName(root)}
 	}
 	return clones[root]
 }

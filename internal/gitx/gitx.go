@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -80,6 +81,11 @@ func Root(dir string) (string, error) { return Run(dir, "rev-parse", "--show-top
 // GitDir is where a push from a bare repo, or from inside .git, runs.
 func GitDir(dir string) (string, error) { return Run(dir, "rev-parse", "--absolute-git-dir") }
 
+// CommonDir is the git folder that every worktree of a clone shares.
+func CommonDir(dir string) (string, error) {
+	return Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
 // Staged lists the files in the index that the next commit writes; a T is a link that became a file.
 func Staged(root string) ([]string, error) {
 	return Files(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z")
@@ -103,6 +109,17 @@ func DefaultBranch(root string) string {
 		}
 	}
 	return ""
+}
+
+var ownerRepo = regexp.MustCompile(`([\w.-]+/[\w.-]+?)(\.git)?/?$`)
+
+// RemoteName is owner/name when there is an origin on a server, or else the name of the folder.
+func RemoteName(root string) string {
+	url, _ := Run(root, "remote", "get-url", "origin")
+	if m := ownerRepo.FindStringSubmatch(url); m != nil && !filepath.IsAbs(url) {
+		return m[1]
+	}
+	return filepath.Base(root)
 }
 
 // Path is a file inside the git folder of this checkout: never in a commit.

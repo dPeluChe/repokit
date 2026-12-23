@@ -207,17 +207,15 @@ func TestPushAlwaysRunsItsChecks(t *testing.T) {
 	}
 }
 
+// oldGuard leaves the settings of Claude Code as the first repokit did.
+func (b *box) oldGuard() {
+	b.write("../.claude/settings.json", `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"'`+binDir+`/repokit' agent"}]}]}}`)
+}
+
 func TestInstallKeepsUpWithTheEvents(t *testing.T) {
 	b := sandbox(t)
-	settings := filepath.Join(b.home, ".claude", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	old := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"'` + binDir + `/repokit' agent"}]}]}}`
-	if err := os.WriteFile(settings, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.says(b.must("repokit", "doctor"), "older repokit: `repokit install --agents`")
+	b.oldGuard()
+	b.says(b.must("repokit", "doctor"), "older repokit: `repokit update`")
 	b.must("repokit", "install", "--agents")
 	b.silent(b.must("repokit", "doctor"), "older repokit")
 }

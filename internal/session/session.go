@@ -10,12 +10,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/detect"
+	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/migrate"
@@ -74,6 +76,10 @@ func (s *Session) Start(dir string, fresh bool) string {
 	if root == "" {
 		return ""
 	}
+	return join(s.start(root, fresh), s.mail(root))
+}
+
+func (s *Session) start(root string, fresh bool) string {
 	if !detect.Exists(root, config.File) {
 		if fresh && !migrate.Wired(root) {
 			return "repokit: this repo has no " + config.File + ", so nothing runs its lint or tests on push. If the person wants that, `repokit setup` explains how."
@@ -94,13 +100,63 @@ func (s *Session) forget() {
 	}
 }
 
-// introduce says, once per session and repo, which checks there are.
-func (s *Session) introduce(root string) string {
-	f, err := os.OpenFile(s.file(root, "told"), os.O_CREATE|os.O_EXCL, 0o600)
+func join(say ...string) string {
+	return strings.Join(slices.DeleteFunc(say, func(t string) bool { return t == "" }), "\n")
+}
+
+// once is true the first time in this session, or since its context was compacted.
+func (s *Session) once(root, kind string) bool {
+	f, err := os.OpenFile(s.file(root, kind+".told"), os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		return false
+	}
+	return f.Close() == nil
+}
+
+// mail says which feedback waits for this repo. Only the numbers: the text is from other repos,
+// and an agent reads it as data when it asks for it.
+func (s *Session) mail(root string) string {
+	if !s.once(root, "mail") {
 		return ""
 	}
-	_ = f.Close()
+	repo, solve, read := feedback.Waiting(root)
+	if solve == 0 && len(read) == 0 {
+		return ""
+	}
+	if cfg, err := config.Load(root, s.version); err == nil && !cfg.Enabled("agent-notes") {
+		return ""
+	}
+	var say []string
+	if len(read) > 0 {
+		say = append(say, fmt.Sprintf("repokit: feedback this repo gave has an answer: `repokit feedback show %d`%s.", read[0], others(read)))
+	}
+	if solve > 0 {
+		say = append(say, fmt.Sprintf("repokit: %d open feedback for this repo: `repokit feedback list %s`. Tell the person; close each one with what changed.", solve, argument(repo)))
+	}
+	return strings.Join(say, "\n")
+}
+
+var plain = regexp.MustCompile(`^[\w./-]+$`)
+
+func argument(s string) string {
+	if plain.MatchString(s) {
+		return s
+	}
+	return gitx.Quote(s)
+}
+
+func others(ids []int) string {
+	if len(ids) == 1 {
+		return ""
+	}
+	return fmt.Sprintf(", and %d more", len(ids)-1)
+}
+
+// introduce says, once per session and repo, which checks there are.
+func (s *Session) introduce(root string) string {
+	if !s.once(root, "checks") {
+		return ""
+	}
 	cfg, err := config.Load(root, s.version)
 	if err != nil {
 		return "repokit: " + err.Error()
@@ -117,7 +173,7 @@ func (s *Session) introduce(root string) string {
 	if len(cfg.Checks) > 0 {
 		text = fmt.Sprintf("repokit checks %s. After a change: `repokit run` (%s). Before a PR: `repokit gate`.", where, strings.Join(config.Names(cfg.Checks), ", "))
 	}
-	return text + "\nWhen a commit or a push is blocked, fix the cause: never go around the hooks. If repokit is wrong: `repokit feedback \"...\"`."
+	return text + "\nWhen a commit or a push is blocked, fix the cause: never go around the hooks. If repokit or a skill is wrong or could be better: `repokit feedback [--skill <name>] \"...\"`."
 }
 
 // Touch notes how a repo is before the agent acts on these paths.
@@ -125,15 +181,16 @@ func (s *Session) Touch(paths []string) string {
 	var say []string
 	for _, p := range paths {
 		root := gitx.Top(p)
-		if root == "" || !detect.Exists(root, config.File) {
+		if root == "" {
 			continue
 		}
-		if text := s.introduce(root); text != "" {
-			say = append(say, text)
+		say = append(say, s.mail(root))
+		if detect.Exists(root, config.File) {
+			say = append(say, s.introduce(root))
+			s.begin(root)
 		}
-		s.begin(root)
 	}
-	return strings.Join(say, "\n")
+	return join(say...)
 }
 
 func (s *Session) begin(root string) {
