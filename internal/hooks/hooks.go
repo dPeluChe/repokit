@@ -100,7 +100,7 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 		h.say("only .md files in this push: checks skipped")
 		return nil
 	}
-	return h.checks(cfg, cfg.Push, files, func() { h.sayWhatIsRead(pushes) })
+	return h.checks(cfg, cfg.Push, files, pushes)
 }
 
 // sayWhatIsRead: the checks read the folder, so what is not in the push can break or save them.
@@ -389,23 +389,29 @@ func (h Hook) firstToday(name string) bool {
 	return true
 }
 
-// checks calls before only when something is going to run.
-func (h Hook) checks(cfg *config.Config, names, files []string, before func()) error {
-	if len(names) == 0 {
-		return nil
-	}
-	if !Trusted(h.Root, cfg) {
-		h.say("%s did NOT run: nobody approved the commands in %s for this clone, or they changed. Read them, then run `repokit trust`", strings.Join(names, ", "), config.File)
-		return nil
-	}
+// checks has no pushes on a commit. Commands nobody approved never run: a commit goes on, because
+// nothing leaves the machine yet.
+func (h Hook) checks(cfg *config.Config, names, files []string, pushes []gitx.Push) error {
 	var cs []config.Check
 	for _, n := range names {
 		c, _ := cfg.Find(n)
 		cs = append(cs, c)
 	}
-	cs, _ = config.Needed(cs, files)
-	if before != nil && len(cs) > 0 {
-		before()
+	if cs, _ = config.Needed(cs, files); len(cs) == 0 {
+		return nil
+	}
+	if !Trusted(h.Root, cfg) {
+		why := fmt.Sprintf("%s did NOT run: nobody approved the commands in %s for this clone, or they changed", strings.Join(config.Names(cs), ", "), config.File)
+		if len(pushes) == 0 {
+			h.say("%s. Read them, then run `repokit trust`", why)
+			return nil
+		}
+		h.block("trust", why, nil)
+		fmt.Fprintln(h.Out, "Read them, then run `repokit trust` and push again. If somebody else changed them, ask the person first.")
+		return ErrBlocked
+	}
+	if len(pushes) > 0 {
+		h.sayWhatIsRead(pushes)
 	}
 	if !runner.Run(h.Out, h.Root, cs, false) {
 		return ErrBlocked

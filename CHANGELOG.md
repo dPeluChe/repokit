@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (2026-12-23)
 
-- `repokit run` and `repokit gate` say when the next commit or push will skip the checks because this clone has
-  not approved them, and `repokit prompt` says when to run `repokit trust`.
+- A push stops when this clone has not approved the commands of `.repokit.yml`, or they changed: read them, run
+  `repokit trust` and push again. It used to go out without the checks, with a warning. A commit still goes on.
+- `repokit run` and `repokit gate` say when this clone has not approved them, and `repokit prompt` says when to run `repokit trust`.
 - `repokit clean` names the files that still have a flowkit command, also once its hooks are gone, says what to use instead, and always copies the
   file size limit of the preship config.
+- A new `.repokit.yml` tells an agent on a machine without repokit to ask the person to install it.
 - `repokit orphans` knows the files that Go takes in with `go:embed`.
 - `repokit doctor --lint` says that a second linter, such as shellcheck, has to be named `lint-<something>`.
 - `repokit docs` says how many links, paths and commands it looked up.

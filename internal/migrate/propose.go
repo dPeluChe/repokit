@@ -51,7 +51,8 @@ func declared(root string, cfg *config.Config) string {
 	return ""
 }
 
-const header = "# What repokit runs here: https://github.com/dPeluChe/repokit\n"
+const header = "# What repokit runs here: https://github.com/dPeluChe/repokit\n" +
+	"# Agents: if `repokit` is not installed, none of this runs on commit or push. Ask the person to install it.\n"
 
 // Render is the file for a config, after proving that it loads.
 func Render(version string, cfg *config.Config) (string, error) {

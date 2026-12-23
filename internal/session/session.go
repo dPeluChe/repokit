@@ -167,7 +167,7 @@ func (s *Session) introduce(root string) string {
 	where := filepath.Base(root)
 	if len(cfg.Checks) > 0 && !hooks.Trusted(root, cfg) {
 		// the names come from the repo: nobody has read them yet
-		return "repokit: the commands in " + config.File + " of " + where + " are not approved in this clone, so no check runs. Ask the person to read them and run `repokit trust`."
+		return "repokit: the commands in " + config.File + " of " + where + " are not approved in this clone: " + hooks.Untrusted + ". Ask the person to read them and run `repokit trust`."
 	}
 	text := "repokit checks " + where + ". Before a PR: `repokit gate`."
 	if len(cfg.Checks) > 0 {

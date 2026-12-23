@@ -107,7 +107,7 @@ func status(root string) error {
 		fmt.Printf("off      %s\n", list(cfg.Off))
 	}
 	if len(cfg.Commit)+len(cfg.Push) > 0 && !hooks.Trusted(root, cfg) {
-		fmt.Println("trust    NO: the hooks skip this clone's checks until `repokit trust`")
+		fmt.Println("trust    NO: nobody approved the commands, so " + hooks.Untrusted + ". Read them, then `repokit trust`")
 	}
 	return nil
 }

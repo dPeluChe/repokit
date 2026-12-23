@@ -38,7 +38,8 @@ has can still be new to a public one.
 **Commands of a clone are not trusted.** The hooks are global and `.repokit.yml` comes with the
 repo: without `repokit trust`, cloning a repo and committing in it would run its author's
 commands. The mark lives in the clone's own git config, which a repo cannot ship, and it is a hash
-of the commands: if a pull changes them, they wait for a new `repokit trust`. It does not see a
+of the commands: if a pull changes them, they wait for a new `repokit trust`. Meanwhile a push stops:
+it used to go out with a warning, and nobody saw that the lint had not run. It does not see a
 change inside what they call, such as a script in `package.json`.
 
 **Orphans are a list, not a rule.** No reading of names can prove that a file is useless, and a file
