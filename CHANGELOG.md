@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5 (2026-12-23)
 
 - `repokit janitor` sorts the local branches and extra worktrees of a clone: already in the main branch, also
   after a squash if `gh` is logged in; could lose work, and why; in use. `--apply` deletes the first ones and writes down how to bring
