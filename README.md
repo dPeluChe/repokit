@@ -59,7 +59,7 @@ Then:
 | `repokit docs` | Links in the docs that are not there; as a note, paths and commands. It says how many it looked up |
 | `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one |
 | `repokit status` | What is active here |
-| `repokit doctor --lint` | Plants a broken file of each kind (JavaScript family, Python, Go, Swift, shell) to prove your lint, or another quick check of commit or push, sees it; for the JavaScript family, also that some rule applies |
+| `repokit doctor --lint` | Plants a broken file of each kind (JavaScript family, Python, Go, Swift, shell) to prove your lint sees it; for the JavaScript family, also that some rule applies |
 
 A repo you just cloned cannot run its commands from the hooks until you say so with
 `repokit trust`. It asks again when those commands change; until then `repokit run` and `repokit gate`

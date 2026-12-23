@@ -101,11 +101,12 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	p.callers()
 	if !locked(root) && !isDir(filepath.Join(git, "info", "lefthook-remotes")) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
 		t := detect.Read(root, f)
 		return strings.Contains(t, remote) || strings.Contains(t, "lefthook-base.yml")
 	}) {
-		return nil, nil, nil // lefthook alone is the project's own
+		return nil, p.notes, nil // lefthook alone is the project's own
 	}
 	if cfg == nil {
 		proposed, source := Propose(root)
@@ -120,7 +121,7 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 			p.add("write "+config.File+"  from "+source+indented, func() error { return Write(root, text) })
 			for _, c := range proposed.Checks {
 				if strings.Contains(c.Cmd, "flowkit") {
-					p.notes = append(p.notes, "check "+c.Name+" still calls flowkit: "+instead)
+					p.notes = append(p.notes, "check "+c.Name+" still calls flowkit")
 				}
 			}
 		}
@@ -143,18 +144,17 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 		p.remove(filepath.Join(root, ".floor-guard-allow"), "now `allow` in "+config.File)
 	}
 	p.baseline()
-	p.callers()
 	p.gitFolder(git, lefthookStays)
 	return p.steps, p.notes, nil
 }
 
-const instead = "https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in its place"
+const maxCallers = 10
 
 var call = regexp.MustCompile(`\bflowkit (changelog|check|ci|floor-guard|gate|harness|hooks|ios-compare|janitor|prune|screen-map|seo-live|unhook|upgrade|workspace|[a-z]+-(?:scan|health))\b`)
 
 // callers names the files that still run flowkit. Agents also follow the ones git ignores.
 func (p *plan) callers() {
-	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!"+config.File, ":!lefthook*.yml")
+	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!lefthook*.yml")
 	agents, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-w", "-F", "flowkit", "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
 	files = append(files, agents...)
 	slices.Sort(files)
@@ -174,7 +174,10 @@ func (p *plan) callers() {
 	if len(found) == 0 {
 		return
 	}
-	note := "still call flowkit: " + strings.Join(found, ", ") + ". " + instead
+	if more := len(found) - maxCallers; more > 0 {
+		found = append(found[:maxCallers], fmt.Sprintf("%d more", more))
+	}
+	note := "still call flowkit: " + strings.Join(found, ", ") + ". https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in its place"
 	if gate {
 		note += ". Change `flowkit gate` first: without the commands of the preship config it passes and runs none of them"
 	}

@@ -45,14 +45,13 @@ func Orphans(t *Tree, keep []string) Result {
 		}
 	}
 	goUsed, typed := g.goPackages(), g.types()
-	embedded := g.embedded(goUsed)
 	inUse := make([]bool, len(t.Files))
 	judged := make([]bool, len(t.Files))
 	var next []int
 	for i, f := range t.Files {
 		kept := slices.ContainsFunc(keep, func(p string) bool { return config.Match(p, f) })
 		switch {
-		case kept || t.links[i] || embedded[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
+		case kept || t.links[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
 			inUse[i] = true
 		case unknown.MatchString(f):
 			r.Unknown[path.Ext(f)]++
@@ -139,8 +138,6 @@ var (
 	goPackage = regexp.MustCompile(`(?m)^package\s+(\w+)`)
 	goImport  = regexp.MustCompile(`"([\w.\-~]+(?:/[\w.\-~]+)+)"`)
 	typeName  = regexp.MustCompile(`(?m)^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|open|internal|private|fileprivate|final|indirect|nonisolated|abstract|sealed|data|inline|enum|value|suspend|override)\s+)*(?:class|struct|enum|protocol|actor|interface|object|typealias|func|fun|let|var|val|macro)\s+(?:<[^>]*>\s*)?(\w+)`)
-	embed     = regexp.MustCompile(`(?m)^//go:embed[ \t]+(.+)`)
-	embedArg  = regexp.MustCompile("\"[^\"]+\"|`[^`]+`|\\S+")
 	system    = regexp.MustCompile(`@main\b|@UIApplicationMain|@objc\b|@HiltAndroidApp|@AndroidEntryPoint|AppIntent|AppShortcutsProvider|\bextension\s+\w|: (?:Activity|ComponentActivity|Service|BroadcastReceiver|ContentProvider)\b`)
 	word      = regexp.MustCompile(`\w+`)
 )
@@ -169,40 +166,6 @@ func (g *graph) goPackages() map[string]bool {
 		}
 	}
 	return used
-}
-
-// embedded are the files that a Go package in use takes into the binary. A folder brings all it
-// has, except names that start with a dot or a low line, unless the pattern says `all:`.
-func (g *graph) embedded(goUsed map[string]bool) map[int]bool {
-	in := map[int]bool{}
-	for i, text := range g.text {
-		f := g.Files[i]
-		if dir := path.Dir(f); strings.HasSuffix(f, ".go") && !tests.MatchString(f) && goUsed[dir] {
-			for _, line := range embed.FindAllStringSubmatch(text, -1) {
-				for _, arg := range embedArg.FindAllString(line[1], -1) {
-					pattern, all := strings.CutPrefix(strings.Trim(arg, "\"`"), "all:")
-					for j, file := range g.Files {
-						if embeds(path.Join(dir, pattern), file, all) {
-							in[j] = true
-						}
-					}
-				}
-			}
-		}
-	}
-	return in
-}
-
-func embeds(pattern, file string, all bool) bool {
-	for p := file; p != "."; p = path.Dir(p) {
-		if is, _ := path.Match(pattern, p); is {
-			return true
-		}
-		if name := path.Base(p); !all && (name[0] == '.' || name[0] == '_') {
-			return false
-		}
-	}
-	return false
 }
 
 // types: Swift and Kotlin name no files, so a file is used when somebody writes one of the

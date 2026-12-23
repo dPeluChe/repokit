@@ -103,9 +103,9 @@ func TestOrphans(t *testing.T) {
 				"schema.sql": "", "seed data.json": "", "other.sql": "",
 				"ui/ui.go":          "package ui\n\n//go:embed web\n//go:embed tpl/*.html all:raw\nvar f embed.FS\n",
 				"ui/web/index.html": "", "ui/web/js/app.js": "", "ui/web/_draft.html": "", "ui/tpl/a.html": "", "ui/tpl/b.txt": "", "ui/raw/_c.html": "",
-				"dead/dead.go": "package dead\n\n//go:embed page.html\nvar s string\n", "dead/page.html": "",
+				"dead/dead.go": "package dead\n\n//go:embed page.html web\nvar s string\n", "dead/page.html": "", "dead/web/x.html": "",
 			},
-			want: map[string]Why{"other.sql": Nobody, "ui/web/_draft.html": Nobody, "ui/tpl/b.txt": Nobody, "dead/dead.go": Nobody, "dead/page.html": OnlyHere},
+			want: map[string]Why{"other.sql": Nobody, "ui/web/_draft.html": Nobody, "ui/tpl/b.txt": Nobody, "dead/dead.go": Nobody, "dead/page.html": OnlyHere, "dead/web/x.html": OnlyHere},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

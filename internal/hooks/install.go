@@ -36,7 +36,7 @@ func Trust(root string, cfg *config.Config) error {
 
 // Waiting is what to say where the checks do run, when the hooks of this clone will skip them.
 func Waiting(root string, cfg *config.Config) string {
-	names := unique(slices.Concat(cfg.Commit, cfg.Push))
+	names := config.Names(cfg.Quick())
 	if _, on := Installed("pre-push"); !on || len(names) == 0 || Trusted(root, cfg) { // CI has no hooks
 		return ""
 	}

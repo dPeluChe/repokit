@@ -110,9 +110,10 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 					continue
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
-					if names, problem := t.namesFor(r); names[r[3]] {
-						add(span, "", Command)
-					} else if names != nil {
+					if names, problem := t.namesFor(r); names != nil {
+						if names[r[3]] {
+							problem = ""
+						}
 						add(span, problem, Command)
 					}
 					continue
