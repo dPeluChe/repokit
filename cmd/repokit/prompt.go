@@ -78,7 +78,8 @@ func prompt(root string) error {
 	if cfg == nil {
 		known, source = migrate.Propose(root)
 	}
-	goal, found, first, last := "", "", "", "Commit, `repokit gate`, push and open the PR"
+	goal, last := "give this repo a "+config.File+" whose checks pass", "Commit, `repokit gate`, push and open the PR"
+	var found, first string
 	switch {
 	case cfg != nil:
 		goal = "check that what repokit runs in this repo is still right"
@@ -86,7 +87,6 @@ func prompt(root string) error {
 		first = "Compare " + config.File + " with the commands the project has today"
 		last = "If a file changed: commit, `repokit gate`, push and open the PR"
 	case source == "":
-		goal = "give this repo a " + config.File + " whose checks pass"
 		found = "No known project here. Look for how it is checked (README, CI, scripts/).\n"
 		first = "Write " + config.File + " by hand"
 	default:
@@ -94,7 +94,6 @@ func prompt(root string) error {
 		if err != nil {
 			return err
 		}
-		goal = "give this repo a " + config.File + " whose checks pass"
 		found = "Found here, from " + source + ":\n\n" + indent(text)
 		first = "repokit init              writes the file above; or write it by hand"
 	}
