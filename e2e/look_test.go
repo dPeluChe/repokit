@@ -41,7 +41,7 @@ func TestPrompt(t *testing.T) {
 	_, example, _ := strings.Cut(text, "an error:\n")
 	example, _, _ = strings.Cut(example, "Tests and builds")
 	c.write(".repokit.yml", strings.ReplaceAll("\n"+example, "\n  ", "\n"))
-	c.says(c.must("repokit", "status"), "lint", "test")
+	c.says(c.must("repokit", "status"), "commit   lint", "push     lint")
 
 	d := sandbox2(b, "root")
 	d.write("lefthook.yml", "pre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n")

@@ -23,7 +23,7 @@ The format. Everything is optional, and an unknown key is an error:
       run: npm test
       when: src/**           # on commit and push, only if one of these files changed
   commit: [lint]             # keep it to a few seconds
-  push: [lint, test]         # without this line: the checks named lint and typecheck
+  push: [lint]               # without this line: the checks named lint and typecheck
   limits: {file_lines: 500}
   off: [docs]                # rules to leave out
   keep: [public/press/**]    # files something outside the repo loads, for ` + "`repokit orphans`" + `
@@ -45,9 +45,10 @@ const steps = `
 What to do:
   1. %s
   2. repokit run              every command has to pass here; fix the command, not the rule
-     Too many old errors to fix now? The linter can fail on new ones only: ` + "`npx eslint . --suppress-all`" + `
-     once, and commit the eslint-suppressions.json it writes; or ` + "`golangci-lint run`" + ` with
-     ` + "`--new-from-merge-base=main`" + `. Do not leave the lint out
+     Too many old errors to fix now? The linter can fail on new ones only. Do not leave the lint out:
+       ESLint 9.24 or later   ` + "`npx eslint . --suppress-all`" + ` once; commit the eslint-suppressions.json it writes
+       golangci-lint          ` + "`--new-from-merge-base=<main branch>`" + ` in the command
+       Another linter         stop and ask the person
   3. repokit doctor --lint    proves that the lint sees the JS, TS, Python, Go, Swift and shell files
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses, for the person to decide
