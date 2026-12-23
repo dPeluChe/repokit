@@ -32,7 +32,7 @@ Los cambios van en `dPeluChe/skills`, por PR y con sus evals. Un skill usa repok
 | Skill | Qué usaría |
 |---|---|
 | `preship` | Los checks de `.repokit.yml` y `repokit gate` como evidencia |
-| `kickoff` | `repokit setup`, `docs` y `orphans` al revisar un proyecto |
+| `kickoff` | `repokit prompt`, `docs` y `orphans` al revisar un proyecto |
 | `coding-standards` | `repokit doctor --lint`; una regla que falla dos veces se vuelve un check de `.repokit.yml` |
 | `doctos` | `repokit docs` y `orphans`; avisar si `CLAUDE.md` o `AGENTS.md` pasa de 200 líneas |
 

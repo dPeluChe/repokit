@@ -3,35 +3,62 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestSetup(t *testing.T) {
+func TestPrompt(t *testing.T) {
 	b := sandbox(t)
-	b.says(b.must("repokit", "setup"), "blocks secrets", "No known project here", "keep:", "repokit run")
+	b.says(b.must("repokit", "prompt"), "blocks secrets", "No known project here", "keep:", "repokit run",
+		"Goal: give this repo", "1. Write .repokit.yml", "Never go around it", "Then tell the person")
 	b.write("api/go.mod", "module x\n")
 	b.write("web/package.json", `{"scripts":{"lint":"true"}}`)
-	b.says(b.must("repokit", "setup"), "Found here, from api (go), web (node)", "lint-web:", "run: cd web && npm run lint", "when: web/**")
+	b.says(b.must("repokit", "prompt"), "Found here, from api (go), web (node)", "lint-web:", "run: cd web && npm run lint", "when: web/**")
 	if b.has(".repokit.yml") {
-		t.Error("setup wrote a file")
+		t.Error("prompt wrote a file")
 	}
 	b.says(b.must("repokit", "init"), "nobody ran them yet", "push: [lint-api, lint-web")
 	b.says(b.must("repokit", "run", "lint-web"), "repokit ok")
 
 	b.write("package.json", `{"scripts":{"lint":"true"}}`)
 	b.write(".repokit.yml", "checks: {lint: 'true'}\n")
-	b.says(b.must("repokit", "setup"), "already has .repokit.yml: lint", "without a check: api")
+	b.says(b.must("repokit", "prompt"), "already has .repokit.yml: lint", "without a check: api", "Goal: check that", "1. Compare")
+
+	b.commit("lefthook.yml", wired, "x")
+	b.says(b.must("repokit", "setup"), "Goal: move this repo from flowkit", "1. Compare", "Then `repokit clean`")
+	b.must("git", "rm", "-q", "--cached", "lefthook.yml")
+	b.must("rm", ".repokit.yml")
+	b.says(b.must("repokit", "prompt"), "Goal: move this repo from flowkit", "1. repokit clean ")
+	outside := *b
+	outside.dir = b.home
+	outside.says(outside.must("repokit", "prompt", b.dir), "Repo: "+b.dir, "Goal: move this repo")
+	outside.fails([]string{"not a git repo"}, "repokit", "prompt")
+
+	c := sandbox2(b, "bare")
+	c.write("lefthook.yml", wired)
+	text := c.must("repokit", "prompt")
+	c.says(text, "1. Write .repokit.yml by hand. Then `repokit clean`")
+	_, example, _ := strings.Cut(text, "an error:\n")
+	example, _, _ = strings.Cut(example, "Tests and builds")
+	c.write(".repokit.yml", strings.ReplaceAll("\n"+example, "\n  ", "\n"))
+	c.says(c.must("repokit", "status"), "commit   lint", "push     lint")
+
+	d := sandbox2(b, "root")
+	d.write("lefthook.yml", "pre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n")
+	d.write(".workspace-allowed", "docs\n")
+	d.says(d.must("repokit", "prompt"), "Goal: move this repo from flowkit", "- docs\n", "skip steps 2 and 3", "1. repokit clean ")
+	d.must("repokit", "clean", "--apply")
 }
 
 func TestPushSaysThereIsNoConfigOnceADay(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
 	b.commit("notes.md", "x\n", "x")
-	b.silent(b.must("git", "push"), "repokit setup")
+	b.silent(b.must("git", "push"), "repokit prompt")
 	b.commit("a.ts", "let a = 1\n", "x")
-	b.says(b.must("git", "push"), "note checks  no lint or test ran", "repokit setup")
+	b.says(b.must("git", "push"), "note checks  no lint or test ran", "repokit prompt")
 	b.commit("a.ts", "let a = 2\n", "x")
-	b.silent(b.must("git", "push"), "repokit setup")
+	b.silent(b.must("git", "push"), "repokit prompt")
 }
 
 func TestDocsAndOrphans(t *testing.T) {

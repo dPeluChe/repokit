@@ -37,8 +37,9 @@ lefthook included, keep running.
 
 ## In a repo
 
-Ask your agent to run `repokit setup`. It changes nothing: it says what already runs, what
-repokit found in the repo, the format of `.repokit.yml` and how to prove that it works.
+Tell your agent: **run `repokit prompt .` and do what it says.** The command changes nothing. It
+prints the job for that repo (move it from flowkit, write its `.repokit.yml`, or check the one it
+has), with what repokit found, how to prove it, what not to touch and what to report to you.
 `repokit init` writes the file from the scripts the repo already has:
 
 ```yaml

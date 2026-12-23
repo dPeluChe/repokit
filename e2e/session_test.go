@@ -80,7 +80,7 @@ func project(t *testing.T) *box {
 
 func TestSessionStart(t *testing.T) {
 	b := sandbox(t)
-	b.says(b.tell("SessionStart", fields{"source": "startup"}), "no .repokit.yml", "repokit setup")
+	b.says(b.tell("SessionStart", fields{"source": "startup"}), "no .repokit.yml", "repokit prompt")
 	b.quiet("no config, after a compaction", b.tell("SessionStart", fields{"source": "compact"}))
 	b.quiet("no config, on a command", b.bash("ls"))
 

@@ -22,7 +22,7 @@ func initRepo(root string) error {
 	}
 	cfg, source := migrate.Propose(root)
 	if source == "" {
-		return fmt.Errorf("no known project in this repo: write %s by hand. `repokit setup` has the format", config.File)
+		return fmt.Errorf("no known project in this repo: write %s by hand. `repokit prompt` has the format", config.File)
 	}
 	text, err := migrate.Render(version, cfg)
 	if err != nil {
@@ -38,7 +38,7 @@ func initRepo(root string) error {
 func load(root string) (*config.Config, error) {
 	cfg, err := config.Load(root, version)
 	if err == nil && cfg == nil {
-		err = fmt.Errorf("this repo has no %s: `repokit setup` explains how to write it", config.File)
+		err = fmt.Errorf("this repo has no %s: `repokit prompt` explains how to write it", config.File)
 	}
 	return cfg, err
 }

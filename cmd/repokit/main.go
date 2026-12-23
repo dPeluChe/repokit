@@ -21,7 +21,8 @@ var version = "dev" // set by the release build
 const usage = `repokit: the checks every repo needs, installed once per machine
 
 This repo
-  setup            start here: what runs in this repo, what to write and how to prove it
+  prompt [folder]  start here: the job for an agent, from what this repo has today: what to
+                   write, how to prove it, what not to touch and what to report
   init             write .repokit.yml with the commands this repo already has
   run [check...]   run the checks now (all of them by default)
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
@@ -122,7 +123,14 @@ func run(args []string) error {
 		lint := flag("--lint")
 		return noMore(args, func() error { return diagnose(lint) })
 	}
-	root, err := gitx.Root(".")
+	folder := "."
+	if cmd == "setup" { // its name until 0.2.1
+		cmd = "prompt"
+	}
+	if cmd == "prompt" && len(args) > 0 {
+		folder, args = args[0], args[1:]
+	}
+	root, err := gitx.Root(folder)
 	if err != nil && cmd == "hook" {
 		root, err = gitx.GitDir(".") // a push from a bare repo has no files, only commits to guard
 	}
@@ -136,8 +144,8 @@ func run(args []string) error {
 			return errors.New("missing hook name")
 		}
 		return remember(root, os.Stderr, "repokit hook "+args[0], func(w io.Writer) error { h.Out = w; return hook(h, args) })
-	case "setup":
-		return noMore(args, func() error { return setup(root) })
+	case "prompt":
+		return noMore(args, func() error { return prompt(root) })
 	case "docs":
 		return noMore(args, func() error { return docs(root) })
 	case "orphans":

@@ -42,7 +42,8 @@ copy of it here.
 
 - **ESLint** 9.24 or later: `npx eslint . --suppress-all` once. It writes `eslint-suppressions.json`; commit
   it, and `--prune-suppressions` takes out what gets fixed.
-- **golangci-lint**: `golangci-lint run --new-from-merge-base=main`.
+- **golangci-lint**: `golangci-lint run --new-from-merge-base=main`; replace `main` with the name of your
+  main branch.
 
 ## Secrets
 

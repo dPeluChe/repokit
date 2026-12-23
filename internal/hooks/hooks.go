@@ -341,7 +341,7 @@ func (h Hook) pushNotes(cfg *config.Config, files []string) {
 		return
 	}
 	if cfg == nil && len(pick(files, codeFile)) > 0 && h.firstToday("no-config") {
-		h.note("checks", "no lint or test ran: this repo has no "+config.File+". `repokit setup` explains how to write it", nil)
+		h.note("checks", "no lint or test ran: this repo has no "+config.File+". `repokit prompt` explains how to write it", nil)
 	}
 	if cfg.Enabled("docs") && len(pick(files, codeFile)) > 0 && len(pick(files, regexp.MustCompile(`\.mdx?$`))) == 0 {
 		h.note("docs", "code changed and no .md did: check that the docs still tell the truth", nil)
