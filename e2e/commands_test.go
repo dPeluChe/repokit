@@ -136,6 +136,18 @@ func TestDoctorLintGoSwiftAndShell(t *testing.T) {
 	b.fails([]string{"FAIL  .go"}, "repokit", "doctor", "--lint")
 }
 
+func TestDoctorLintByAnotherName(t *testing.T) {
+	b := sandbox(t)
+	for _, f := range []string{"a.sh", "b.sh", "c.sh"} {
+		b.commit("bin/"+f, "echo 1\n", "x")
+	}
+	const config = "checks:\n  lint: 'true'\n  NAME: {run: \"for f in $(git ls-files '*.sh'); do sh -n $f || exit 1; done\", when: '**/*.sh'}\n"
+	b.write(".repokit.yml", strings.Replace(config, "NAME", "scripts", 1))
+	b.fails([]string{"FAIL  .sh", "name it `lint-<something>`"}, "repokit", "doctor", "--lint")
+	b.write(".repokit.yml", strings.Replace(config, "NAME", "lint-scripts", 1))
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .sh")
+}
+
 func TestDoctorLintInASparseCheckout(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".repokit.yml", "checks: {lint: gofmt -l .}\n", "x")
@@ -182,6 +194,24 @@ func TestCleanRepo(t *testing.T) {
 		t.Errorf("hooksPath: %s", out)
 	}
 	b.says(b.must("repokit", "clean"), "nothing from flowkit")
+}
+
+func TestCleanNamesWhoStillCallsFlowkit(t *testing.T) {
+	b := sandbox(t)
+	b.commit("lefthook.yml", wired, "x")
+	b.commit("CLAUDE.md", "## preship config\n\n```yaml\nlint: 'true'\nchecks: [flowkit changelog --branch]\nloc_limit: 500\n```\n", "x")
+	b.commit("scripts/clean.sh", "command -v flowkit && flowkit janitor\n", "x")
+	b.commit("docs/JOURNAL/a.md", "flowkit gate\n", "x")
+	b.commit(".gitignore", ".claude/\n", "x")
+	b.write(".claude/skills/ship/SKILL.md", "Run `flowkit gate`.\n")
+	b.write(".claude/worktrees/w/x.sh", "flowkit gate\n")
+	out := b.must("repokit", "clean")
+	b.says(out, "file_lines: 500", "check flowkit-changelog-branch still calls flowkit\n", "FROM_FLOWKIT.md",
+		"still name a flowkit command: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md (flowkit changelog), scripts/clean.sh (flowkit janitor)", "Where one of them runs `flowkit gate`, change that first")
+	b.silent(out, "JOURNAL", "worktrees")
+	b.must("repokit", "clean", "--apply")
+	b.must("git", "add", ".repokit.yml")
+	b.says(b.must("repokit", "clean"), "flowkit's hooks are not in this repo", ".repokit.yml (flowkit changelog), CLAUDE.md")
 }
 
 func TestCleanKeepsTheProjectsJobs(t *testing.T) {

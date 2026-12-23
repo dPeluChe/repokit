@@ -95,6 +95,11 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 			failed = true
 		}
 	}
+	if cfg != nil {
+		if why := Waiting(h.Root, cfg); why != "" {
+			h.note("trust", why, nil)
+		}
+	}
 	if failed {
 		fmt.Fprintln(h.Out, "FAIL")
 		return ErrBlocked

@@ -28,6 +28,8 @@ var (
 	pyImport  = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([^\n]+))`)
 	pyName    = regexp.MustCompile(`[\w.]+`)
 	rustMod   = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;`)
+	embed     = regexp.MustCompile(`(?m)^[ \t]*//go:embed[ \t]+(.+)`)
+	embedArg  = regexp.MustCompile("\"[^\"]+\"|`[^`]+`|\\S+")
 	scssUse   = regexp.MustCompile(`@(?:use|import|forward)\s+["']([^"']+)["']`)
 	codeExt   = regexp.MustCompile(`\.([cm]?[jt]sx?|vue|svelte|astro|py|rs|dart|scss|sass|css|less|json|mdx?)$`)
 	base      = regexp.MustCompile(`\bbase:\s*["'` + "`" + `]([^"'` + "`" + `\s]+)["'` + "`" + `]`)
@@ -219,6 +221,8 @@ func (s *scan) all() {
 		}
 	case strings.HasSuffix(f, ".py"):
 		s.python()
+	case strings.HasSuffix(f, ".go") && strings.Contains(text, "//go:embed"):
+		s.embeds()
 	case strings.HasSuffix(f, ".rs"):
 		for _, m := range rustMod.FindAllStringSubmatch(text, -1) {
 			s.add(s.only(s.names[m[1]], ".rs"))
@@ -230,6 +234,38 @@ func (s *scan) all() {
 			}
 		}
 	}
+}
+
+// embeds: a folder brings all it has, except names that start with a dot or a low line, unless
+// the pattern says `all:`.
+func (s *scan) embeds() {
+	for _, line := range embed.FindAllStringSubmatch(s.text, -1) {
+		for _, arg := range embedArg.FindAllString(line[1], -1) {
+			pattern, all := strings.CutPrefix(strings.Trim(arg, "\"`"), "all:")
+			pattern = path.Join(path.Dir(s.f), pattern)
+			plain := pattern
+			if i := strings.IndexAny(pattern, `*?[\`); i >= 0 {
+				plain = pattern[:i]
+			}
+			for i, f := range s.Files {
+				if strings.HasPrefix(f, plain) && embedded(pattern, f, all) {
+					s.add([]int{i})
+				}
+			}
+		}
+	}
+}
+
+func embedded(pattern, file string, all bool) bool {
+	for p := file; p != "."; p = path.Dir(p) {
+		if is, _ := path.Match(pattern, p); is {
+			return true
+		}
+		if name := path.Base(p); !all && (name[0] == '.' || name[0] == '_') {
+			return false
+		}
+	}
+	return false
 }
 
 func (s *scan) quoted(ref string, code bool) {

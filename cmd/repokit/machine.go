@@ -199,7 +199,11 @@ func cleanRepo(apply bool) error {
 		return err
 	}
 	fresh := !detect.Exists(root, config.File)
-	if err := do(steps, notes, apply, "this repo has nothing from flowkit"); err != nil || !apply || len(steps) == 0 {
+	nothing := "this repo has nothing from flowkit"
+	if len(notes) > 0 {
+		nothing = "flowkit's hooks are not in this repo"
+	}
+	if err := do(steps, notes, apply, nothing); err != nil || !apply || len(steps) == 0 {
 		return err
 	}
 	if cfg, err := config.Load(root, version); err != nil {
@@ -209,7 +213,7 @@ func cleanRepo(apply bool) error {
 			return err
 		}
 	}
-	fmt.Println("\nNow: `repokit run`, then commit it in a branch of its own")
+	fmt.Println("\nNow: `repokit run`, then commit it in a branch of its own. If you change a command in " + config.File + ": `repokit trust`")
 	return nil
 }
 

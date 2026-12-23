@@ -171,6 +171,10 @@ func most(ext string, dirs map[string]int, side bool) plant {
 	return p
 }
 
+// rename: a linter is only known by its name. A formatter or a compiler also complains about a
+// broken file, and proves nothing about a lint.
+const rename = ". If another check lints them, name it `lint-<something>`"
+
 // Lint plants a broken file next to the real ones of each kind and runs the repo's own lint:
 // a kind it does not complain about is a kind nobody is checking.
 func Lint(out io.Writer, root, version string) (err error) {
@@ -271,14 +275,14 @@ func Lint(out io.Writer, root, version string) (err error) {
 		}
 		seen := named(name(i))
 		if !seen && k.side {
-			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code", where, k.files))
+			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code%s", where, k.files, rename))
 			continue
 		}
 		if seen && sloppy(k.ext) != "" && !named("rules_"+name(i)) {
 			r.note(k.ext, fmt.Sprintf("only the syntax: in %s, no rule complained about `debugger` and an unknown name. Its config may have no rules for %s, unless it stops at the first error", where, k.ext))
 			continue
 		}
-		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`")
+		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`"+rename)
 	}
 	if r.failed {
 		for _, lint := range slices.Sorted(maps.Keys(other)) {

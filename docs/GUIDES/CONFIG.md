@@ -40,7 +40,8 @@ The checks run in your folder, not on the commits: with uncommitted files, the p
 they can break or save a check.
 
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
-as `lint-web`, with `when: web/**`.
+as `lint-web`, with `when: web/**`. The same for a linter of another language, such as
+`lint-scripts` for shellcheck: `repokit doctor --lint` only tries `lint` and the checks that start with `lint-`.
 
 ## A lint that already fails
 

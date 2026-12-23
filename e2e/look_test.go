@@ -76,7 +76,7 @@ func TestDocsAndOrphans(t *testing.T) {
 	b.write("docs/GUIDE.md", "`npm run nope`\n")
 	b.write("package.json", `{"main":"src/index.ts","scripts":{"dev":"x"}}`)
 	b.says(b.must("repokit", "orphans"), "somebody names every file")
-	b.says(b.must("repokit", "docs"), "note  1 commands", "docs/GUIDE.md:1  npm run nope", "repokit ok")
+	b.says(b.must("repokit", "docs"), "looked up 1 links, 0 paths and 1 commands of 2 docs", "note  1 commands", "docs/GUIDE.md:1  npm run nope", "repokit ok")
 }
 
 func TestGateSaysWhatTheBranchLeftBehind(t *testing.T) {

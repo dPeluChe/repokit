@@ -15,6 +15,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/detect"
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/tree"
 )
 
 const remote = "dPeluChe/skills"
@@ -100,11 +101,12 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	p.callers()
 	if !locked(root) && !isDir(filepath.Join(git, "info", "lefthook-remotes")) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
 		t := detect.Read(root, f)
 		return strings.Contains(t, remote) || strings.Contains(t, "lefthook-base.yml")
 	}) {
-		return nil, nil, nil // lefthook alone is the project's own
+		return nil, p.notes, nil // lefthook alone is the project's own
 	}
 	if cfg == nil {
 		proposed, source := Propose(root)
@@ -144,6 +146,43 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	p.baseline()
 	p.gitFolder(git, lefthookStays)
 	return p.steps, p.notes, nil
+}
+
+const maxCallers = 10
+
+var call = regexp.MustCompile(`\bflowkit (changelog|check|ci|floor-guard|gate|harness|hooks|ios-compare|janitor|prune|screen-map|seo-live|unhook|upgrade|workspace|[a-z]+-(?:scan|health))\b`)
+
+// callers names the files with a flowkit command: only a person knows if they run it. Agents also
+// follow the ones git ignores.
+func (p *plan) callers() {
+	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!lefthook*.yml")
+	agents, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-w", "-F", "flowkit", "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
+	files = append(files, agents...)
+	slices.Sort(files)
+	var found []string
+	gate := false
+	for _, f := range slices.Compact(files) {
+		if tree.Past(f) {
+			continue
+		}
+		calls := call.FindAllString(detect.Read(p.root, f), -1)
+		if slices.Sort(calls); len(calls) > 0 {
+			calls = slices.Compact(calls)
+			gate = gate || slices.Contains(calls, "flowkit gate")
+			found = append(found, f+" ("+strings.Join(calls, ", ")+")")
+		}
+	}
+	if len(found) == 0 {
+		return
+	}
+	if more := len(found) - maxCallers; more > 0 {
+		found = append(found[:maxCallers], fmt.Sprintf("%d more", more))
+	}
+	note := "still name a flowkit command: " + strings.Join(found, ", ") + ". https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in place of each one"
+	if gate {
+		note += ". Where one of them runs `flowkit gate`, change that first: without the commands of the preship config it passes and runs none of them"
+	}
+	p.notes = append(p.notes, note)
 }
 
 // baseline removes the empty list of old findings flowkit wrote for gitleaks, unless a file that

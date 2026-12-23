@@ -25,5 +25,38 @@ What `clean` does in a repo:
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
   needed: the files on the list can be committed and the rest cannot.
 
+- Names the files that still have a flowkit command, also the skills in `.claude/` that git ignores. It
+  cannot tell a call from a sentence about it.
+
+What to use in place of each command:
+
+| flowkit | Now |
+|---|---|
+| `gate` | `repokit gate`. Change it first: without the commands of the preship config, `flowkit gate` passes and runs none of them |
+| `ci` | The [workflow in CONFIG.md](CONFIG.md), to copy: repokit writes none |
+| `floor-guard` | The rule `lowered-bar` of `repokit gate` |
+| `loc-health` | The rule `file-size`, only for files that grow in a commit or a branch. Nothing lists the long files that were already there |
+| `hooks`, `upgrade` | Nothing in the repo: `repokit install` and `repokit update`, once per machine. For `hooks --verify`, `repokit doctor` |
+| `unhook` | `repokit clean --apply`, which takes flowkit out of the repo |
+| `harness` | `repokit install --agents` |
+| `check`, `prune` | `repokit skills` says which skills an agent cannot load; it removes no links |
+| `workspace`, `workspace-health` | [`only`](CONFIG.md) in `.repokit.yml` keeps other files out of the root. Nothing starts or audits a workspace |
+| `docs-health` | `repokit docs`. It does not look for docs that git ignores |
+| `lint-health` | `--canary` is `repokit doctor --lint`. Nothing audits the `eslint-disable` and the rules turned off that were already there; `lowered-bar` stops a new one without a reason, and a rule turned off |
+| `changelog --branch` | A check of the project, below. repokit has no rule for it: few projects keep fragments |
+| `janitor`, `screen-map`, `design-health`, `seo-live`, `ios-compare` and every `-scan` | Nothing in repokit. flowkit is frozen, but these still work where it is installed |
+
+A check that asks for a changelog fragment, or for a commit that says `Changelog: none`:
+
+```yaml
+checks:
+  changelog:
+    when: "{cmd,internal}/**"   # what your users notice
+    run: |
+      git diff --name-only --diff-filter=A origin/main...HEAD -- changelog.d | grep -q . ||
+      git log --format=%B origin/main..HEAD | grep -q '^Changelog: none' ||
+      { echo 'commit a file in changelog.d/, or a message with the line "Changelog: none"'; exit 1; }
+```
+
 It leaves the `preship config` block where it is. The preship skill takes the commands from
 `.repokit.yml` and only the rest, such as `merge_policy`, from the block.
