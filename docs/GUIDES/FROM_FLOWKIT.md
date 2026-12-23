@@ -25,17 +25,23 @@ What `clean` does in a repo:
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
   needed: the files on the list can be committed and the rest cannot.
 
-- Names the files that still call flowkit, also the skills in `.claude/` that git ignores.
+- Names the files that still have a flowkit command, also the skills in `.claude/` that git ignores. It
+  cannot tell a call from a sentence about it.
 
 What to use in place of each command:
 
 | flowkit | Now |
 |---|---|
 | `gate`, `ci` | `repokit gate`. Change these first: without the commands of the preship config, `flowkit gate` passes and runs none of them |
+| `floor-guard`, `loc-health` | `repokit gate` has both, as the rules `lowered-bar` and `file-size` |
+| `hooks`, `upgrade`, `unhook` | Nothing in the repo: `repokit install`, `update` and `uninstall`, once per machine. For `hooks --verify`, `repokit doctor` |
+| `harness` | `repokit install --agents` |
+| `check`, `prune` | `repokit skills` says which skills an agent cannot load; it removes no links |
+| `workspace`, `workspace-health` | [`only`](CONFIG.md) in `.repokit.yml` keeps other files out of the root. Nothing starts or audits a workspace |
 | `docs-health` | `repokit docs` and `repokit orphans` |
 | `lint-health` | `repokit doctor --lint` |
 | `changelog --branch` | A check of the project, below. repokit has no rule for it: few projects keep fragments |
-| `janitor`, `ui-scan`, `seo-scan` and the other scanners | Nothing in repokit. flowkit is frozen, but these still work where it is installed |
+| `janitor`, `screen-map`, `design-health`, `seo-live`, `ios-compare` and every `-scan` | Nothing in repokit. flowkit is frozen, but these still work where it is installed |
 
 A check that asks for a changelog fragment, or for a commit that says `Changelog: none`:
 

@@ -152,7 +152,8 @@ const maxCallers = 10
 
 var call = regexp.MustCompile(`\bflowkit (changelog|check|ci|floor-guard|gate|harness|hooks|ios-compare|janitor|prune|screen-map|seo-live|unhook|upgrade|workspace|[a-z]+-(?:scan|health))\b`)
 
-// callers names the files that still run flowkit. Agents also follow the ones git ignores.
+// callers names the files with a flowkit command: only a person knows if they run it. Agents also
+// follow the ones git ignores.
 func (p *plan) callers() {
 	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!lefthook*.yml")
 	agents, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-w", "-F", "flowkit", "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
@@ -177,9 +178,9 @@ func (p *plan) callers() {
 	if more := len(found) - maxCallers; more > 0 {
 		found = append(found[:maxCallers], fmt.Sprintf("%d more", more))
 	}
-	note := "still call flowkit: " + strings.Join(found, ", ") + ". https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in its place"
+	note := "still name a flowkit command: " + strings.Join(found, ", ") + ". https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in place of each one"
 	if gate {
-		note += ". Change `flowkit gate` first: without the commands of the preship config it passes and runs none of them"
+		note += ". Where one of them runs `flowkit gate`, change that first: without the commands of the preship config it passes and runs none of them"
 	}
 	p.notes = append(p.notes, note)
 }

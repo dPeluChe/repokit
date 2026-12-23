@@ -41,7 +41,7 @@ they can break or save a check.
 
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
 as `lint-web`, with `when: web/**`. The same for a linter of another language, such as
-`lint-scripts` for shellcheck: `repokit doctor --lint` only tries the checks with that name.
+`lint-scripts` for shellcheck: `repokit doctor --lint` only tries `lint` and the checks that start with `lint-`.
 
 ## A lint that already fails
 

@@ -207,7 +207,7 @@ func TestCleanNamesWhoStillCallsFlowkit(t *testing.T) {
 	b.write(".claude/worktrees/w/x.sh", "flowkit gate\n")
 	out := b.must("repokit", "clean")
 	b.says(out, "file_lines: 500", "check flowkit-changelog-branch still calls flowkit\n", "FROM_FLOWKIT.md",
-		"still call flowkit: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md (flowkit changelog), scripts/clean.sh (flowkit janitor)", "Change `flowkit gate` first")
+		"still name a flowkit command: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md (flowkit changelog), scripts/clean.sh (flowkit janitor)", "Where one of them runs `flowkit gate`, change that first")
 	b.silent(out, "JOURNAL", "worktrees")
 	b.must("repokit", "clean", "--apply")
 	b.must("git", "add", ".repokit.yml")

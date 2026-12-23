@@ -4,7 +4,7 @@
 
 - `repokit run` and `repokit gate` say when the next commit or push will skip the checks because this clone has
   not approved them, and `repokit prompt` says when to run `repokit trust`.
-- `repokit clean` names the files that still call flowkit, also once its hooks are gone, says what to use instead, and always copies the
+- `repokit clean` names the files that still have a flowkit command, also once its hooks are gone, says what to use instead, and always copies the
   file size limit of the preship config.
 - `repokit orphans` knows the files that Go takes in with `go:embed`.
 - `repokit doctor --lint` says that a second linter, such as shellcheck, has to be named `lint-<something>`.
