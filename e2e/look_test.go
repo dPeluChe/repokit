@@ -3,6 +3,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,11 +25,29 @@ func TestPrompt(t *testing.T) {
 	b.says(b.must("repokit", "prompt"), "already has .repokit.yml: lint", "without a check: api", "Goal: check that", "1. Compare")
 
 	b.commit("lefthook.yml", wired, "x")
-	b.says(b.must("repokit", "setup"), "Goal: move this repo from flowkit", "1. repokit clean ")
+	b.says(b.must("repokit", "setup"), "Goal: move this repo from flowkit", "1. Compare", "Then `repokit clean`")
+	b.must("git", "rm", "-q", "--cached", "lefthook.yml")
+	b.must("rm", ".repokit.yml")
+	b.says(b.must("repokit", "prompt"), "Goal: move this repo from flowkit", "1. repokit clean ")
 	outside := *b
 	outside.dir = b.home
 	outside.says(outside.must("repokit", "prompt", b.dir), "Repo: "+b.dir, "Goal: move this repo")
 	outside.fails([]string{"not a git repo"}, "repokit", "prompt")
+
+	c := sandbox2(b, "bare")
+	c.write("lefthook.yml", wired)
+	text := c.must("repokit", "prompt")
+	c.says(text, "1. Write .repokit.yml by hand. Then `repokit clean`")
+	_, example, _ := strings.Cut(text, "an error:\n")
+	example, _, _ = strings.Cut(example, "Tests and builds")
+	c.write(".repokit.yml", strings.ReplaceAll("\n"+example, "\n  ", "\n"))
+	c.says(c.must("repokit", "status"), "lint", "test")
+
+	d := sandbox2(b, "root")
+	d.write("lefthook.yml", "pre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n")
+	d.write(".workspace-allowed", "docs\n")
+	d.says(d.must("repokit", "prompt"), "Goal: move this repo from flowkit", "- docs\n", "skip steps 2 and 3", "1. repokit clean ")
+	d.must("repokit", "clean", "--apply")
 }
 
 func TestPushSaysThereIsNoConfigOnceADay(t *testing.T) {

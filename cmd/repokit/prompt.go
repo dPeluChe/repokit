@@ -23,7 +23,7 @@ The format. Everything is optional, and an unknown key is an error:
       run: npm test
       when: src/**           # on commit and push, only if one of these files changed
   commit: [lint]             # keep it to a few seconds
-  push: [lint, typecheck]    # without this line: the checks with those two names
+  push: [lint, test]         # without this line: the checks named lint and typecheck
   limits: {file_lines: 500}
   off: [docs]                # rules to leave out
   keep: [public/press/**]    # files something outside the repo loads, for ` + "`repokit orphans`" + `
@@ -35,8 +35,8 @@ before a PR.
 const limits = `
 Limits of this job:
   - Work in a branch of its own, from the main branch. If there is uncommitted work, stop and ask
-  - Change only .repokit.yml and what ` + "`repokit clean`" + ` takes out. Lint errors, docs and unused files:
-    list them, do not fix them here
+  - Change only .repokit.yml, what ` + "`repokit clean`" + ` takes out and, if step 2 needs it, the list of old
+    lint errors. The errors themselves, docs and unused files: list them, do not fix them here
   - When a hook blocks, fix the cause or stop and ask. Never go around it
   - Open the PR and leave the merge to the person
 `
@@ -45,9 +45,10 @@ const steps = `
 What to do:
   1. %s
   2. repokit run              every command has to pass here; fix the command, not the rule
-     Too many old errors to fix now? The linter can fail on new ones only: ` + "`eslint --suppress-all`" + `
-     once, or ` + "`golangci-lint run --new-from-merge-base=main`" + `. Do not leave the lint out
-  3. repokit doctor --lint    proves that the lint sees every kind of code file
+     Too many old errors to fix now? The linter can fail on new ones only: ` + "`npx eslint . --suppress-all`" + `
+     once, and commit the eslint-suppressions.json it writes; or ` + "`golangci-lint run`" + ` with
+     ` + "`--new-from-merge-base=main`" + `. Do not leave the lint out
+  3. repokit doctor --lint    proves that the lint sees the JS, TS, Python, Go, Swift and shell files
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses, for the person to decide
   6. %s
@@ -68,36 +69,45 @@ func prompt(root string) error {
 	if err != nil {
 		return err
 	}
-	wired := migrate.Wired(root)
-	goal, first, last := "give this repo a "+config.File+" whose checks pass", "repokit init              writes the file above; or write it by hand",
-		"Commit, `repokit gate`, push and open the PR"
+	flowkit, _, err := migrate.Repo(root, version) // what `repokit clean` would do
+	if err != nil {
+		return err
+	}
+	known, source := cfg, ""
+	if cfg == nil {
+		known, source = migrate.Propose(root)
+	}
+	goal, found, first, last := "", "", "", "Commit, `repokit gate`, push and open the PR"
 	switch {
-	case wired:
-		goal = "move this repo from flowkit to repokit"
-		first = "repokit clean             shows how it moves the checks to " + config.File + " and takes the old\n" +
-			"     files out; `repokit clean --apply` does it"
 	case cfg != nil:
 		goal = "check that what repokit runs in this repo is still right"
+		found = "This repo already has " + config.File + ": " + list(config.Names(cfg.Checks)) + "\n"
 		first = "Compare " + config.File + " with the commands the project has today"
-		last = "If the file changed: commit, `repokit gate`, push and open the PR"
-	}
-	fmt.Printf("repokit prompt  this is the job; reading it changes nothing\n\nRepo: %s\nGoal: %s, and tell the person how it went\n\n%s", root, goal, always)
-	known := cfg
-	if cfg != nil {
-		fmt.Printf("\nThis repo already has %s: %s\n", config.File, list(config.Names(cfg.Checks)))
-	} else if found, source := migrate.Propose(root); source == "" {
-		known = found
-		fmt.Printf("\nNo known project here. Look for how it is checked (README, CI, scripts/) and write\n%s by hand.\n", config.File)
-		if !wired {
-			first = "Write " + config.File
-		}
-	} else {
-		known = found
-		text, err := migrate.Render(version, found)
+		last = "If a file changed: commit, `repokit gate`, push and open the PR"
+	case source == "":
+		goal = "give this repo a " + config.File + " whose checks pass"
+		found = "No known project here. Look for how it is checked (README, CI, scripts/).\n"
+		first = "Write " + config.File + " by hand"
+	default:
+		text, err := migrate.Render(version, known)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("\nFound here, from %s:\n\n%s", source, indent(text))
+		goal = "give this repo a " + config.File + " whose checks pass"
+		found = "Found here, from " + source + ":\n\n" + indent(text)
+		first = "repokit init              writes the file above; or write it by hand"
+	}
+	if len(flowkit) > 0 {
+		goal = "move this repo from flowkit to repokit"
+		if source != "" {
+			first = "repokit clean             shows how it writes the file above and takes flowkit out;\n     `repokit clean --apply` does it"
+		} else {
+			first += ". Then `repokit clean` shows\n     how it takes flowkit out, and `repokit clean --apply` does it"
+		}
+	}
+	fmt.Printf("repokit prompt  this is the job; reading it changes nothing\n\nRepo: %s\nGoal: %s, and tell the person how it went\n\n%s\n%s", root, goal, always, found)
+	if len(known.Only) > 0 && len(known.Checks) == 0 {
+		fmt.Println("\nThis root only holds other repos, so it needs no checks: skip steps 2 and 3")
 	}
 	if others := unlisted(root, known); len(others) > 0 {
 		fmt.Printf("\nOther projects in folders, without a check: %s\n", list(others))
