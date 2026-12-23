@@ -221,10 +221,10 @@ func Remember(root, command, output string) {
 	_, _ = gitx.Save(root, lastFile, []byte(command+"\n"+output)) // feedback works without it
 }
 
-// Forget drops it: that command passed, or a feedback already took it (an empty command).
+// Forget drops it: that command passed, or a feedback already took it.
 func Forget(root, command string) {
 	p, _ := gitx.Path(root, lastFile)
-	if b, err := os.ReadFile(p); err == nil && (command == "" || strings.HasPrefix(string(b), command+"\n")) {
+	if b, err := os.ReadFile(p); err == nil && strings.HasPrefix(string(b), command+"\n") {
 		_ = os.Remove(p)
 	}
 }

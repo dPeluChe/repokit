@@ -26,8 +26,7 @@ func Propose(root string) (cfg *config.Config, source string) {
 	if cfg.Only = lockedRoot(root); cfg.Only != nil {
 		return cfg, "the files this workspace root tracks"
 	}
-	if doc := declared(root); doc != "" {
-		fromPreship(cfg, detect.Read(root, doc))
+	if doc := declared(root, cfg); doc != "" {
 		source = "the preship config in " + doc
 	} else {
 		cfg.Checks, source = detect.Checks(root)
@@ -42,10 +41,10 @@ func Propose(root string) (cfg *config.Config, source string) {
 	return cfg, source
 }
 
-// declared is the doc whose preship config has commands.
-func declared(root string) string {
+// declared takes the commands of a preship config, and says which doc has it.
+func declared(root string, cfg *config.Config) string {
 	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
-		if fromPreship(&config.Config{}, detect.Read(root, f)) {
+		if fromPreship(cfg, detect.Read(root, f)) {
 			return f
 		}
 	}

@@ -37,13 +37,12 @@ type language struct {
 var (
 	built     = regexp.MustCompile(`(?i)(^|/)(dist|public|_?generated)/|(^|/)\.`)
 	aside     = regexp.MustCompile(`(?i)(^|/)(tests?|__tests__|scripts)/`)
-	none      = regexp.MustCompile(`$^`)
 	languages = []language{
 		{regexp.MustCompile(`\.(ts|tsx|js|jsx|mjs|cjs|astro|vue|svelte)$`), regexp.MustCompile(built.String() + `|\.d\.ts$|\.(test|spec|config|min)\.`), aside, 10},
 		{regexp.MustCompile(`\.py$`), built, aside, 10},
 		{regexp.MustCompile(`\.go$`), built, aside, 10},
 		{regexp.MustCompile(`\.swift$`), regexp.MustCompile(built.String() + `|(^|/)Package\.swift$`), aside, 10},
-		{regexp.MustCompile(`\.(sh|bash)$`), built, none, 2}, // as in detect: helper scripts are not the project
+		{regexp.MustCompile(`\.(sh|bash)$`), built, nil, 2}, // as in detect: helper scripts are not the project
 	}
 )
 
@@ -53,10 +52,6 @@ func broken(ext string) string {
 	switch ext {
 	case ".py":
 		return "def (:\n"
-	case ".astro":
-		return "---\nconst = ;\n---\n<div></div>\n"
-	case ".vue", ".svelte":
-		return "<script>\nconst = ;\n</script>\n"
 	case ".go":
 		return "package = ;\n"
 	case ".swift":
@@ -64,22 +59,27 @@ func broken(ext string) string {
 	case ".sh", ".bash":
 		return "if then\n"
 	}
-	return "const = ;\n"
+	return script(ext, "const = ;\n")
 }
 
-// sloppy parses, and breaks a rule that every set of recommended ones has: ESLint reads .js and
-// .mjs also when the config of the project has no rules for them.
-func sloppy(ext string) string {
-	const code = "debugger;\nif (repokitProbe = 2) {}\n"
+func script(ext, code string) string {
 	switch ext {
 	case ".astro":
 		return "---\n" + code + "---\n<div></div>\n"
 	case ".vue", ".svelte":
 		return "<script>\n" + code + "</script>\n"
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
-		return code
 	}
-	return ""
+	return code
+}
+
+// sloppy parses, and breaks a rule that every set of recommended ones has: ESLint reads .js and
+// .mjs also when the config of the project has no rules for them.
+func sloppy(ext string) string {
+	switch ext {
+	case ".py", ".go", ".swift", ".sh", ".bash":
+		return ""
+	}
+	return script(ext, "debugger;\nif (repokitProbe = 2) {}\n")
 }
 
 // plant is a kind of file that a lint should see, and the folder that has most of them.
@@ -142,7 +142,7 @@ func (l language) plants(files []string, total int) (out []plant) {
 			continue
 		}
 		in, ext := main, path.Ext(f)
-		if l.aside.MatchString(f) {
+		if l.aside != nil && l.aside.MatchString(f) {
 			in = helpers
 		}
 		if in[ext] == nil {

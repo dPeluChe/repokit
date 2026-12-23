@@ -81,7 +81,7 @@ func install(agents bool) error {
 	if !agents {
 		return nil
 	}
-	return eachAgent(gitx.Quote(bin), func(string) bool { return true })
+	return eachAgent(gitx.Quote(bin), false)
 }
 
 func uninstall() error {
@@ -89,17 +89,17 @@ func uninstall() error {
 		return err
 	}
 	fmt.Println("git hooks   removed")
-	return eachAgent("", func(string) bool { return true })
+	return eachAgent("", false)
 }
 
-func eachAgent(bin string, takes func(file string) bool) error {
+func eachAgent(bin string, onlyBehind bool) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
 	files := agent.Agents(home)
 	for _, f := range slices.Sorted(maps.Keys(files)) {
-		if !takes(f) {
+		if onlyBehind && !agent.Behind(f) {
 			continue
 		}
 		here, err := agent.Install(f, files[f], bin)
@@ -166,7 +166,7 @@ func refreshAgents() error {
 	if err != nil {
 		return err
 	}
-	return eachAgent(gitx.Quote(bin), agent.Behind) // one whose guard a person took out stays out
+	return eachAgent(gitx.Quote(bin), true) // one whose guard a person took out stays out
 }
 
 func repos(args []string) error {

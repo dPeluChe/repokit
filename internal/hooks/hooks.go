@@ -60,7 +60,7 @@ func (h Hook) PreCommit() error {
 	if cfg == nil {
 		return nil
 	}
-	return h.checks(cfg, cfg.Commit, files)
+	return h.checks(cfg, cfg.Commit, files, nil)
 }
 
 func (h Hook) CommitMsg(file string) error {
@@ -100,6 +100,11 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 		h.say("only .md files in this push: checks skipped")
 		return nil
 	}
+	return h.checks(cfg, cfg.Push, files, func() { h.sayWhatIsRead(pushes) })
+}
+
+// sayWhatIsRead: the checks read the folder, so what is not in the push can break or save them.
+func (h Hook) sayWhatIsRead(pushes []gitx.Push) {
 	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
 	var tips []string
 	for _, p := range pushes {
@@ -108,12 +113,6 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if !slices.Contains(gitx.Resolve(h.Root, tips), head) {
 		h.say("pushing %s, which is not checked out: the checks run on the files you have now", pushes[0].LocalRef)
 	}
-	h.sayUncommitted()
-	return h.checks(cfg, cfg.Push, files)
-}
-
-// sayUncommitted: the checks read the folder, so what is not committed can break or save them.
-func (h Hook) sayUncommitted() {
 	loose, err := h.uncommitted()
 	loose = slices.DeleteFunc(loose, func(f string) bool { return config.OnlyDocs([]string{f}) })
 	if err != nil || len(loose) == 0 {
@@ -390,7 +389,8 @@ func (h Hook) firstToday(name string) bool {
 	return true
 }
 
-func (h Hook) checks(cfg *config.Config, names, files []string) error {
+// checks calls before only when something is going to run.
+func (h Hook) checks(cfg *config.Config, names, files []string, before func()) error {
 	if len(names) == 0 {
 		return nil
 	}
@@ -404,6 +404,9 @@ func (h Hook) checks(cfg *config.Config, names, files []string) error {
 		cs = append(cs, c)
 	}
 	cs, _ = config.Needed(cs, files)
+	if before != nil && len(cs) > 0 {
+		before()
+	}
 	if !runner.Run(h.Out, h.Root, cs, false) {
 		return ErrBlocked
 	}

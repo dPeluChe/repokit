@@ -65,7 +65,7 @@ func giveFeedback(args []string) error {
 	if e.Blocked != "" {
 		command, _, _ := strings.Cut(e.Blocked, "\n")
 		fmt.Printf("With it goes what `%s` had just stopped here\n", command)
-		feedback.Forget(".", "")
+		feedback.Forget(".", command)
 	}
 	if e.Skill != "" && e.Keeper == "" {
 		fmt.Printf("%s is a copy, so no repo will be told: tell the person\n", e.Skill)
