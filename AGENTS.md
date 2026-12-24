@@ -16,6 +16,7 @@ explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes e
 | `internal/skills/`, `internal/feedback/` | The skills of this machine; what people say about repokit |
 | `internal/agent/` | The hook of Claude Code and Codex: its format, its install and the guard |
 | `internal/session/` | What an agent is told when a session starts and when a turn ends |
+| `internal/janitor/` | Local branches and worktrees: what deleting each one would lose |
 | `internal/detect/`, `internal/migrate/` | Propose a config; take flowkit out |
 | `internal/doctor/`, `internal/update/` | Prove the hooks work; update the binary |
 | `e2e/` | The real binary through real git, in a home of its own |

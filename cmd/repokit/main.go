@@ -30,6 +30,8 @@ This repo
                    --rules leaves the checks out
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
+  janitor [--all]  local branches and extra worktrees: which ones are already in the main branch,
+                   which ones could lose work. --apply deletes the first branches
   status           what is active here
   trust            let the hooks run this clone's commands
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file
@@ -155,6 +157,9 @@ func run(args []string) error {
 	case "orphans":
 		all := flag("--all")
 		return noMore(args, func() error { return orphans(root, all) })
+	case "janitor":
+		all, apply := flag("--all"), flag("--apply")
+		return noMore(args, func() error { return clearBranches(root, all, apply) })
 	case "init":
 		return noMore(args, func() error { return initRepo(root) })
 	case "trust":

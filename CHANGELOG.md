@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 (2026-12-24)
+
+- `repokit janitor` sorts the local branches and extra worktrees of a clone: already in the main branch, also
+  after a squash if `gh` is logged in; could lose work, and why; in use. `--apply` deletes the branches in the
+  first group, never a worktree, and writes down how to bring each one back. The guard names it when it stops a `git branch -D`.
+
 ## 0.2.4 (2026-12-23)
 
 - A push stops when this clone has not approved the commands of `.repokit.yml`, or they changed: read them, run
