@@ -200,6 +200,13 @@ func TestJanitorSeesWhatStatusDoesNot(t *testing.T) {
 	if n := strings.Count(out, "git worktree remove"); n != 1 {
 		t.Fatalf("%d worktrees to remove, want 1:\n%s", n, out)
 	}
+	// what git exports to an alias or a hook must not change the answer
+	hook := *b
+	git := filepath.Join(b.dir, ".git")
+	hook.env = append(slices.Clone(b.env), "GIT_DIR="+git, "GIT_WORK_TREE="+b.dir, "GIT_INDEX_FILE="+filepath.Join(git, "index"))
+	if again := hook.must("repokit", "janitor"); again != out {
+		t.Fatalf("with git's variables set:\n%s\nwithout them:\n%s", again, out)
+	}
 }
 
 func TestJanitorSaysWhatGitDidNotDelete(t *testing.T) {
