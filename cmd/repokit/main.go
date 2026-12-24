@@ -31,7 +31,7 @@ This repo
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
   janitor [--all]  local branches and extra worktrees: which ones are already in the main branch,
-                   which ones could lose work. --apply deletes the first ones
+                   which ones could lose work. --apply deletes the first branches
   status           what is active here
   trust            let the hooks run this clone's commands
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file

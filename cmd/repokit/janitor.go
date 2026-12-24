@@ -41,7 +41,7 @@ func clearBranches(root string, all, apply bool) error {
 		}
 	}
 	if folders := r.Commands(); len(folders) > 0 {
-		fmt.Println("\nThese worktrees can go, with the files that git ignores in them. Their branches show up in the next run:")
+		fmt.Println("\nThese worktrees can go, with the files that git ignores in them. If one has a branch, it shows up in the next run:")
 		report.List(os.Stdout, folders, len(folders))
 	}
 	some := r.Deletable()

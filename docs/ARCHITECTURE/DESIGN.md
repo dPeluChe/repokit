@@ -60,7 +60,8 @@ pile up by the hundred, and the guard stops an agent that tries `git branch -D`.
 a branch is done when its commits are in the main branch, or in the last commit of a pull request that was merged
 into it. Without an answer from GitHub only the first counts. Every doubt goes to the person, with its reason. `--apply` deletes only those branches, only in this
 clone, and first writes the line that brings each one back. A worktree it only names, because its folder can
-hold files that git does not have.
+hold files that git does not have. It does not call one done while git is in the middle of a rebase or a
+bisect there, or while it holds changes that `git status` does not show.
 
 **Skills are read, not managed.** `repokit skills` reads the agents' folders and only
 `--update` changes something: a fast-forward of the main branch, and links for the skills that came

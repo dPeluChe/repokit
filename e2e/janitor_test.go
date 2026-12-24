@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,14 +144,57 @@ func TestJanitorWorktrees(t *testing.T) {
 		"wt-free (free)  every commit is in main", "wt-detached  every commit is in main", "wt-gone (gone)  its folder is gone; the commits: every commit is in main",
 		"wt-edited (edited)  files changed and not committed: 1", "wt-new (new)  new files that are not in git: 2",
 		"wt-env (env)  apps/web/.env.local would go with it", "wt-recent (recent)  used today", "wt-locked (locked)  locked",
-		"git worktree remove '"+at("free")+"'", "git worktree remove '"+at("detached")+"'", "git worktree prune")
-	b.silent(out, "remove '"+at("env"), "remove '"+at("gone"), "--apply")
+		"git worktree remove '"+at("free")+"'", "git worktree remove '"+at("detached")+"'", "git worktree remove '"+at("gone")+"'")
+	b.silent(out, "remove '"+at("env"), "--apply")
 	b.must("repokit", "janitor", "--apply")
 	b.says(b.must("git", "branch"), "free", "gone")
 	// from inside a worktree, that one is where the person stands
 	c := *b
 	c.dir = at("free")
 	b.silent(c.must("repokit", "janitor"), "wt-free", " free ")
+}
+
+// None of this is in git status, and `git worktree remove` deletes it without a question.
+func TestJanitorSeesWhatStatusDoesNot(t *testing.T) {
+	b := sandbox(t)
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		b.commit("a.txt", n+"\n", "x")
+	}
+	b.must("git", "update-index", "--add", "--cacheinfo", "160000,"+strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))+",sub")
+	b.must("git", "commit", "-qm", "sub")
+	at := func(name string) *box {
+		c := *b
+		c.dir = filepath.Join(b.home, "wt-"+name)
+		return &c
+	}
+	names := []string{"bisect", "rebase", "lost", "sub", "skip", "assume", "free"}
+	for _, name := range names {
+		b.must("git", "worktree", "add", "-q", "--detach", at(name).dir)
+	}
+	for _, name := range []string{"bisect", "lost"} {
+		at(name).must("git", "bisect", "start", "HEAD", "HEAD~5")
+	}
+	c := at("rebase")
+	c.env = append(slices.Clone(c.env), "GIT_SEQUENCE_EDITOR=sed -i.bak s/^pick/edit/")
+	c.must("git", "rebase", "-q", "-i", "HEAD~2")
+	at("sub").write("sub/work.txt", "x\n")
+	at("skip").must("git", "update-index", "--skip-worktree", "a.txt")
+	at("skip").write("a.txt", "mine\n")
+	at("assume").must("git", "update-index", "--assume-unchanged", "a.txt")
+	at("assume").write("a.txt", "mine\n")
+	for _, name := range names {
+		b.untouched(at(name).dir)
+	}
+	if err := os.RemoveAll(at("lost").dir); err != nil {
+		t.Fatal(err)
+	}
+	b.gh()
+	out := b.must("repokit", "janitor")
+	b.says(out, "main branch (1)", "wt-bisect  in the middle of a bisect", "wt-rebase  in the middle of a rebase", "wt-lost  in the middle of a bisect",
+		"wt-sub  the submodule sub has files", "wt-skip  a.txt is marked", "wt-assume  a.txt is marked", "git worktree remove '"+at("free").dir+"'")
+	if n := strings.Count(out, "git worktree remove"); n != 1 {
+		t.Fatalf("%d worktrees to remove, want 1:\n%s", n, out)
+	}
 }
 
 func TestJanitorSaysWhatGitDidNotDelete(t *testing.T) {

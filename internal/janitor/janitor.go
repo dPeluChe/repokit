@@ -25,10 +25,9 @@ const (
 	Stays
 )
 
-// Item is a branch, or an extra worktree when it has a Folder; Gone when that folder is not there.
+// Item is a branch, or an extra worktree when it has a Folder.
 type Item struct {
 	Branch, SHA, Folder string
-	Gone                bool
 	Fate                Fate
 	Why                 string
 	Days                int
@@ -122,18 +121,10 @@ func (r Report) Deletable() (some []Item) {
 
 // Commands are for the person to run: a folder can hold files that git does not have.
 func (r Report) Commands() (lines []string) {
-	prune := false
 	for _, i := range r.Items {
-		switch {
-		case i.Fate != Done || i.Folder == "":
-		case i.Gone:
-			prune = true
-		default:
+		if i.Fate == Done && i.Folder != "" {
 			lines = append(lines, "git worktree remove "+gitx.Quote(i.Folder))
 		}
-	}
-	if prune {
-		lines = append(lines, "git worktree prune   # forgets the folders that are gone")
 	}
 	return lines
 }
@@ -208,17 +199,22 @@ func (c clone) within(sha, of string) bool {
 
 type worktree struct {
 	folder, branch, sha string
-	here                bool // the main one, or the one the person stands in
+	git                 string // where git keeps its state: it outlives the folder
+	here                bool   // the main one, or the one the person stands in
 	locked, gone        bool
 }
 
 // worktrees gives the main one first, as git does.
 func worktrees(root string) (all []worktree, err error) {
+	states, err := stateDirs(root)
+	if err != nil {
+		return nil, err
+	}
 	lines, err := gitx.Files(root, "worktree", "list", "--porcelain", "-z")
 	for _, l := range lines {
 		key, value, _ := strings.Cut(l, " ")
 		if key == "worktree" {
-			all = append(all, worktree{folder: value, here: len(all) == 0 || value == root})
+			all = append(all, worktree{folder: value, git: states[value], here: len(all) == 0 || value == root})
 			continue
 		}
 		t := &all[len(all)-1]
@@ -236,20 +232,66 @@ func worktrees(root string) (all []worktree, err error) {
 	return all, err
 }
 
+// stateDirs maps the folder of each extra worktree to its directory inside .git.
+func stateDirs(root string) (map[string]string, error) {
+	common, err := gitx.CommonDir(root)
+	if err != nil {
+		return nil, err
+	}
+	links, err := filepath.Glob(filepath.Join(common, "worktrees", "*", "gitdir"))
+	dirs := map[string]string{}
+	for _, link := range links {
+		b, err := os.ReadFile(link)
+		if err != nil {
+			continue // judge says that its state could not be read
+		}
+		to := strings.TrimSpace(string(b))
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(link), to)
+		}
+		dirs[filepath.Dir(to)] = filepath.Dir(link)
+	}
+	return dirs, err
+}
+
+var operations = []struct{ file, name string }{
+	{"rebase-merge", "rebase"}, {"rebase-apply", "rebase or am"}, {"BISECT_LOG", "bisect"}, {"MERGE_HEAD", "merge"},
+	{"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"}, {"sequencer", "cherry-pick or revert"},
+}
+
+// halfDone names what git was in the middle of: that progress is in no commit.
+func (t worktree) halfDone() string {
+	for _, o := range operations {
+		if _, err := os.Lstat(filepath.Join(t.git, o.file)); err == nil {
+			return o.name
+		}
+	}
+	return ""
+}
+
 // judge looks at the folder: what only exists there wins over what its commits say.
 func (t worktree) judge(i Item) Item {
 	if t.locked {
 		return i.as(Stays, "locked")
 	}
+	if t.git == "" && !t.gone {
+		t.git, _ = gitx.GitDir(t.folder)
+	}
+	if t.git == "" {
+		return i.as(Decide, "its state in git could not be read")
+	}
+	if name := t.halfDone(); name != "" {
+		return i.as(Stays, "in the middle of a %s", name)
+	}
 	if t.gone {
-		i.Gone = true
 		return i.as(i.Fate, "its folder is gone; the commits: %s", i.Why)
 	}
 	edits, err := gitx.Files(t.folder, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=no")
 	added, err2 := gitx.NewFiles(t.folder)
 	env, err3 := t.env()
+	unseen, err4 := t.unseen()
 	switch days := t.lastUse(); {
-	case errors.Join(err, err2, err3) != nil:
+	case errors.Join(err, err2, err3, err4) != nil:
 		return i.as(Decide, "its files could not be read")
 	case len(edits) > 0:
 		return i.as(Stays, "files changed and not committed: %d", len(edits))
@@ -261,6 +303,8 @@ func (t worktree) judge(i Item) Item {
 		return i.as(Decide, "new files that are not in git: %d; the commits: %s", len(added), i.Why)
 	case len(env) > 0:
 		return i.as(Decide, "%s would go with it; the commits: %s", env[0], i.Why)
+	case unseen != "":
+		return i.as(Decide, "%s; the commits: %s", unseen, i.Why)
 	}
 	return i
 }
@@ -272,15 +316,40 @@ func (t worktree) env() ([]string, error) {
 	return slices.DeleteFunc(files, func(f string) bool { return !hooks.IsEnv(f) && filepath.Base(f) != ".envrc" }), err
 }
 
+// unseen finds what git status keeps quiet about, and git worktree remove deletes: files inside a submodule's
+// folder, and tracked files marked skip-worktree or assume-unchanged.
+func (t worktree) unseen() (string, error) {
+	entries, err := gitx.Files(t.folder, "ls-files", "-v", "-s", "-z")
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		meta, name, _ := strings.Cut(e, "\t") // tag, mode, object and stage
+		tag, rest, _ := strings.Cut(meta, " ")
+		path := filepath.Join(t.folder, name)
+		switch {
+		case strings.HasPrefix(rest, "160000 "):
+			inside, err := os.ReadDir(path)
+			if err != nil && !os.IsNotExist(err) {
+				return "", err
+			}
+			if len(inside) > 0 {
+				return "the submodule " + name + " has files in its folder", nil
+			}
+		case tag == "S" || tag != strings.ToUpper(tag):
+			if _, err := os.Lstat(path); err == nil {
+				return name + " is marked so that git does not see its changes", nil
+			}
+		}
+	}
+	return "", nil
+}
+
 // lastUse is the last time git wrote for that folder: a commit, a checkout or a status.
 func (t worktree) lastUse() int {
-	git, err := gitx.GitDir(t.folder)
-	if err != nil {
-		return 0
-	}
 	var last time.Time
 	for _, f := range []string{"index", "HEAD", "logs/HEAD"} {
-		if info, err := os.Stat(filepath.Join(git, f)); err == nil && info.ModTime().After(last) {
+		if info, err := os.Stat(filepath.Join(t.git, f)); err == nil && info.ModTime().After(last) {
 			last = info.ModTime()
 		}
 	}
