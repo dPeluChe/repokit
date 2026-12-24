@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `repokit janitor` gives the same answer inside a git alias or a hook, where git points its variables at one
+  worktree. It could miss staged files in a worktree whose folder is gone.
+
 ## 0.2.5 (2026-12-24)
 
 - `repokit janitor` sorts the local branches and extra worktrees of a clone: already in the main branch, also

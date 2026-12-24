@@ -63,6 +63,12 @@ type clone struct {
 
 // Read changes nothing, not even the index of a worktree.
 func Read(root string) (r Report, err error) {
+	// set by a git alias or a hook, they would answer for one worktree when asked about another
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		if err := os.Unsetenv(name); err != nil {
+			return r, err
+		}
+	}
 	c := clone{root: root, base: gitx.DefaultBranch(root)}
 	if c.base == "" {
 		return r, errors.New("no main or master branch to compare with")
