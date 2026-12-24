@@ -238,9 +238,13 @@ func stateDirs(root string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	links, err := filepath.Glob(filepath.Join(common, "worktrees", "*", "gitdir"))
+	entries, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
 	dirs := map[string]string{}
-	for _, link := range links {
+	for _, e := range entries {
+		link := filepath.Join(common, "worktrees", e.Name(), "gitdir")
 		b, err := os.ReadFile(link)
 		if err != nil {
 			continue // judge says that its state could not be read
@@ -251,7 +255,7 @@ func stateDirs(root string) (map[string]string, error) {
 		}
 		dirs[filepath.Dir(to)] = filepath.Dir(link)
 	}
-	return dirs, err
+	return dirs, nil
 }
 
 var operations = []struct{ file, name string }{
@@ -284,6 +288,14 @@ func (t worktree) judge(i Item) Item {
 		return i.as(Stays, "in the middle of a %s", name)
 	}
 	if t.gone {
+		// what was staged is still in its index, and nowhere else
+		staged, err := gitx.Files(filepath.Dir(t.git), "--git-dir="+t.git, "diff-index", "--cached", "--name-only", "-z", "HEAD", "--")
+		if err != nil {
+			return i.as(Decide, "its folder is gone, and what was staged there could not be read")
+		}
+		if len(staged) > 0 {
+			return i.as(Decide, "its folder is gone, with files staged and not committed: %d; the commits: %s", len(staged), i.Why)
+		}
 		return i.as(i.Fate, "its folder is gone; the commits: %s", i.Why)
 	}
 	edits, err := gitx.Files(t.folder, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=no")

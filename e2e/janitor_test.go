@@ -167,7 +167,7 @@ func TestJanitorSeesWhatStatusDoesNot(t *testing.T) {
 		c.dir = filepath.Join(b.home, "wt-"+name)
 		return &c
 	}
-	names := []string{"bisect", "rebase", "lost", "sub", "skip", "assume", "free"}
+	names := []string{"bisect", "rebase", "lost", "staged", "sub", "skip", "assume", "free"}
 	for _, name := range names {
 		b.must("git", "worktree", "add", "-q", "--detach", at(name).dir)
 	}
@@ -177,6 +177,8 @@ func TestJanitorSeesWhatStatusDoesNot(t *testing.T) {
 	c := at("rebase")
 	c.env = append(slices.Clone(c.env), "GIT_SEQUENCE_EDITOR=sed -i.bak s/^pick/edit/")
 	c.must("git", "rebase", "-q", "-i", "HEAD~2")
+	at("staged").write("new.txt", "mine\n")
+	at("staged").must("git", "add", "new.txt")
 	at("sub").write("sub/work.txt", "x\n")
 	at("skip").must("git", "update-index", "--skip-worktree", "a.txt")
 	at("skip").write("a.txt", "mine\n")
@@ -185,12 +187,15 @@ func TestJanitorSeesWhatStatusDoesNot(t *testing.T) {
 	for _, name := range names {
 		b.untouched(at(name).dir)
 	}
-	if err := os.RemoveAll(at("lost").dir); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"lost", "staged"} {
+		if err := os.RemoveAll(at(name).dir); err != nil {
+			t.Fatal(err)
+		}
 	}
 	b.gh()
 	out := b.must("repokit", "janitor")
 	b.says(out, "main branch (1)", "wt-bisect  in the middle of a bisect", "wt-rebase  in the middle of a rebase", "wt-lost  in the middle of a bisect",
+		"wt-staged  its folder is gone, with files staged and not committed: 1",
 		"wt-sub  the submodule sub has files", "wt-skip  a.txt is marked", "wt-assume  a.txt is marked", "git worktree remove '"+at("free").dir+"'")
 	if n := strings.Count(out, "git worktree remove"); n != 1 {
 		t.Fatalf("%d worktrees to remove, want 1:\n%s", n, out)
