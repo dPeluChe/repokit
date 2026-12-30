@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -62,7 +63,7 @@ const lostAssertions = 3 // fewer is a refactor
 
 // Bar reads a -U0 diff for the quiet ways a check gets weaker.
 func Bar(diff string) []Lowered {
-	b := bar{was: map[string]int{}, asserts: tally{}}
+	b := bar{was: map[string]int{}, asserts: tally{}, gone: map[string]bool{}}
 	b.endHunk()
 	old := ""
 	for l := range strings.SplitSeq(diff, "\n") {
@@ -91,8 +92,8 @@ func Bar(diff string) []Lowered {
 		b.was[l.Kind+l.Text]--
 		return b.was[l.Kind+l.Text] >= 0
 	})
-	for f, n := range b.asserts.perFile() {
-		if n >= lostAssertions {
+	for f, n := range b.asserts.perFile(b.gone) {
+		if n >= lostAssertions && !b.gone[f] {
 			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
 		}
 	}
@@ -112,6 +113,7 @@ type bar struct {
 	warnGone, warnNew bool
 	was               map[string]int // what the removed lines already did to get past a check
 	asserts           tally
+	gone              map[string]bool // deleted test files
 }
 
 func (b *bar) open(file, old string) {
@@ -122,12 +124,13 @@ func (b *bar) open(file, old string) {
 	}
 	b.gate, b.test, b.doc = gatePath.MatchString(b.file), testPath.MatchString(b.file), docPath.MatchString(b.file)
 	if gone && b.test { // also when its tests moved: no list of ways to declare a test is complete
+		b.gone[old] = true
 		b.found = append(b.found, Lowered{"test-deleted", old, "the whole test file is gone", 0})
 	}
 	if b.doc && !b.gate {
 		b.file = ""
 	}
-	b.gate, b.test = b.gate && !gone, b.test && !gone
+	b.gate = b.gate && !gone
 }
 
 // Pairs live inside one hunk: the same key in another block is another setting.
@@ -231,11 +234,16 @@ func (t tally) add(file, line string, fewer int) {
 }
 
 // perFile leaves out the lines that only moved to another file: file-size asks for that split.
-// It goes in order, so the same diff always blames the same file.
-func (t tally) perFile() map[string]int {
-	sum := map[string]int{}
+// With fewer copies than losses, the files that are gone take them first and the one that lost most
+// takes them last: that is the one to name.
+func (t tally) perFile(gone map[string]bool) map[string]int {
+	lost := t.sum()
+	for f := range gone {
+		lost[f] = math.MinInt
+	}
+	order := func(x, y string) int { return cmp.Or(cmp.Compare(lost[x], lost[y]), cmp.Compare(x, y)) }
 	for _, in := range t {
-		files := slices.Sorted(maps.Keys(in))
+		files := slices.SortedFunc(maps.Keys(in), order)
 		for _, from := range files {
 			for _, to := range files {
 				if n := min(in[from], -in[to]); n > 0 {
@@ -244,11 +252,18 @@ func (t tally) perFile() map[string]int {
 				}
 			}
 		}
+	}
+	return t.sum()
+}
+
+func (t tally) sum() map[string]int {
+	all := map[string]int{}
+	for _, in := range t {
 		for f, n := range in {
-			sum[f] += n
+			all[f] += n
 		}
 	}
-	return sum
+	return all
 }
 
 // Only named thresholds compare: a port or a timeout going down is not a lower bar.
@@ -327,7 +342,7 @@ func FewerTests(diff string) (gone int, where []string) {
 			starts.add(file, l[1:], -1)
 		}
 	}
-	for f, n := range starts.perFile() {
+	for f, n := range starts.perFile(nil) {
 		gone += n
 		if n > 0 {
 			where = append(where, fmt.Sprintf("%s  %d fewer", f, n))

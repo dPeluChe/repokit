@@ -60,7 +60,8 @@ for the ways that happens:
 | `config` | A check removed, changed or no longer run, or a rule turned off, in `.repokit.yml` itself |
 
 What only moves to another file, as when a long one is split, does not count: a line that leaves one file has to be
-new in another, once for each time. It compares text, so a line rewritten on the way counts, and `t.Fatal(err)`
+new in another, once for each time. When there are fewer copies than losses, the file that lost most is the one
+named. It compares text, so a line rewritten on the way counts, and `t.Fatal(err)`
 is the same line in any test. A test file that goes away whole is always named, also when its tests moved: the
 rule cannot tell every way to declare a test, such as `test.each`.
 
