@@ -113,11 +113,12 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"src/lost.rs": NotCode},
 		},
-		"a rust test module with the name of a real one": {
+		"rust tests that load a real module, or one with the name of a lost file": {
 			files: map[string]string{
 				"Cargo.toml": "", "src/main.rs": "mod a;\n#[cfg(test)]\nmod a_tests;\n", "src/a.rs": "const Q: &str = include_str!(\"q.sql\");\n", "src/q.sql": "",
-				"src/a_tests.rs": "mod a;\n", "src/a_tests/a.rs": "",
+				"src/a_tests.rs": "#[path = \"a.rs\"]\nmod again;\nmod real;\n", "src/a_tests/real.rs": "", "src/real.rs": "",
 			},
+			want: map[string]Why{"src/real.rs": NotCode},
 		},
 		"swift": {
 			files: map[string]string{

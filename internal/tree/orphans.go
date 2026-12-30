@@ -150,29 +150,44 @@ var (
 
 // rustTests are the modules that a test declares: only the tests are built with them.
 func (g *graph) rustTests() map[int]bool {
-	found := map[int]bool{}
+	found, byPath := map[int]bool{}, map[string]bool{}
 	var next []int
 	for i, f := range g.Files {
-		if strings.HasSuffix(f, ".rs") && tests.MatchString(f) {
+		if !strings.HasSuffix(f, ".rs") {
+			continue
+		}
+		for _, m := range rustPath.FindAllStringSubmatch(g.text[i], -1) {
+			byPath[path.Join(path.Dir(f), m[1])] = true
+		}
+		if tests.MatchString(f) {
 			next = append(next, i)
+		}
+	}
+	add := func(places ...string) {
+		for _, p := range places { // rustc takes one: the first that is there
+			if to, ok := g.index[p]; ok {
+				if !found[to] {
+					found[to] = true
+					next = append(next, to)
+				}
+				return
+			}
 		}
 	}
 	for len(next) > 0 {
 		i := next[0]
 		next = next[1:]
-		dir, own := path.Dir(g.Files[i]), strings.TrimSuffix(path.Base(g.Files[i]), ".rs")
-		var names []string
+		// a module is in the folder with the name of its parent, or beside a parent loaded by #[path]
+		beside, inside := path.Dir(g.Files[i]), strings.TrimSuffix(g.Files[i], ".rs")
+		if byPath[g.Files[i]] {
+			beside, inside = inside, beside
+		}
 		for _, m := range rustPath.FindAllStringSubmatch(g.text[i], -1) {
-			names = append(names, m[1])
+			add(path.Join(path.Dir(g.Files[i]), m[1]))
 		}
 		for _, m := range rustMod.FindAllStringSubmatch(g.text[i], -1) {
-			names = append(names, m[1]+".rs", m[1]+"/mod.rs", own+"/"+m[1]+".rs", own+"/"+m[1]+"/mod.rs")
-		}
-		for _, name := range names {
-			if to, ok := g.index[path.Join(dir, name)]; ok && !found[to] {
-				found[to] = true
-				next = append(next, to)
-			}
+			add(path.Join(inside, m[1]+".rs"), path.Join(inside, m[1], "mod.rs"),
+				path.Join(beside, m[1]+".rs"), path.Join(beside, m[1], "mod.rs"))
 		}
 	}
 	return found

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -79,7 +80,7 @@ func judge(c call, p Place) verdict {
 	case "pkill", "killall":
 		return stop(path.Base(c.args[0])+" stops processes by name", stopByPID)
 	case "kill":
-		if !onlyAsks(args) && (c.found || slices.ContainsFunc(c.sub, finder.MatchString)) {
+		if !onlyAsks(c) && (c.found || slices.ContainsFunc(c.sub, finder.MatchString)) {
 			return stop("kill with a list of processes found by name or port", stopByPID)
 		}
 	}
@@ -91,12 +92,17 @@ const (
 	stopByPID = "Other sessions work on this machine: stop only the exact PID of a process you started."
 )
 
-// onlyAsks is true for signal 0, which tells if a process is there and does nothing to it.
-func onlyAsks(kill []string) bool {
-	if len(kill) == 0 {
-		return false
-	}
-	return kill[0] == "-0" || option(kill[:min(len(kill), 2)], "-s", "-n") == "0"
+// a second option after signal 0 changes the signal
+var signalZero = regexp.MustCompile(`^(-0|-[sn] ?0)( ([^-\s]\S*)?)*$`)
+
+// onlyAsks is true for signal 0, which tells if a process is there and does nothing to it. A
+// word with several values can be another signal, unless it is a PID that only the shell knows.
+func onlyAsks(kill call) bool {
+	known := func(v string) bool { return plain(v) != "" && plain(v) != "_" }
+	return signalZero.MatchString(strings.Join(kill.args[1:], " ")) &&
+		!slices.ContainsFunc(kill.full, func(values []string) bool {
+			return len(values) > 1 && slices.ContainsFunc(values, known)
+		})
 }
 
 // subcommand drops the options before a subcommand; the ones in values take the next word.

@@ -272,9 +272,14 @@ func TestGeneratedDocs(t *testing.T) {
 		b.says(out, "src/old.css")
 		b.silent(out, "DIGEST")
 	}
+	b.write("docs/NEW.md", "[x](GONE.md)\n") // git does not know it yet
+	b.write(".gitattributes", "docs/DIGEST.md linguist-generated\ndocs/NEW.md linguist-generated\n")
+	b.silent(b.must("repokit", "docs"), "NEW.md")
+	b.must("git", "add", "-A")
+	b.commit("docs/REAL.md", "y\n", "x")
 	b.must("git", "switch", "-qc", "feat")
-	b.write("docs/DIGEST.md", "[y](ANOTHER.md)\n")
+	b.commit("docs/DIGEST.md", "[y](ANOTHER.md)\n", "x")
 	b.silent(b.must("repokit", "gate", "main"), "ANOTHER")
-	b.write(".gitattributes", "docs/DIGEST.md -linguist-generated\n")
-	b.says(b.must("repokit", "gate", "main"), "ANOTHER.md")
+	b.commit(".gitattributes", "docs/DIGEST.md linguist-generated\ndocs/NEW.md -linguist-generated\n", "x")
+	b.says(b.must("repokit", "gate", "main"), "docs/NEW.md:1  GONE.md")
 }

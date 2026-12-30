@@ -34,7 +34,7 @@ type Tree struct {
 }
 
 func empty(root string) *Tree {
-	return &Tree{root: root, index: map[string]int{}, dirs: map[string]bool{".": true}, text: map[int]string{}, links: map[int]bool{}, made: map[string]bool{}}
+	return &Tree{root: root, index: map[string]int{}, dirs: map[string]bool{".": true}, text: map[int]string{}, links: map[int]bool{}}
 }
 
 func Read(root string) (*Tree, error) {
@@ -58,15 +58,8 @@ func Read(root string) (*Tree, error) {
 		}
 		t.add(f, string(b), link)
 	}
-	made, err := gitx.Files(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-		":(attr:linguist-generated)", ":(attr:linguist-generated=true)")
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range made {
-		t.made[f] = true
-	}
-	return t, nil
+	t.made, err = gitx.Generated(root, "", t.Files)
+	return t, err
 }
 
 func (t *Tree) add(f, text string, link bool) {
@@ -106,7 +99,6 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 		}
 	}
 	old := empty(t.root)
-	old.made = t.made
 	for i, f := range changed {
 		if text, was := blobs[specs[i]]; was {
 			old.add(f, text, links[f])
@@ -117,7 +109,8 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 			old.add(f, t.text[i], t.links[i])
 		}
 	}
-	return old, nil
+	old.made, err = gitx.Generated(t.root, commit, old.Files)
+	return old, err
 }
 
 // Borrowed is true for a path whose content is not this project's own work.
