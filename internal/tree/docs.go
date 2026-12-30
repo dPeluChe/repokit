@@ -44,7 +44,7 @@ var (
 	routed   = regexp.MustCompile(`(^|/)(content|pages|routes|blog|posts)/`) // there a link is a URL
 	// a study, a plan or a skill talks about other repos and about what may come
 	aside     = regexp.MustCompile(`(?i)(^|/)(research|plans?|rfcs?|adrs?|decisions|\.agents|\.claude|\.codex|\.github|skills)/|(^|/)[^/]*(FEEDBACK|REVIEW|PLAN|ROADMAP|BACKLOG|IDEAS?)[^/]*$`)
-	sample    = regexp.MustCompile(`YYMM|YYYY|NNN|XXX|(?i)example|ejemplo|foo\b`)
+	sample    = regexp.MustCompile(`\.\.\.|YYMM|YYYY|NNN|XXX|(?i)example|ejemplo|foo\b`)
 	fence     = regexp.MustCompile("^\\s*(`{3,}|~{3,})")
 	codeSpan  = regexp.MustCompile("`([^`]+)`")
 	link      = regexp.MustCompile(`\]\(\s*(?:<([^>]+)>|((?:[^()<>\s]|\([^()\s]*\))+))|^\s*\[[^\]]+\]:\s+<?([^>\s]+)|\b(?:src|href)="([^"]+)"`)

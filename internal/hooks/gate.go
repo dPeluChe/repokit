@@ -63,6 +63,9 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("the branch diff did not finish: %w", err)
 	}
+	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
+		h.note("secrets", "this branch tells the scan to leave out what it found here: a reviewer has to see that it is no secret", ignored)
+	}
 	if !h.bar(cfg, fork, diff) {
 		failed = true
 	}
@@ -80,18 +83,31 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		}
 		h.found("swallowed-errors", "handle it, report it, or say in a comment inside why it can be ignored", silent)
 	}
+	if cfg.Enabled("stop-by-name") {
+		h.found("stop-by-name", "a script stops whatever has a name or a port, also what another session started: save its PID and stop that one", rules.StopsByName(diff))
+	}
+	if cfg.Enabled("ci-timeout") {
+		endless, err := rules.Endless(h.Root, fork, files)
+		if err != nil {
+			return err
+		}
+		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", endless)
+	}
 	if err := h.whole(cfg, fork, files); err != nil {
 		return err
 	}
+	ran := 0
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit prompt` explains how to write it", nil)
+	case !rulesOnly && len(cfg.Checks) == 0:
+		h.note("checks", config.File+" has no checks: only the rules ran", nil)
 	case !rulesOnly:
 		cs, skip := config.Needed(cfg.Checks, files)
 		for _, c := range skip {
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if !runner.Run(h.Out, h.Root, cs, true) {
+		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, true) {
 			failed = true
 		}
 	}
@@ -104,6 +120,10 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		fmt.Fprintln(h.Out, "FAIL")
 		return ErrBlocked
 	}
+	if ran == 0 {
+		fmt.Fprintln(h.Out, "PASS  the rules only: no check ran")
+		return nil
+	}
 	fmt.Fprintln(h.Out, "PASS")
 	return nil
 }
@@ -111,10 +131,11 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 func (h Hook) ok(rule string) { fmt.Fprintf(h.Out, "ok   %s\n", rule) }
 
 func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
-	if !cfg.Enabled("lowered-bar") {
+	found, on := rules.Weaker(h.Root, h.Version, cfg, fork, diff)
+	if !on {
 		return true
 	}
-	strict, reasoned, allowed := rules.Judge(cfg, rules.Weaker(h.Root, h.Version, cfg, fork, diff))
+	strict, reasoned, allowed := rules.Judge(cfg, found)
 	if len(reasoned) > 0 {
 		h.note("lowered-bar", "suppressions with a reason, for the reviewer", reasoned)
 	}

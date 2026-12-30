@@ -22,6 +22,8 @@ import (
 	"github.com/zricethezav/gitleaks/v8/config"
 	"github.com/zricethezav/gitleaks/v8/detect"
 	"github.com/zricethezav/gitleaks/v8/logging"
+
+	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
 //go:embed rules.toml
@@ -80,7 +82,10 @@ func Scan(root string, diff Diff) ([]Finding, error) {
 
 // The repo's config and the machine's add findings; neither can mute the built-in rules.
 func extraConfigs(root string) []string {
-	paths := []string{filepath.Join(root, ".gitleaks.toml")}
+	var paths []string
+	if root != "" {
+		paths = append(paths, filepath.Join(root, ".gitleaks.toml"))
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		paths = append(paths, filepath.Join(home, ".config", "repokit", "gitleaks.toml"))
 	}
@@ -95,12 +100,16 @@ func extraConfigs(root string) []string {
 
 // subpass scans with one more config in a process of its own: see builtin.
 func subpass(cfg, root string, diff Diff) ([]Finding, error) {
+	return another(root, diff, append([]string{PassCommand, cfg}, diff.Args...))
+}
+
+func another(root string, diff Diff, args []string) ([]Finding, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
 	var out, errb bytes.Buffer
-	cmd := exec.Command(self, append([]string{PassCommand, cfg}, diff.Args...)...)
+	cmd := exec.Command(self, args...)
 	cmd.Stdin = strings.NewReader(diff.Stdin)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = root, append(os.Environ(), diff.Env...), &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -127,25 +136,43 @@ func RunPass(args []string) error {
 	if err != nil {
 		return err
 	}
-	found, err := pass(cfg, ".", Diff{Args: args[1:], Stdin: string(in)})
-	if err != nil {
+	var found []Finding
+	if args[1] == asText && len(args) == 3 {
+		if rule := inText(cfg, args[2], string(in)); rule != "" {
+			found = []Finding{{Rule: rule}}
+		}
+	} else if found, err = pass(cfg, ".", Diff{Args: args[1:], Stdin: string(in)}); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(found)
 }
 
-// Text scans what an agent is about to write to path.
+const asText = "text" // in place of the git command: stdin is the file
+
+// Text scans what is about to be written to path, with the configs of its repo and of the machine too.
 func Text(path, content string) (rule string, err error) {
 	cfg, err := builtin()
 	if err != nil {
 		return "", err
 	}
-	d := detector(cfg)
-	fragment := detect.Fragment{Raw: content, FilePath: path} //nolint:staticcheck // Detect takes no other type until gitleaks v9
-	for _, f := range d.Detect(fragment) {
-		return f.RuleID, nil
+	if rule = inText(cfg, path, content); rule != "" || content == "" {
+		return rule, nil
+	}
+	for _, extra := range extraConfigs(gitx.Top(filepath.Dir(path))) {
+		found, err := another("", Diff{Stdin: content}, []string{PassCommand, extra, asText, path})
+		if err == nil && len(found) > 0 { // a config that does not load stops the commit, not the edit that repairs it
+			return found[0].Rule, nil
+		}
 	}
 	return "", nil
+}
+
+func inText(cfg config.Config, path, content string) string {
+	fragment := detect.Fragment{Raw: content, FilePath: path} //nolint:staticcheck // Detect takes no other type until gitleaks v9
+	for _, f := range detector(cfg).Detect(fragment) {
+		return f.RuleID
+	}
+	return ""
 }
 
 // builtin is read once: gitleaks counts config extensions in a global, and a second read in

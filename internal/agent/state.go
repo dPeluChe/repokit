@@ -130,13 +130,17 @@ func (p *parser) builtin(k call) {
 		}
 		p.args = p.args[min(max(n, 0), len(p.args)):]
 	case "return":
-		p.back = join(p.back, p.fork())
-		p.over = true
+		if len(p.running) > 0 { // elsewhere bash complains and goes on
+			p.back = join(p.back, p.fork())
+			p.over = true
+		}
 	case "break", "continue":
-		p.broke = join(p.broke, p.fork())
-		p.over = true
+		if p.loops > 0 {
+			p.broke = join(p.broke, p.fork())
+			p.over = true
+		}
 	case "exit":
-		p.over = true
+		p.over = !k.other
 	}
 	if name == "cd" || name == "pushd" || name == "popd" {
 		p.prev = was

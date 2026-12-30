@@ -9,7 +9,8 @@ import (
 // wrappers only launch the real command; each has the short options that take a value.
 var wrappers = map[string]string{
 	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
-	"timeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
+	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
+	"caffeinate": "tw", "stdbuf": "ioe", "doas": "uCa",
 }
 
 var (
@@ -38,7 +39,7 @@ func unwrap(k call) call {
 				rest = rest[1:]
 			}
 		}
-		if name == "timeout" && len(rest) > 0 {
+		if (name == "timeout" || name == "gtimeout") && len(rest) > 0 {
 			rest = rest[1:] // the duration
 		}
 		if (name == "trs" || name == "rtk") && len(rest) > 1 && slices.Contains(launchers, rest[0]) {
@@ -47,7 +48,7 @@ func unwrap(k call) call {
 		if name == "xargs" {
 			k.found = true // its arguments come from another command
 		}
-		k.args = rest
+		k.args, k.other = rest, k.other || name != "command"
 	}
 	return k
 }

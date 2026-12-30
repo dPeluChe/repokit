@@ -297,7 +297,7 @@ func (s *Session) review(t turn) string {
 
 // weaker is what this turn did to pass a check without fixing the code, each one said once.
 func (s *Session) weaker(t turn, cfg *config.Config, files []string) (fresh []string) {
-	if !cfg.Enabled("lowered-bar") || t.Before.Head == "" {
+	if t.Before.Head == "" {
 		return nil
 	}
 	env, done, err := gitx.WithNewFiles(t.Root)
@@ -309,7 +309,7 @@ func (s *Session) weaker(t turn, cfg *config.Config, files []string) (fresh []st
 	if err != nil {
 		return nil
 	}
-	found := rules.Weaker(t.Root, s.version, cfg, t.Before.Head, diff)
+	found, _ := rules.Weaker(t.Root, s.version, cfg, t.Before.Head, diff)
 	name := s.file(t.Root, "said")
 	b, _ := os.ReadFile(name)
 	said := string(b)

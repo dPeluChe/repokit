@@ -4,6 +4,19 @@
 
 - `repokit janitor` gives the same answer inside a git alias or a hook, where git points its variables at one
   worktree. It could miss staged files in a worktree whose folder is gone.
+- `repokit gate` reviews a branch with `lowered-bar` as the main branch has it: a branch could turn the rule off in
+  `.repokit.yml` and pass without a word. The end of an agent's turn does the same.
+- `lowered-bar` and `swallowed-errors` also read the files that a `.gitattributes` calls binary.
+- Secrets: `dpat_` tokens are known, and the guard uses the rules of `.gitleaks.toml` and of
+  `~/.config/repokit/gitleaks.toml` when an agent writes a file, not only on commit. The gate names the lines a branch adds to `.gitleaksignore`.
+- `repokit gate` says `PASS  the rules only: no check ran` when no command ran, also with an empty `checks:`.
+- New notes in the gate: `stop-by-name`, for a script that stops processes by name or port, and `ci-timeout`, for
+  a new CI job without a time limit. `off` takes both.
+- A check with `heavy: true` waits for its turn: one at a time on the machine, in any repo or session.
+- `repokit docs` puts first the paths and commands that are wrong in `CLAUDE.md` and `AGENTS.md`, and no longer says ok when there was nothing to look up.
+- The guard no longer fails with "index out of range" on a command that goes on after a function that always exits, reads
+  what `caffeinate`, `stdbuf`, `gtimeout` and `doas` launch, and names `repokit janitor --apply` when it stops a `git branch -D`.
+- A release runs the tests before it publishes.
 
 ## 0.2.5 (2026-12-24)
 

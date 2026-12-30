@@ -24,15 +24,20 @@ func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 		return true
 	}
 	before, snapErr := gitx.Tree(root)
-	env := append(gitx.CleanEnv(root), "NO_COLOR=1")
+	env := append(gitx.CleanEnv(root), "NO_COLOR=1", inTurn+"=1")
 	start := time.Now()
 	var passed []config.Check
 	ok, hinted := true, false
 	for _, c := range checks {
+		done := func() {}
+		if c.Heavy {
+			done = turn(w, root, c.Name)
+		}
 		t := time.Now()
 		cmd := exec.Command("sh", "-c", c.Cmd)
 		cmd.Dir, cmd.Env = root, env
 		out, err := cmd.CombinedOutput()
+		done()
 		if err == nil {
 			passed = append(passed, c)
 			if each {

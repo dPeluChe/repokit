@@ -1,0 +1,68 @@
+package e2e
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHeavyChecksTakeTurns(t *testing.T) {
+	b := sandbox(t)
+	b.env = append(b.env, "CI=")
+	log := filepath.Join(b.home, "log")
+	check := func(name string) string {
+		return "min_version: 0.2.6\nchecks:\n  build:\n    run: echo in-" + name + " >> " + log + "; sleep 1; echo out-" + name + " >> " + log + "\n    heavy: true\npush: []\n"
+	}
+	b.write(".repokit.yml", check("a"))
+	other := sandbox2(b, "other")
+	other.write(".repokit.yml", check("b"))
+
+	first := make(chan string)
+	go func() {
+		out, _ := b.run("repokit", "run")
+		first <- out
+	}()
+	waitFor(t, log, "in-a")
+	out := other.must("repokit", "run")
+	other.says(out, "wait build  another heavy check is running: build in "+b.dir+" (PID ", "its turn came after", "repokit ok: build")
+	b.silent(<-first, "wait")
+	if got, _ := os.ReadFile(log); string(got) != "in-a\nout-a\nin-b\nout-b\n" {
+		t.Errorf("they ran at the same time:\n%s", got)
+	}
+
+	// a check that calls repokit does not wait for itself, and CI does not wait
+	b.write(".repokit.yml", "checks:\n  all: {run: repokit run build, heavy: true}\n  build: {run: \"true\", heavy: true}\npush: []\n")
+	b.silent(b.must("repokit", "run", "all"), "wait")
+}
+
+func TestATurnEndsWithItsProcess(t *testing.T) {
+	b := sandbox(t)
+	b.env = append(b.env, "CI=")
+	log := filepath.Join(b.home, "log")
+	b.write(".repokit.yml", "checks:\n  long: {run: echo in >> "+log+"; exec sleep 5, heavy: true}\n  next: {run: \"true\", heavy: true}\npush: []\n")
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "run", "long")
+	cmd.Dir, cmd.Env = b.dir, b.env
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, log, "in")
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	b.silent(b.must("repokit", "run", "next"), "wait")
+}
+
+func waitFor(t *testing.T, file, text string) {
+	t.Helper()
+	for range 200 {
+		if b, _ := os.ReadFile(file); strings.Contains(string(b), text) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("%s never had %q", file, text)
+}

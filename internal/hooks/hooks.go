@@ -304,11 +304,10 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 			h.note("file-size", "split by responsibility", long)
 		}
 	}
-	if cfg.Enabled("lowered-bar") {
-		if diff, err := rules.StagedDiff(h.Root); err == nil {
-			if strict, _, _ := rules.Judge(cfg, rules.Bar(diff)); len(strict) > 0 {
-				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
-			}
+	if diff, err := rules.StagedDiff(h.Root); err == nil {
+		found, _ := rules.Weaker(h.Root, h.Version, cfg, "HEAD", diff)
+		if strict, _, _ := rules.Judge(cfg, found); len(strict) > 0 {
+			h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
 		}
 	}
 	if locks := pick(files, lockfile); cfg.Enabled("lockfile") && len(locks) > 0 {

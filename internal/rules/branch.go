@@ -8,31 +8,33 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
-var diffArgs = []string{"diff", "-U0", "--no-ext-diff"}
-
 // StagedDiff is what the next commit changes.
-func StagedDiff(root string) (string, error) {
-	return gitx.Run(root, append(diffArgs, "--cached")...)
-}
+func StagedDiff(root string) (string, error) { return changes(root, "--cached", nil) }
 
 // BranchDiff is everything since base; env is the one of gitx.WithNewFiles.
-func BranchDiff(root, base string, env []string) (string, error) {
-	return gitx.RunWith(root, env, "", append(diffArgs, base)...)
+func BranchDiff(root, base string, env []string) (string, error) { return changes(root, base, env) }
+
+func changes(root, since string, env []string) (string, error) {
+	plain, err := gitx.NoAttributes(root)
+	if err != nil {
+		return "", err
+	}
+	return gitx.RunWith(root, env, "", plain, "diff", "-U0", "--no-ext-diff", since)
 }
 
-// Weaker finds what the diff since fork does to make a check pass without fixing the code.
-func Weaker(root, version string, cfg *config.Config, fork, diff string) []Lowered {
-	found := Bar(diff)
-	if !strings.Contains(diff, config.File) {
-		return found
-	}
-	if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
-		// a config this version cannot read has nothing to compare
-		if old, err := config.Parse([]byte(before), version); err == nil {
-			found = append(found, ConfigWeakened(old, cfg)...)
+// Weaker finds what the diff since fork does to make a check pass without fixing the code. on is
+// false when the project has the rule off, and had it off at the fork: no change turns off its own review.
+func Weaker(root, version string, cfg *config.Config, fork, diff string) (found []Lowered, on bool) {
+	var old *config.Config
+	if strings.Contains(diff, config.File) {
+		if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
+			old, _ = config.Parse([]byte(before), version) // one this version cannot read has nothing to compare
 		}
 	}
-	return found
+	if !cfg.Enabled("lowered-bar") && (old == nil || !old.Enabled("lowered-bar")) {
+		return nil, false
+	}
+	return append(Bar(diff), ConfigWeakened(old, cfg)...), true
 }
 
 // Judge splits findings into the ones that block, the reasoned ones a reviewer should
@@ -64,7 +66,9 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 		return out
 	}
 	for _, c := range before.Checks {
-		switch now, ok := after.Find(c.Name); {
+		now, ok := after.Find(c.Name)
+		now.Heavy = c.Heavy // waiting for a turn checks the same
+		switch {
 		case !ok:
 			add("check " + c.Name + " removed")
 		case now != c:

@@ -132,11 +132,15 @@ func (b *bar) endHunk() {
 }
 
 func (b *bar) emit(kind, text string) {
+	b.found = append(b.found, Lowered{kind, b.file, short(text), b.line})
+}
+
+func short(text string) string {
 	text = strings.TrimSpace(text)
 	if r := []rune(text); len(r) > 120 {
 		text = string(r[:120]) + "..."
 	}
-	b.found = append(b.found, Lowered{kind, b.file, text, b.line})
+	return text
 }
 
 func (b *bar) removed(s string) {

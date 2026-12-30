@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -20,9 +21,22 @@ func docs(root string) error {
 	}
 	all, seen := tree.Docs(t)
 	fmt.Printf("repokit docs  looked up %d links, %d paths and %d commands of %d docs\n", seen.Of[tree.Link], seen.Of[tree.Path], seen.Of[tree.Command], seen.Docs)
+	if seen.Of == [3]int{} {
+		fmt.Println("nothing was checked: no doc here has a link, a path or a command to look up. In a workspace, run it inside each repo")
+		return nil
+	}
 	found := map[tree.Kind][]string{}
+	var toAgents []string
 	for _, b := range all {
+		if b.Kind != tree.Link && agentFile.MatchString(b.File) {
+			toAgents = append(toAgents, b.String())
+			continue
+		}
 		found[b.Kind] = append(found[b.Kind], b.String())
+	}
+	if len(toAgents) > 0 {
+		fmt.Printf("note  %d paths or commands that an agent is told about are not here: an agent takes them to the letter, so fix the ones that are not a warning or a plan\n", len(toAgents))
+		report.List(os.Stdout, toAgents, maxSome)
 	}
 	for _, kind := range []tree.Kind{tree.Command, tree.Path} {
 		if lines := found[kind]; len(lines) > 0 {
@@ -41,6 +55,8 @@ func docs(root string) error {
 }
 
 const maxSome = 20
+
+var agentFile = regexp.MustCompile(`(^|/)(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$`)
 
 // group prints one part of a list; a line can stand for several of the n.
 func group(title string, n int, lines []string, all bool) {
