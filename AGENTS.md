@@ -5,8 +5,8 @@ Instructions for any coding agent working in this repo.
 repokit is a Go CLI installed once per machine. It checks commits and pushes in every repo and
 stops coding agents before a destructive command. [docs/ARCHITECTURE/DESIGN.md](docs/ARCHITECTURE/DESIGN.md)
 explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes every rule;
-[docs/ARCHITECTURE/FIELD_NOTES.md](docs/ARCHITECTURE/FIELD_NOTES.md) is what already went wrong in real repos. Read
-its part before you change a command.
+[docs/ARCHITECTURE/FIELD_NOTES.md](docs/ARCHITECTURE/FIELD_NOTES.md) is what already went wrong in real repos: read
+the part of the command you are about to change.
 
 | Path | What lives there |
 |---|---|

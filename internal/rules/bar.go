@@ -62,7 +62,7 @@ const lostAssertions = 3 // fewer is a refactor
 
 // Bar reads a -U0 diff for the quiet ways a check gets weaker.
 func Bar(diff string) []Lowered {
-	b := bar{tests: map[string]map[string]int{}}
+	b := bar{was: map[string]int{}, asserts: tally{}, starts: tally{}}
 	b.endHunk()
 	old := ""
 	for l := range strings.SplitSeq(diff, "\n") {
@@ -76,7 +76,7 @@ func Bar(diff string) []Lowered {
 			b.endHunk()
 			if m := hunk.FindStringSubmatch(l); m != nil {
 				b.line, _ = strconv.Atoi(m[1])
-				b.start = b.line
+				b.top = b.line
 			}
 		case b.file == "":
 		case strings.HasPrefix(l, "-"):
@@ -87,6 +87,10 @@ func Bar(diff string) []Lowered {
 		}
 	}
 	b.endHunk()
+	b.found = slices.DeleteFunc(b.found, func(l Lowered) bool { // the same line in another place is not a new one
+		b.was[l.Kind+l.Text]--
+		return b.was[l.Kind+l.Text] >= 0
+	})
 	b.lost()
 	slices.SortFunc(b.found, func(x, y Lowered) int {
 		return cmp.Or(cmp.Compare(x.File, y.File), cmp.Compare(x.Line, y.Line), cmp.Compare(x.Kind, y.Kind))
@@ -97,34 +101,38 @@ func Bar(diff string) []Lowered {
 type bar struct {
 	found             []Lowered
 	file              string
-	line, start       int
+	line, top         int
 	gate, test, doc   bool
 	numbers           map[string]float64
 	levels            map[string]int
 	warnGone, warnNew bool
-	tests             map[string]map[string]int // each assertion and start of a test: how many fewer in each file
+	was               map[string]int // what the removed lines already did to get past a check
+	start             *regexp.Regexp
+	asserts, starts   tally
 	deleted           []string
 }
 
 func (b *bar) open(file, old string) {
-	if file == "/dev/null" {
-		b.file, b.gate, b.test = "", false, testPath.MatchString(old)
-		if b.test {
-			b.file, b.deleted = old, append(b.deleted, old)
-		}
-		return
-	}
+	gone := file == "/dev/null"
 	b.file = strings.TrimPrefix(file, "b/")
+	if gone {
+		b.file = old
+	}
 	b.gate, b.test, b.doc = gatePath.MatchString(b.file), testPath.MatchString(b.file), docPath.MatchString(b.file)
+	b.start = testStart(b.file)
+	if gone && b.test {
+		b.deleted = append(b.deleted, old)
+	}
 	if b.doc && !b.gate {
 		b.file = ""
 	}
+	b.gate = b.gate && !gone
 }
 
 // Pairs live inside one hunk: the same key in another block is another setting.
 func (b *bar) endHunk() {
 	if b.warnGone && !b.warnNew {
-		b.found = append(b.found, Lowered{"gate-softened", b.file, "--max-warnings 0 removed", b.start})
+		b.found = append(b.found, Lowered{"gate-softened", b.file, "--max-warnings 0 removed", b.top})
 	}
 	b.numbers, b.levels, b.warnGone, b.warnNew = map[string]float64{}, map[string]int{}, false, false
 }
@@ -151,26 +159,37 @@ func (b *bar) removed(s string) {
 		}
 		b.warnGone = b.warnGone || zeroWarn.MatchString(s)
 	}
+	for _, kind := range b.hushes(s) {
+		b.was[kind+short(s)]++
+	}
 	b.count(s, 1)
 }
 
-func (b *bar) added(s string) {
+// hushes is what a line does to get past a check.
+func (b *bar) hushes(s string) (kinds []string) {
 	if suppress.MatchString(s) {
 		if reason.MatchString(s) {
-			b.emit(Reasoned, s)
+			kinds = append(kinds, Reasoned)
 		} else {
-			b.emit("suppression", s)
+			kinds = append(kinds, "suppression")
 		}
 	}
-	if tsPath.MatchString(b.file) && !strings.HasSuffix(b.file, ".d.ts") && anyType.MatchString(comment.ReplaceAllString(s, "")) {
-		b.emit("any", s)
-	}
 	live := comment.ReplaceAllString(s, "")
+	if tsPath.MatchString(b.file) && !strings.HasSuffix(b.file, ".d.ts") && anyType.MatchString(live) {
+		kinds = append(kinds, "any")
+	}
 	if path.Ext(b.file) == ".py" && strings.HasPrefix(strings.TrimSpace(s), "#") {
 		live = ""
 	}
 	if b.test && (jsPath.MatchString(b.file) && skipJS.MatchString(live) || skipGo.MatchString(live)) || skipAny.MatchString(live) {
-		b.emit("test-skipped", s)
+		kinds = append(kinds, "test-skipped")
+	}
+	return kinds
+}
+
+func (b *bar) added(s string) {
+	for _, kind := range b.hushes(s) {
+		b.emit(kind, s)
 	}
 	b.count(s, -1)
 	if b.gate {
@@ -196,20 +215,47 @@ func (b *bar) added(s string) {
 }
 
 func (b *bar) count(s string, fewer int) {
-	if !b.test || !assertion.MatchString(s) && !startsTest(b.file, s) {
-		return
+	if b.test && assertion.MatchString(s) {
+		b.asserts.add(b.file, s, fewer)
 	}
-	s = strings.TrimSpace(s)
-	if b.tests[s] == nil {
-		b.tests[s] = map[string]int{}
+	if b.start != nil && b.start.MatchString(s) {
+		b.starts.add(b.file, s, fewer)
 	}
-	b.tests[s][b.file] += fewer
 }
 
-// lost leaves out what only moved to another test file: file-size asks for that split.
 func (b *bar) lost() {
-	fewer, left, read := map[string]int{}, map[string]int{}, map[string]bool{}
-	for line, in := range b.tests {
+	asserts, starts := b.asserts.perFile(), b.starts.perFile()
+	for _, f := range b.deleted {
+		left, read := asserts[f]
+		tests, known := starts[f]
+		if !read && !known || left+tests > 0 {
+			b.found = append(b.found, Lowered{"test-deleted", f, "the whole test file is gone", 0})
+		}
+		delete(asserts, f)
+	}
+	for f, n := range asserts {
+		if n >= lostAssertions {
+			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
+		}
+	}
+}
+
+// tally is how many fewer there are of each line in each file.
+type tally map[string]map[string]int
+
+func (t tally) add(file, line string, fewer int) {
+	line = strings.TrimSpace(line)
+	if t[line] == nil {
+		t[line] = map[string]int{}
+	}
+	t[line][file] += fewer
+}
+
+// perFile leaves out the lines that only moved to another file: file-size asks for that split.
+// It goes in order, so the same diff always blames the same file.
+func (t tally) perFile() map[string]int {
+	sum := map[string]int{}
+	for _, in := range t {
 		files := slices.Sorted(maps.Keys(in))
 		for _, from := range files {
 			for _, to := range files {
@@ -220,24 +266,10 @@ func (b *bar) lost() {
 			}
 		}
 		for f, n := range in {
-			read[f] = true
-			left[f] += max(n, 0)
-			if assertion.MatchString(line) {
-				fewer[f] += n
-			}
+			sum[f] += n
 		}
 	}
-	for _, f := range b.deleted {
-		if !read[f] || left[f] > 0 {
-			b.found = append(b.found, Lowered{"test-deleted", f, "the whole test file is gone", 0})
-		}
-		delete(fewer, f)
-	}
-	for f, n := range fewer {
-		if n >= lostAssertions {
-			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
-		}
-	}
+	return sum
 }
 
 // Only named thresholds compare: a port or a timeout going down is not a lower bar.
@@ -286,34 +318,38 @@ var testCase = map[string]*regexp.Regexp{
 
 var junit = regexp.MustCompile(`^\s*@(Test|ParameterizedTest|RepeatedTest)\b`)
 
-func startsTest(file, line string) bool {
+// testStart is nil for a file with no tests, or in a language we do not know.
+func testStart(file string) *regexp.Regexp {
+	if !testPath.MatchString(file) {
+		return nil
+	}
 	kind := path.Ext(file)
 	if jsPath.MatchString(file) {
 		kind = "js"
 	}
-	re := testCase[kind]
-	return re != nil && testPath.MatchString(file) && re.MatchString(line)
+	return testCase[kind]
 }
 
 // FewerTests says when a branch leaves fewer tests than it found, and where they were.
 func FewerTests(diff string) (gone int, where []string) {
-	lost, file := map[string]int{}, ""
+	starts, file := tally{}, ""
+	var start *regexp.Regexp
 	for l := range strings.SplitSeq(diff, "\n") {
 		switch {
 		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
 			if name := strings.TrimSuffix(l[4:], "\t"); name != "/dev/null" {
 				file = name[min(2, len(name)):] // a/ or b/
+				start = testStart(file)
 			}
-		case l == "" || !startsTest(file, l[1:]):
+		case l == "" || start == nil || !start.MatchString(l[1:]):
 		case l[0] == '-':
-			lost[file]++
-			gone++
+			starts.add(file, l[1:], 1)
 		case l[0] == '+':
-			lost[file]--
-			gone--
+			starts.add(file, l[1:], -1)
 		}
 	}
-	for f, n := range lost {
+	for f, n := range starts.perFile() {
+		gone += n
 		if n > 0 {
 			where = append(where, fmt.Sprintf("%s  %d fewer", f, n))
 		}
