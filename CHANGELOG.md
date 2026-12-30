@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `lowered-bar` does not block a long test file split in two: assertions that are new in another test file only moved
 - `docs`, `orphans` and the gate leave out what a generated file says when `.gitattributes` calls it `linguist-generated`: a digest of the repo gave false broken links and hid files nobody uses
 - `orphans`: a Rust module that only a test declares, also with `#[path]`, is a test
 - Guard: `kill -0` passes with any list of processes: it only asks if they are there

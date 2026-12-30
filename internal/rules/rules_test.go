@@ -111,6 +111,34 @@ func TestBar(t *testing.T) {
 	}
 }
 
+// file-size asks to split a long test file, and this rule blocked the split.
+func TestMovedTests(t *testing.T) {
+	const one, two, three = "\tt.Error(1)", "\tt.Error(2)", "\tt.Error(3)"
+	gone := func(file string, lines ...string) string {
+		return "--- a/" + file + "\n+++ /dev/null\n@@ -1 +0,0 @@\n" + strings.Join(lines, "\n") + "\n"
+	}
+	left := diffOf("a_test.go", "-"+one, "-"+two, "-"+three)
+	for name, c := range map[string]struct{ diff, want string }{
+		"to two files":             {left + diffOf("b_test.go", "+"+one, "+"+two) + diffOf("c_test.go", "+\t"+three), ""},
+		"the new file comes first": {diffOf("A_test.go", "+"+one, "+"+two, "+"+three) + left, ""},
+		"others in their place":    {left + diffOf("b_test.go", "+\tt.Error(4)", "+\tt.Error(5)", "+\tt.Error(6)"), "assertions-lost a_test.go"},
+		"to code that is no test":  {left + diffOf("b.go", "+"+one, "+"+two, "+"+three), "assertions-lost a_test.go"},
+		"one copy for two files":   {left + diffOf("b_test.go", "-"+one, "-"+two, "-"+three) + diffOf("c_test.go", "+"+one, "+"+two, "+"+three), "assertions-lost b_test.go"},
+		"they hide no other loss":  {left + diffOf("b_test.go", "+"+one, "+"+two, "+"+three, "-\tt.Error(4)", "-\tt.Error(5)", "-\tt.Error(6)"), "assertions-lost b_test.go"},
+		"the old file is gone":     {gone("a_test.go", "-func TestA(t *testing.T) {", "-"+one) + diffOf("b_test.go", "+func TestA(t *testing.T) {", "+"+one), ""},
+		"gone with one test":       {gone("a_test.go", "-func TestA(t *testing.T) {", "-"+one) + diffOf("b_test.go", "+func TestB(t *testing.T) {", "+"+one), "test-deleted a_test.go"},
+		"gone, nothing to compare": {gone("tests/data.json", "-{}") + diffOf("b_test.go", "+"+one), "test-deleted tests/data.json"},
+	} {
+		var got string
+		for _, l := range Bar(c.diff) {
+			got += l.Kind + " " + l.File
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestConfigWeakened(t *testing.T) {
 	parse := func(s string) *config.Config {
 		c, err := config.Parse([]byte(s), "dev")

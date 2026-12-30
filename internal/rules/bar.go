@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -61,7 +62,7 @@ const lostAssertions = 3 // fewer is a refactor
 
 // Bar reads a -U0 diff for the quiet ways a check gets weaker.
 func Bar(diff string) []Lowered {
-	b := bar{lost: map[string]int{}}
+	b := bar{tests: map[string]map[string]int{}}
 	b.endHunk()
 	old := ""
 	for l := range strings.SplitSeq(diff, "\n") {
@@ -86,11 +87,7 @@ func Bar(diff string) []Lowered {
 		}
 	}
 	b.endHunk()
-	for f, n := range b.lost {
-		if n >= lostAssertions {
-			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
-		}
-	}
+	b.lost()
 	slices.SortFunc(b.found, func(x, y Lowered) int {
 		return cmp.Or(cmp.Compare(x.File, y.File), cmp.Compare(x.Line, y.Line), cmp.Compare(x.Kind, y.Kind))
 	})
@@ -105,15 +102,16 @@ type bar struct {
 	numbers           map[string]float64
 	levels            map[string]int
 	warnGone, warnNew bool
-	lost              map[string]int
+	tests             map[string]map[string]int // each assertion and start of a test: how many fewer in each file
+	deleted           []string
 }
 
 func (b *bar) open(file, old string) {
 	if file == "/dev/null" {
-		if testPath.MatchString(old) {
-			b.found = append(b.found, Lowered{"test-deleted", old, "the whole test file is gone", 0})
+		b.file, b.gate, b.test = "", false, testPath.MatchString(old)
+		if b.test {
+			b.file, b.deleted = old, append(b.deleted, old)
 		}
-		b.file = ""
 		return
 	}
 	b.file = strings.TrimPrefix(file, "b/")
@@ -153,9 +151,7 @@ func (b *bar) removed(s string) {
 		}
 		b.warnGone = b.warnGone || zeroWarn.MatchString(s)
 	}
-	if b.test && assertion.MatchString(s) {
-		b.lost[b.file]++
-	}
+	b.count(s, 1)
 }
 
 func (b *bar) added(s string) {
@@ -176,9 +172,7 @@ func (b *bar) added(s string) {
 	if b.test && (jsPath.MatchString(b.file) && skipJS.MatchString(live) || skipGo.MatchString(live)) || skipAny.MatchString(live) {
 		b.emit("test-skipped", s)
 	}
-	if b.test && assertion.MatchString(s) {
-		b.lost[b.file]--
-	}
+	b.count(s, -1)
 	if b.gate {
 		if k, v, higher := threshold(s); k != "" {
 			if was, ok := b.numbers[k]; ok && (higher && v < was || !higher && v > was) {
@@ -198,6 +192,51 @@ func (b *bar) added(s string) {
 	// `|| true` is normal inside a script; it softens a check only in CI and task configs
 	if b.gate && softGate.MatchString(s) || (b.gate || shPath.MatchString(b.file)) && skipHook.MatchString(s) {
 		b.emit("gate-softened", s)
+	}
+}
+
+func (b *bar) count(s string, fewer int) {
+	if !b.test || !assertion.MatchString(s) && !startsTest(b.file, s) {
+		return
+	}
+	s = strings.TrimSpace(s)
+	if b.tests[s] == nil {
+		b.tests[s] = map[string]int{}
+	}
+	b.tests[s][b.file] += fewer
+}
+
+// lost leaves out what only moved to another test file: file-size asks for that split.
+func (b *bar) lost() {
+	fewer, left, read := map[string]int{}, map[string]int{}, map[string]bool{}
+	for line, in := range b.tests {
+		files := slices.Sorted(maps.Keys(in))
+		for _, from := range files {
+			for _, to := range files {
+				if n := min(in[from], -in[to]); n > 0 {
+					in[from] -= n
+					in[to] += n
+				}
+			}
+		}
+		for f, n := range in {
+			read[f] = true
+			left[f] += max(n, 0)
+			if assertion.MatchString(line) {
+				fewer[f] += n
+			}
+		}
+	}
+	for _, f := range b.deleted {
+		if !read[f] || left[f] > 0 {
+			b.found = append(b.found, Lowered{"test-deleted", f, "the whole test file is gone", 0})
+		}
+		delete(fewer, f)
+	}
+	for f, n := range fewer {
+		if n >= lostAssertions {
+			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
+		}
 	}
 }
 
