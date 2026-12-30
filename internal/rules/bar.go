@@ -243,7 +243,7 @@ func (t tally) add(file, line string, fewer int) {
 func (t tally) perFile() map[string]int {
 	lost := t.sum()
 	for f := range t.gone {
-		lost[f] = math.MinInt
+		lost[f] -= math.MaxInt32 // before every other file
 	}
 	order := func(x, y string) int { return cmp.Or(cmp.Compare(lost[x], lost[y]), cmp.Compare(x, y)) }
 	for _, in := range t.lines {
