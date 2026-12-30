@@ -4,7 +4,9 @@ Instructions for any coding agent working in this repo.
 
 repokit is a Go CLI installed once per machine. It checks commits and pushes in every repo and
 stops coding agents before a destructive command. [docs/ARCHITECTURE/DESIGN.md](docs/ARCHITECTURE/DESIGN.md)
-explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes every rule.
+explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes every rule;
+[docs/ARCHITECTURE/FIELD_NOTES.md](docs/ARCHITECTURE/FIELD_NOTES.md) is what already went wrong in real repos: read
+the part of the command you are about to change.
 
 | Path | What lives there |
 |---|---|
@@ -34,6 +36,7 @@ explains the decisions; [docs/GUIDES/RULES.md](docs/GUIDES/RULES.md) describes e
   exists for a config that needs a newer key.
 - Work on repokit starts at `repokit feedback list repokit`: what it got wrong, in real repos. Close each
   one with `repokit feedback done <number> "..."`, saying what changed or why not: who reported it is told.
+  Then add a line to FIELD_NOTES.md, with no private project named.
 - A new rule starts as a note. It blocks only if letting it through cannot be undone.
 - Skills work without repokit. They may mention it, never need it.
 - A project can turn off any rule except secrets.

@@ -1,0 +1,85 @@
+# Field notes
+
+What repokit got wrong in real repos, and how each case ended. Most of these came back in another shape. This is
+history: what it does today is in [RULES](../GUIDES/RULES.md) and [CONFIG](../GUIDES/CONFIG.md). The number is the one
+of `repokit feedback show <number>`, on the machine that keeps the whole thread.
+
+## What keeps failing
+
+- **A name is not always written as a path.** Most false alarms of `docs` and `orphans` were a file that something
+  does use, by an alias, a package, an attribute or the repo next door. Before a new report, look for the ways that
+  language names a file.
+- **Judge how the branch ends.** A rule that reads one commit or one file alone blocks work that is right as a whole,
+  and then nothing in the branch can fix it.
+- **Say what was not looked at.** An `ok` that skipped something reads as a pass. Several notes are only that.
+- **Leaving another tool is more than its config.** What stayed behind was in scripts, comments, ignore files and skills.
+- **Two rules can ask for opposite things.** Try a new one on a change that another rule asks for.
+
+## Commit, push and gate
+
+| Note | What failed | How it ended |
+|---|---|---|
+| 7 | A push was stopped by a lint error in a file nobody had committed | 0.2.3 names the uncommitted files. It still checks the folder: a clean copy of the commit would have no `node_modules`. So a broken commit whose fix is not committed can pass, and that line is the warning |
+| 9 | A push that only changed config ran every check | On purpose: it proves that the commands of a new config work. For the rest there is `when` |
+| 13 | After an edit to `.repokit.yml` a push went out with no check run, and exit 0 | 0.2.4 stops the push until a person reads the commands and runs `repokit trust` |
+| 20 | A token inside a `.zip` was committed, and a database export stayed in git for weeks without a word | 0.2.7 looks inside archives, and `data-files` names each new archive, database or backup |
+| 21 | `run` gave only the total time, so nobody could tell which check was slow | 0.2.7 prints the time of each one |
+| 30 | The gate ran four slow checks one after another: five minutes instead of one | 0.2.7 has `parallel`. It is not the default: two checks that build in the same folder break each other |
+| 32 | `only` blocked files that the branch deletes, because an earlier commit had edited them | 0.2.7 looks at how the branch ends. The first cause given, deleted files, was not the real one |
+| 37 | A service that was off gave 102 equal errors, and the cause was hard to see | 0.2.7 says once a message that comes more than three times, with how many |
+| 42 | `lowered-bar` blocked the split of a long test file, which is what `file-size` asks for | 0.2.8 pairs what left one file with what is new in another, also for `any`, suppressions and skipped tests. After taking files out with `git commit --amend` it can still name them on commit, as a note: git does not tell a hook that it is an amend |
+
+## docs
+
+| Note | What failed | How it ended |
+|---|---|---|
+| 1 | A command that the text says is of another project | Since 0.2.1 a command that is not here is a note, not a failure |
+| 19 | It said only that every link was there, not how much it had looked at | 0.2.4 counts links, paths and commands |
+| 26, 36 | In a workspace, every note was false: the paths were in the repos cloned inside, or in the root above | 0.2.7 looks in both. A repo cloned beside it does not count: two projects with a `src/index.ts` say nothing about each other |
+| 29 | An import path, written without its extension | 0.2.7 tries the extensions for paths written as code. A markdown link still needs it: on GitHub it is a 404 |
+| 35 | A Go package with a name in it, as in `job.Classify`, was read as a file | 0.2.7 looks for the package and the name in it |
+| 41 | A generated digest that quotes other docs gave 17 broken links | 0.2.8 leaves out what `.gitattributes` calls `linguist-generated` |
+
+## orphans
+
+| Note | What failed | How it ended |
+|---|---|---|
+| 14 | A page that Go takes in with `go:embed` | 0.2.4 counts it as used |
+| 28 | A folder imported through an alias of one word, `@/types` | 0.2.7 follows it in the closest project, also to its index |
+| 34 | A Go package that only tests import | 0.2.7: in use when its name says it is for tests, and with another name it is listed as code that only tests use |
+| 40 | A Rust file that a test loads with `#[path]` | 0.2.8: what a test declares is a test. A module inside an inline `mod x { }` is not followed: none in 3,253 real declarations |
+
+## Leaving flowkit
+
+| Note | What failed | How it ended |
+|---|---|---|
+| 2 | An empty `.gitleaks-baseline.json` stayed behind | 0.2.1 removes it |
+| 8 | The commands lived in two places, `.repokit.yml` and the preship config, and could drift | 0.2.3 says which one counts and what to take out |
+| 16 | The file size limit was not carried over | 0.2.4 always writes it, also when it is the default |
+| 17, 24 | Scripts and skills that still called flowkit: a skill said PASS with no lint run, and `make setup` broke | 0.2.4 names every file with a flowkit command, and 0.2.7 names apart the scripts that fail without it |
+| 18 | A changelog check that still needed flowkit | No rule for it: few projects keep fragments. [FROM_FLOWKIT](../GUIDES/FROM_FLOWKIT.md) has a check to copy |
+| 23 | Git ignored the new `.repokit.yml`, because `.gitignore` ignored everything | 0.2.7 adds the exception |
+| 25 | It left a comment about a job that was gone, and ate blank lines | 0.2.7 edits `lefthook.yml` by lines, and prints the comments it takes out |
+| 27 | A root ended with two lists of allowed paths | 0.2.7 removes the old one, or says who still reads it |
+| 31 | lefthook says to unset `core.hooksPath`, which turns the hooks off for the whole machine | The text is lefthook's. Since 0.2.7 `clean` and the guard say not to follow it |
+| 33 | In a workspace root the commands were not carried over, and the gate ran nothing | 0.2.7 carries them |
+
+## Guard and janitor
+
+| Note | What failed | How it ended |
+|---|---|---|
+| 10 | `git branch -D` is blocked also for a branch the agent has just made | On purpose: the guard cannot know that nobody needs it. The message says that `git switch --detach` needs no branch, and `repokit doctor` proves that a failing check stops a push |
+| 38 | `janitor` said that a branch had commits nowhere else, and they had gone in with the pull request of a branch built on it | 0.2.7 looks at the commits of the merged pull request. They have to be in the clone |
+| 39 | `kill -0`, which only asks if a process is there, was blocked | 0.2.8 lets it pass with one target. A second option or target still blocks |
+
+## doctor, update, help and feedback
+
+| Note | What failed | How it ended |
+|---|---|---|
+| 3 | `update` put the guard back in an agent where somebody had removed it | 0.2.3 refreshes only the agents that still have it |
+| 4 | Going back to 0.2.0 leaves hooks that it does not understand | Not changed: since 0.2.1 it ignores the events it does not know |
+| 5 | A skills clone with no remote whose folder is renamed loses its notices | Not changed: it has not happened |
+| 6, 12 | `doctor --lint` said nothing about the `.mjs` files that no lint read | 0.2.3 tries them too, and says when the lint reads a file and applies no rule |
+| 11 | Every note carried the last block, also when it had nothing to do with it | 0.2.3 attaches it to one note, and not after that command passed |
+| 15 | `doctor --lint` said that `.sh` had no lint, with a shellcheck check called `scripts` | It only tries `lint` and the checks that start with `lint-`. 0.2.4 says so |
+| 22 | `repokit <command> --help` printed the help of everything | 0.2.7 prints that command only |

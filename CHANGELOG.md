@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.8 (2026-12-30)
 
+- `lowered-bar` does not block a long file split in two: an assertion, a skipped test, an `any` or a suppression that leaves one file and is the same in another only moved. The note about fewer tests leaves out the files whose tests moved
 - `docs`, `orphans` and the gate leave out what a generated file says when `.gitattributes` calls it `linguist-generated`: a digest of the repo gave false broken links and hid files nobody uses
 - `orphans`: a Rust module that only a test declares, also with `#[path]`, is a test
-- Guard: `kill -0` passes with any list of processes: it only asks if they are there
+- Guard: `kill -0` passes, also with a process found by name: it only asks if it is there. A second option or target still blocks
 
 ## 0.2.7 (2026-12-30)
 

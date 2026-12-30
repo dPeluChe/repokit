@@ -104,7 +104,7 @@ func TestFewerTests(t *testing.T) {
 		diffOf("b_test.go", "+func TestB(t *testing.T) {") +
 		diffOf("AppTests/A.swift", "-    func testLogin() {", "-    func testLogin(for user: User) {") +
 		diffOf("src/a.ts", `-test("not a test file")`) +
-		"--- a/tests/test_c.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-def test_c():\n-    pass\n"
+		goneOf("tests/test_c.py", "-def test_c():", "-    pass")
 	gone, where := FewerTests(diff)
 	want := "ATests.cs  1 fewer, ATests.java  1 fewer, AppTests/A.swift  1 fewer, a_test.go  2 fewer, src/a.test.ts  1 fewer, tests/test_c.py  1 fewer"
 	if gone != 6 || strings.Join(where, ", ") != want {

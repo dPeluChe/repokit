@@ -39,6 +39,10 @@ func diffOf(file string, lines ...string) string {
 	return "diff --git a/" + file + " b/" + file + "\n--- a/" + file + "\n+++ b/" + file + "\n@@ -1 +1 @@\n" + strings.Join(lines, "\n") + "\n"
 }
 
+func goneOf(file string, lines ...string) string {
+	return "--- a/" + file + "\n+++ /dev/null\n@@ -1 +0,0 @@\n" + strings.Join(lines, "\n") + "\n"
+}
+
 func TestBar(t *testing.T) {
 	for _, c := range []struct {
 		file  string
@@ -97,8 +101,7 @@ func TestBar(t *testing.T) {
 			t.Errorf("%s %v: %q, want %q", c.file, c.lines, got, c.want)
 		}
 	}
-	gone := "--- a/tests/b.test.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-test()\n"
-	if got := Bar(gone); len(got) != 1 || got[0].Kind != "test-deleted" || got[0].File != "tests/b.test.ts" {
+	if got := Bar(goneOf("tests/b.test.ts", "-test()")); len(got) != 1 || got[0].Kind != "test-deleted" || got[0].File != "tests/b.test.ts" {
 		t.Errorf("deleted test: %v", got)
 	}
 	// the same key in another block is another setting
@@ -108,6 +111,42 @@ func TestBar(t *testing.T) {
 	}
 	if got := Bar(diffOf("src/a.ts", "+a", "+let x: any")); got[0].Line != 2 {
 		t.Errorf("line: %v", got)
+	}
+}
+
+// file-size asks to split a long file, and this rule blocked the split.
+func TestMoved(t *testing.T) {
+	const one, two, three, four, five, six = "\tt.Error(1)", "\tt.Error(2)", "\tt.Error(3)", "\tt.Error(4)", "\tt.Error(5)", "\tt.Error(6)"
+	all := func(sign, file string) string { return diffOf(file, sign+one, sign+two, sign+three) }
+	left := all("-", "a_test.go")
+	gone := goneOf("a_test.go", "-func TestA(t *testing.T) {", "-"+one)
+	for name, c := range map[string]struct{ diff, want string }{
+		"to two files":             {left + diffOf("b_test.go", "+"+one, "+"+two) + diffOf("c_test.go", "+\t"+three), ""},
+		"the new file comes first": {all("+", "A_test.go") + left, ""},
+		"others in their place":    {left + diffOf("b_test.go", "+"+four, "+"+five, "+"+six), "assertions-lost a_test.go"},
+		"to code that is no test":  {left + all("+", "b.go"), "assertions-lost a_test.go"},
+		"one copy for two files":   {left + all("-", "b_test.go") + all("+", "c_test.go"), "assertions-lost b_test.go"},
+		"they hide no other loss":  {left + diffOf("b_test.go", "+"+one, "+"+two, "+"+three, "-"+four, "-"+five, "-"+six), "assertions-lost b_test.go"},
+		"the old file is gone":     {gone + diffOf("b_test.go", "+func TestA(t *testing.T) {", "+"+one), ""},
+		"gone with one test":       {gone + diffOf("b_test.go", "+func TestB(t *testing.T) {", "+"+one), "test-deleted a_test.go"},
+		"gone with one assertion":  {gone + diffOf("b_test.go", "+func TestA(t *testing.T) {", "+"+two), "test-deleted a_test.go"},
+		"gone, nothing to compare": {goneOf("tests/data.json", "-{}") + diffOf("b_test.go", "+"+one), "test-deleted tests/data.json"},
+		"any and nolint":           {diffOf("b.ts", "+let x: any") + goneOf("a.ts", "-  let x: any") + diffOf("a.go", "-x() //nolint") + diffOf("b.go", "+x() //nolint"), ""},
+		"a skipped test":           {diffOf("a_test.go", "-\tt.Skip(1)") + diffOf("b_test.go", "+\tt.Skip(1)"), ""},
+		"any, and one more":        {diffOf("a.ts", "-let x: any") + diffOf("b.ts", "+let x: any", "+let x: any"), "any b.ts"},
+		"any that a doc named":     {diffOf("a.md", "-let x: any") + diffOf("b.ts", "+let x: any"), "any b.ts"},
+		"skipped on the way":       {diffOf("a.test.ts", `-it("x", f)`) + diffOf("b.test.ts", `+it.skip("x", f)`), "test-skipped b.test.ts"},
+	} {
+		var got []string
+		for _, l := range Bar(c.diff) {
+			got = append(got, l.Kind+" "+l.File)
+		}
+		if strings.Join(got, ", ") != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if n, where := FewerTests(gone + diffOf("b_test.go", "+func TestA(t *testing.T) {") + diffOf("c_test.go", "-func TestC(t *testing.T) {")); n != 1 || len(where) != 1 || where[0] != "c_test.go  1 fewer" {
+		t.Errorf("fewer tests: %d %v", n, where)
 	}
 }
 
