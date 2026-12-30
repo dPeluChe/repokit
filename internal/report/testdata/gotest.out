@@ -1,0 +1,65 @@
+--- FAIL: TestOrder1 (0.00s)
+    orders_test.go:6: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder2 (0.00s)
+    orders_test.go:10: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder3 (0.00s)
+    orders_test.go:14: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder4 (0.00s)
+    orders_test.go:18: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder5 (0.00s)
+    orders_test.go:22: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder6 (0.00s)
+    orders_test.go:26: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder7 (0.00s)
+    orders_test.go:30: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder8 (0.00s)
+    orders_test.go:34: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder9 (0.00s)
+    orders_test.go:38: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder10 (0.00s)
+    orders_test.go:42: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder11 (0.00s)
+    orders_test.go:46: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder12 (0.00s)
+    orders_test.go:50: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder13 (0.00s)
+    orders_test.go:54: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder14 (0.00s)
+    orders_test.go:58: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder15 (0.00s)
+    orders_test.go:62: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder16 (0.00s)
+    orders_test.go:66: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder17 (0.00s)
+    orders_test.go:70: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder18 (0.00s)
+    orders_test.go:74: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder19 (0.00s)
+    orders_test.go:78: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder20 (0.00s)
+    orders_test.go:82: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder21 (0.00s)
+    orders_test.go:86: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder22 (0.00s)
+    orders_test.go:90: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder23 (0.00s)
+    orders_test.go:94: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder24 (0.00s)
+    orders_test.go:98: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder25 (0.00s)
+    orders_test.go:102: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder26 (0.00s)
+    orders_test.go:106: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder27 (0.00s)
+    orders_test.go:110: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder28 (0.00s)
+    orders_test.go:114: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder29 (0.00s)
+    orders_test.go:118: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestOrder30 (0.00s)
+    orders_test.go:122: connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused
+--- FAIL: TestTotal (0.00s)
+    orders_test.go:127: total = 4, want 5
+FAIL
+FAIL	example.org/shop	0.014s
+FAIL

@@ -161,7 +161,11 @@ func gitConfig(long, rest []string) verdict {
 		return verdict{}
 	}
 	if removes || len(rest) > 1 || strings.Contains(rest[0], "=") {
-		return stop("git config "+rest[0]+" changes which hooks run", keepHooks)
+		fix := keepHooks
+		if removes && slices.Contains(long, "--global") && strings.EqualFold(rest[0], "core.hooksPath") {
+			fix = "lefthook prints this advice, and it turns off the hooks of every repo that still uses flowkit.\nThe person runs `repokit clean --machine` when no repo is left on it."
+		}
+		return stop("git config "+rest[0]+" changes which hooks run", fix)
 	}
 	return verdict{}
 }

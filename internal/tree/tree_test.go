@@ -50,6 +50,14 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"src/dead.ts": Nobody, "src/deadToo.ts": OnlyHere, "src/tested.ts": NotCode},
 		},
+		"aliases of one word": {
+			files: map[string]string{
+				"web/package.json": "{}", "web/src/main.tsx": `import { A } from "@/types"; import t from "~/theme"; import link from "next/link"`,
+				"web/src/types/index.ts": "", "web/theme.ts": "", "web/src/link.tsx": "", "docs/x.md": "@/orders", "web/src/orders.ts": "",
+				"kit/package.json": "{}", "kit/src/routes/a.svelte": `import "$lib/db"`, "kit/src/lib/db.ts": "", "kit/src/db.ts": "",
+			},
+			want: map[string]Why{"docs/x.md": Nobody, "web/src/link.tsx": Nobody, "web/src/orders.ts": Nobody, "kit/src/db.ts": Nobody},
+		},
 		"names built from parts and folders read whole": {
 			files: map[string]string{
 				"package.json":   `{"main":"src/index.ts","scripts":{"x":"sh scripts/run.sh"}}`,
@@ -85,10 +93,11 @@ func TestOrphans(t *testing.T) {
 		"go and rust": {
 			files: map[string]string{
 				"go.mod": "module example.org/x\n", "main.go": "package main\nimport \"example.org/x/internal/a\"\n",
-				"internal/a/a.go": "package a\n", "internal/b/b.go": "package b\n", "internal/b/b_test.go": "package b\n",
+				"internal/a/a.go": "package a\n", "internal/b/b.go": "package b\n", "internal/b/b_test.go": "package b\nimport \"example.org/x/internal/testdb\"\nimport \"example.org/x/internal/c\"\n",
+				"internal/testdb/db.go": "package testdb\n", "internal/c/c.go": "package c\n",
 				"r/Cargo.toml": "", "r/src/main.rs": "mod used;\n", "r/src/used.rs": "", "r/src/lost.rs": "", "r/src/bin/tool.rs": "",
 			},
-			want: map[string]Why{"internal/b/b.go": Nobody, "r/src/lost.rs": Nobody},
+			want: map[string]Why{"internal/b/b.go": Nobody, "internal/c/c.go": NotCode, "r/src/lost.rs": Nobody},
 		},
 		"swift": {
 			files: map[string]string{
@@ -123,6 +132,27 @@ func TestOrphans(t *testing.T) {
 				t.Errorf("used files in the list: %v", got)
 			}
 		})
+	}
+}
+
+func TestDocsWrittenAsCode(t *testing.T) {
+	tr := repo(t, map[string]string{
+		"convex/_generated/dataModel.d.ts": "", "src/lib/money.ts": "", "internal/job/job.go": "package job\n\nfunc Classify() {}\n",
+		"README.md": "`convex/_generated/dataModel` `src/lib/money` `internal/job.Classify` `internal/job.Classify.String`\n`src/lib/mony` `internal/job.Clasify` `internal/work.Classify` `internal/job.go`",
+	})
+	var got []string
+	broken, _ := Docs(tr)
+	for _, b := range broken {
+		got = append(got, b.Target)
+		if tr.Had(b) {
+			t.Errorf("%s: missing, and Had says it is there", b.Target)
+		}
+	}
+	if want := []string{"src/lib/mony", "internal/job.Clasify", "internal/work.Classify", "internal/job.go"}; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+	if !tr.Had(Broken{File: "README.md", Kind: Path, Target: "internal/job.Classify"}) {
+		t.Error("Had does not know a Go name")
 	}
 }
 

@@ -75,6 +75,32 @@ func TestATurnEndsWithItsProcess(t *testing.T) {
 	b.silent(b.must("repokit", "run", "next"), "wait")
 }
 
+// Two checks that wait for each other pass only when both are running.
+func TestChecksAtTheSameTime(t *testing.T) {
+	b := sandbox(t)
+	b.env = append(b.env, "CI=")
+	log := filepath.Join(b.home, "log")
+	meet := func(me, other string) string {
+		return "{run: 'echo out-" + me + "; echo x > " + b.home + "/" + me + "; for i in $(seq 100); do test -f " + b.home + "/" + other + " && exit 0; sleep 0.05; done; exit 1'}"
+	}
+	config := "checks:\n  build: {run: 'echo build >> " + log + "', heavy: true}\n  lint: " + meet("lint", "test") + "\n  test: " + meet("test", "lint") + "\n"
+	b.commit(".repokit.yml", config+"parallel: [lint, test]\n", "x")
+	b.says(b.must("repokit", "run"), "repokit ok: lint ", ", test ", ", build ", " in total)")
+	b.must("rm", b.home+"/lint", b.home+"/test")
+	out := b.must("repokit", "gate", "HEAD")
+	if l, te := strings.Index(out, "ok   lint"), strings.Index(out, "ok   test"); l < 0 || te < l {
+		t.Errorf("not in the order of the config:\n%s", out)
+	}
+
+	b.write(".repokit.yml", "checks: {lint: 'echo bad lint; false', test: 'echo bad test; false', last: 'true'}\nparallel: [test, lint]\npush: []\n")
+	out = b.fails([]string{"FAIL lint", "| bad lint", "FAIL test", "| bad test"}, "repokit", "run")
+	if strings.Index(out, "bad lint") > strings.Index(out, "FAIL test") {
+		t.Errorf("mixed output:\n%s", out)
+	}
+	b.write(".repokit.yml", "checks: {lint: 'true'}\nparallel: [lint, tset]\n")
+	b.fails([]string{"tset"}, "repokit", "run")
+}
+
 func waitFor(t *testing.T, file, text string) {
 	t.Helper()
 	for range 200 {

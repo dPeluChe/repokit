@@ -4,7 +4,7 @@
 |---|---|---|---|
 | `secrets` | commit, push, gate, agent writes | Blocks | Never |
 | `env-files` | commit, push, gate, agent writes | Blocks `.env` and `.env.*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
-| `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml` | Remove the list |
+| `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml`. On push and in the gate, only if the file is still there at the end of the branch | Remove the list |
 | `trust` | commit: note. Push: blocks | The commands of `.repokit.yml` this change needs were not approved in this clone, or they changed. Read them, then `repokit trust` | Never |
 | `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
 | `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
@@ -18,6 +18,7 @@
 | `swallowed-errors` | gate | Note: this branch adds a `catch` or `except` that says nothing. See below | Yes |
 | `stop-by-name` | gate | Note: this branch adds to a script a `pkill`, a `killall`, or a `kill` of whatever has a port: it can stop the work of another session | Yes |
 | `ci-timeout` | gate | Note: a new job in `.github/workflows/` has no `timeout-minutes`, so one that hangs runs for up to 6 hours | Yes |
+| `data-files` | commit, gate | Note: a new archive, database file or backup. See below | Yes |
 | `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
 A note never stops anything. During a merge there are no notes.
@@ -26,6 +27,19 @@ A push looks at every commit that remote does not have, so a secret that was com
 later is still found: it would stay in the history. In a merge, only what you wrote to resolve it
 counts, not what the other branch brought. For a remote this clone never fetched, such as a new
 fork, repokit asks it which branches it has.
+
+## Archives and backups
+
+The secret scan opens `.zip`, `.tar`, `.gz`, `.7z` and the like, up to 50 MB each, also an archive inside
+another one, and names what it finds as `export.zip!users/a.txt`. It cannot read one that is broken or has a password.
+
+A secret is not the only thing a backup can hold, and no rule can tell the data of real people from sample data.
+So `data-files` names each new archive, database file (`.sqlite`, `.db`, `.rdb`, `.dump`), `.sql` that
+`pg_dump` or `mysqldump` wrote with rows, and data file in a folder called `backups`, `dumps` or
+`respaldos`. It leaves out tests, fixtures and `vendor/`. `repokit orphans` lists the ones that git already has.
+
+Taking one out of the branch is not enough when it had real data: it stays in the history, and GitHub keeps the
+commits of a pull request even after a force push. Ask GitHub Support to remove them.
 
 ## lowered-bar
 
@@ -66,7 +80,7 @@ browser storage and cleaning up (`unlink`, `close`, `kill`), and code that only 
 
 `repokit orphans` starts at the files something loads by its name: the entry of each project, config
 files, routes, workflows, READMEs. From there it follows imports, links, `mod`, `url()`, scripts and
-names built from parts. What it never reaches goes in the list, from the surest reason to the weakest:
+names built from parts, and the aliases `@/`, `~/` and `$lib/`. What it never reaches goes in the list, from the surest reason to the weakest:
 
 | Group | What it means |
 |---|---|
@@ -77,7 +91,7 @@ names built from parts. What it never reaches goes in the list, from the surest 
 
 It reads names and does not run the project, so it can be wrong both ways. The list is for a person or
 an agent to decide on, and the command never fails. Go is judged by package, with what it takes in with
-`go:embed`, and Swift and Kotlin by the
+`go:embed`; one that only the tests of others import is in use when its name says so, such as `testdb` or `mocks`. And Swift and Kotlin by the
 types they declare. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
 

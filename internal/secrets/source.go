@@ -81,11 +81,12 @@ func (s *source) read(ctx context.Context, yield sources.FragmentsFunc) error {
 	if readErr != nil {
 		return readErr
 	}
-	return s.marked(binaries, scan)
+	return s.marked(ctx, binaries, scan)
 }
 
-// marked scans the files git calls binary only because an attribute outside the repo says so.
-func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
+// marked scans the archives, and the files git calls binary only because an attribute outside the repo
+// says so.
+func (s *source) marked(ctx context.Context, files []binary, scan func(sources.Fragment)) error {
 	if len(files) == 0 {
 		return nil
 	}
@@ -104,7 +105,7 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 	}
 	in := bufio.NewReader(out)
 	for _, f := range files {
-		text, err := blob(in)
+		text, err := blob(in, IsArchive(f.path))
 		if errors.Is(err, errMissing) { // not committed yet: git has no copy
 			text, err = os.ReadFile(filepath.Join(s.root, f.path))
 		}
@@ -113,7 +114,9 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 			_ = cmd.Wait()
 			return fmt.Errorf("%s: %w", f.path, err)
 		}
-		if !bytes.Contains(text, []byte{0}) {
+		if IsArchive(f.path) && len(text) <= MaxArchive {
+			inside(ctx, f, text, scan)
+		} else if !bytes.Contains(text, []byte{0}) {
 			scan(sources.Fragment{CommitSHA: f.commit, FilePath: f.path, Raw: string(text), StartLine: 1})
 		}
 	}
@@ -123,8 +126,8 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 var errMissing = errors.New("missing")
 
 // blob reads one answer of cat-file --batch. Real binaries end at the first look, which is
-// where git itself decides.
-func blob(in *bufio.Reader) ([]byte, error) {
+// where git itself decides, unless they are archives that can be opened.
+func blob(in *bufio.Reader, zipped bool) ([]byte, error) {
 	header, err := in.ReadString('\n')
 	if err != nil {
 		return nil, err
@@ -141,7 +144,7 @@ func blob(in *bufio.Reader) ([]byte, error) {
 	if _, err := io.ReadFull(in, text); err != nil {
 		return nil, err
 	}
-	if rest := size - len(text); bytes.Contains(text, []byte{0}) {
+	if rest := size - len(text); bytes.Contains(text, []byte{0}) && (!zipped || size > MaxArchive) {
 		_, err = io.CopyN(io.Discard, in, int64(rest))
 	} else if rest > 0 {
 		more := make([]byte, rest)

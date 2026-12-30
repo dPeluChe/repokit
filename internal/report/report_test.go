@@ -18,6 +18,7 @@ func TestParseRealOutput(t *testing.T) {
 		"eslint":   {4, 3, "ts/src/pago.js:1 'total' is assigned a value but never used  no-unused-vars"},
 		"golangci": {2, 2, "main.go:9 Error return value of `os.Open` is not checked (errcheck)"},
 		"govet":    {1, 1, "main.go:10 fmt.Printf format %d has arg \"s\" of wrong type string"},
+		"gotest":   {31, 31, "orders_test.go:6 connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused"},
 		"mypy":     {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
 		"oxlint":   {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
 		"ruff":     {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
@@ -52,6 +53,18 @@ func TestFailureShowsTheTailWhenNothingIsRecognized(t *testing.T) {
 	want := "FAIL test  3s  (make test)\n  | one\n  | panic: it broke\nRun again: repokit run test\nFull output: /repo/.git/repokit/test.log\n"
 	if got != want {
 		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestFailureSaysARepeatedMessageOnce(t *testing.T) {
+	b, err := os.ReadFile("testdata/gotest.out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(Failure("test", "go test ./...", "1s", "/repo", string(b), "r", ""), "\n")
+	if len(got) != 6 || got[1] != "  30 times  connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused" ||
+		!strings.HasPrefix(got[2], "    orders_test.go:6, orders_test.go:10, ") || !strings.HasSuffix(got[2], " and 10 more") || got[3] != "  orders_test.go:127  total = 4, want 5" {
+		t.Errorf("got:\n%s", strings.Join(got, "\n"))
 	}
 }
 

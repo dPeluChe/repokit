@@ -24,7 +24,7 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout", "data-files"}
 
 type Check struct {
 	Name string `yaml:"-"`
@@ -51,6 +51,7 @@ type Config struct {
 	Checks     Checks   `yaml:"checks,omitempty"`
 	Commit     []string `yaml:"commit,omitempty,flow"`
 	Push       []string `yaml:"push,flow"`
+	Parallel   []string `yaml:"parallel,omitempty,flow"`
 	Limits     Limits   `yaml:"limits,omitempty"`
 	Off        []string `yaml:"off,omitempty,flow"`
 	Allow      []Allow  `yaml:"allow,omitempty"`
@@ -155,7 +156,7 @@ func (c *Config) validate() error {
 		}
 		seen[ch.Name] = true
 	}
-	for _, name := range slices.Concat(c.Commit, c.Push) {
+	for _, name := range slices.Concat(c.Commit, c.Push, c.Parallel) {
 		if !seen[name] {
 			return fmt.Errorf("%q is not in checks", name)
 		}
@@ -187,6 +188,14 @@ func (c *Config) Find(name string) (Check, bool) {
 		}
 	}
 	return Check{}, false
+}
+
+// Together are the names of the checks that may run at the same time.
+func (c *Config) Together() []string {
+	if c == nil {
+		return nil
+	}
+	return c.Parallel
 }
 
 // Names lists the checks by name.

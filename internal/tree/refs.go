@@ -329,8 +329,30 @@ func (s *scan) name(ref string) {
 			}
 		}
 	}
+	if alias && !strings.Contains(plain, "/") && webCode.MatchString(s.f) && s.add(s.aliased(ref, plain)) {
+		return
+	}
 	if !strings.Contains(ref, "/") { // app.main:app
 		s.add(s.only(s.names[strings.ReplaceAll(ref, ".", "/")], ".py"))
+	}
+}
+
+// aliased follows "@/types": in the folder of a project that holds this file, in its src, or in both.
+func (s *scan) aliased(ref, name string) (out []int) {
+	from := []string{"", "src"}
+	switch {
+	case strings.HasPrefix(ref, "$lib/"):
+		from = []string{"lib", "src/lib"}
+	case !strings.HasPrefix(ref, "@/") && !strings.HasPrefix(ref, "~/"):
+		return nil
+	}
+	for d := path.Dir(s.f); ; d = path.Dir(d) {
+		for _, src := range from {
+			out = append(out, s.whole(path.Join(d, src, name))...)
+		}
+		if d == "." {
+			return out
+		}
 	}
 }
 

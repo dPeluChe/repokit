@@ -3,8 +3,6 @@ package hooks
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -43,7 +41,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
-	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}})
+	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}}, h.onDisk)
 	if len(files)+len(loose) == 0 {
 		h.note("branch", "nothing differs from "+base+": there was nothing for the rules to review", nil)
 	}
@@ -93,6 +91,9 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		}
 		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", endless)
 	}
+	if cfg.Enabled("data-files") {
+		h.found("data-files", holdsData, rules.NewDataFiles(h.Root, fork, files))
+	}
 	if err := h.whole(cfg, fork, files); err != nil {
 		return err
 	}
@@ -105,7 +106,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		for _, c := range skip {
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, true) {
+		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, cfg.Together(), true) {
 			failed = true
 		}
 	}
@@ -164,11 +165,7 @@ func (h Hook) uncommitted() ([]string, error) {
 
 // guardLoose is the guard for what is not committed yet.
 func (h Hook) guardLoose(cfg *config.Config, files, env []string) error {
-	files = slices.DeleteFunc(slices.Clone(files), func(f string) bool {
-		_, err := os.Lstat(filepath.Join(h.Root, f))
-		return err != nil
-	})
-	if len(files) == 0 {
+	if files = h.onDisk(files); len(files) == 0 {
 		return nil
 	}
 	return h.guard(cfg, files, scope{scans: []secrets.Diff{{Args: []string{"diff", "HEAD"}, Env: env}},

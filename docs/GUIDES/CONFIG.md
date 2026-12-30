@@ -16,6 +16,7 @@ checks:                       # name: command, run with sh at the root of the re
     heavy: true               # one at a time on this machine, see below
 commit: []                    # checks to run on each commit; keep it to a second or two
 push: [lint, typecheck]       # the default when those two exist
+parallel: [lint, typecheck]   # these can run at the same time, see below
 limits:
   file_lines: 500             # lines of code per file, comments not counted
 off: [docs]                   # rules this repo does not want
@@ -26,7 +27,7 @@ allow:                        # exceptions to lowered-bar; they always end
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here
 keep: [public/press/**]       # used from outside the repo: `repokit orphans` leaves them alone
-min_version: 0.2.6            # only if this file uses a key that older versions do not know
+min_version: 0.2.7            # only if this file uses a key that older versions do not know
 ```
 
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
@@ -41,6 +42,14 @@ to `.repokit.yml` runs the checks without a `when`, on purpose: it is what prove
 
 The checks run in your folder, not on the commits: with uncommitted files, the push names them, because
 they can break or save a check.
+
+## Checks at the same time
+
+The checks run one after another. The ones in `parallel` start together, before the others, and each one prints
+its result in the order of `checks`. List only checks that do not write the same folder: two that build into
+`.next/` or `dist/` break each other in a way that looks like a bug of the project. Compare the time with and without
+it: checks that already use every core gain little. A `heavy` one still waits for its turn. The key is new in 0.2.7: write
+`min_version: 0.2.7` with it.
 
 ## Heavy checks
 

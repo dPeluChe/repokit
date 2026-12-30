@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -82,7 +83,7 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if len(pushes) == 0 {
 		return cfgErr
 	}
-	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, remote, url, pushes))
+	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, remote, url, pushes), func(files []string) []string { return h.pushed(files, pushes) })
 	if err != nil {
 		return err
 	}
@@ -106,11 +107,7 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 // sayWhatIsRead: the checks read the folder, so what is not in the push can break or save them.
 func (h Hook) sayWhatIsRead(pushes []gitx.Push) {
 	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
-	var tips []string
-	for _, p := range pushes {
-		tips = append(tips, p.LocalSHA)
-	}
-	if !slices.Contains(gitx.Resolve(h.Root, tips), head) {
+	if !slices.Contains(h.tips(pushes), head) {
 		h.say("pushing %s, which is not checked out: the checks run on the files you have now", pushes[0].LocalRef)
 	}
 	loose, err := h.uncommitted()
@@ -164,9 +161,38 @@ func (h Hook) own(parents []string, after string) (files []string, scans []secre
 	return files, scans, nil
 }
 
+// tips are the commits this push leaves at the end of each branch.
+func (h Hook) tips(pushes []gitx.Push) []string {
+	var shas []string
+	for _, p := range pushes {
+		shas = append(shas, p.LocalSHA)
+	}
+	return gitx.Resolve(h.Root, shas)
+}
+
+// pushed are the files that the branches of this push end up with.
+func (h Hook) pushed(files []string, pushes []gitx.Push) (left []string) {
+	for _, tip := range h.tips(pushes) {
+		has, err := gitx.Files(h.Root, append([]string{"ls-tree", "-r", "-z", "--name-only", "--full-tree", tip, "--"}, files...)...)
+		if err != nil {
+			return files
+		}
+		left = append(left, has...)
+	}
+	return unique(left)
+}
+
+// onDisk are the files that are still there.
+func (h Hook) onDisk(files []string) []string {
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		_, err := os.Lstat(filepath.Join(h.Root, f))
+		return err != nil
+	})
+}
+
 // guardCommits returns every file the commits touch, deleted ones and both sides of a merge
 // too: there is nothing to guard in them, but they can break the build.
-func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits) ([]string, error) {
+func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits, left func([]string) []string) ([]string, error) {
 	plain, err := gitx.NoAttributes(h.Root)
 	if err != nil {
 		return nil, err
@@ -186,7 +212,7 @@ func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits) ([]string, 
 	}
 	in := scope{scans: []secrets.Diff{secrets.Commits(commits)},
 		env:    "It is in a commit not pushed yet: take it out of that commit, and change the keys if they were real.",
-		secret: "It is in a commit not pushed yet: change the key, then take it out of that commit."}
+		secret: "It is in a commit not pushed yet: change the key, then take it out of that commit.", left: left}
 	if err := h.guard(cfg, added, in); err != nil {
 		return all, err
 	}
@@ -226,6 +252,7 @@ func IsEnv(file string) bool { return envFile.MatchString(file) && !envTemplate.
 type scope struct {
 	scans       []secrets.Diff // a finding counts when all of them have it
 	env, secret string
+	left        func([]string) []string // the files that are still there after the last commit
 }
 
 // scan returns the findings that are in every diff of the scope. The line is the one in the
@@ -261,6 +288,9 @@ func (h Hook) guard(cfg *config.Config, files []string, in scope) error {
 		}
 	}
 	blocked := false
+	if len(outside) > 0 && in.left != nil {
+		outside = in.left(outside) // an earlier commit could touch one that the list still had
+	}
 	if len(outside) > 0 {
 		blocked = true
 		h.block("only", "this repo takes only the files listed under `only` in "+config.File, outside)
@@ -312,10 +342,17 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 			}
 		}
 	}
+	if cfg.Enabled("data-files") {
+		if data := rules.NewDataFiles(h.Root, "HEAD", files); len(data) > 0 {
+			h.note("data-files", holdsData, data)
+		}
+	}
 	if locks := pick(files, lockfile); cfg.Enabled("lockfile") && len(locks) > 0 {
 		h.note("lockfile", "a new version can leave files out of the lint: `repokit doctor --lint` proves it still sees them", locks)
 	}
 }
+
+const holdsData = "an archive, a database or a backup stays in the history for good: leave it out of git if it has data of real people"
 
 // quiet: a merge brings other people's changes, and a repo still on flowkit prints its own.
 func (h Hook) quiet(cfg *config.Config) bool {
@@ -414,7 +451,7 @@ func (h Hook) checks(cfg *config.Config, names, files []string, pushes []gitx.Pu
 	if len(pushes) > 0 {
 		h.sayWhatIsRead(pushes)
 	}
-	if !runner.Run(h.Out, h.Root, cs, false) {
+	if !runner.Run(h.Out, h.Root, cs, cfg.Together(), false) {
 		return ErrBlocked
 	}
 	return nil

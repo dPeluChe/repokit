@@ -23,12 +23,16 @@ import (
 // commands its files suggest. source is empty when there was nothing to go on.
 func Propose(root string) (cfg *config.Config, source string) {
 	cfg = &config.Config{}
-	if cfg.Only = lockedRoot(root); cfg.Only != nil {
-		return cfg, "the files this workspace root tracks"
-	}
-	if doc := declared(root, cfg); doc != "" {
+	cfg.Only = lockedRoot(root)
+	doc := declared(root, cfg)
+	switch {
+	case cfg.Only != nil && doc != "":
+		source = "the files this workspace root tracks and the preship config in " + doc
+	case cfg.Only != nil:
+		source = "the files this workspace root tracks"
+	case doc != "":
 		source = "the preship config in " + doc
-	} else {
+	default:
 		cfg.Checks, source = detect.Checks(root)
 	}
 	cfg.Push = []string{}
@@ -162,7 +166,7 @@ func lockedRoot(root string) []string {
 	if !locked(root) {
 		return nil
 	}
-	allowed := detect.Read(root, ".workspace-allowed")
+	allowed := detect.Read(root, rootList)
 	var only []string
 	add := func(p string) {
 		if p != "" && !slices.Contains(only, p) && p != config.File {
@@ -176,6 +180,9 @@ func lockedRoot(root string) []string {
 			l += "/" // a plain name also covered the folder
 		}
 		add(l)
+	}
+	if detect.Exists(root, rootList) {
+		add(rootList)
 	}
 	if allowed == "" {
 		files, _ := gitx.Files(root, "ls-files", "-z")

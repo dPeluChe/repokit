@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -18,61 +19,128 @@ import (
 
 var unsafeName = regexp.MustCompile(`[^\w.-]+`)
 
-// Run executes the checks in order and reports whether all passed. Only the problems are
-// printed, plus one line when everything is fine; each adds a line per check, as evidence.
-func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
+// outcome is how one check ended.
+type outcome struct {
+	config.Check
+	out    string
+	err    error
+	code   int
+	took   time.Duration
+	waited time.Duration // for its turn: not what the check takes
+}
+
+// Run executes the checks and reports whether all passed: first the ones in together, at the same time,
+// then the others in order. Only the problems are printed, plus one line when everything is fine; each
+// adds a line per check, as evidence.
+func Run(w io.Writer, root string, checks []config.Check, together []string, each bool) bool {
 	if len(checks) == 0 {
 		return true
 	}
+	w = &shared{w: w}
 	before, snapErr := gitx.Tree(root)
 	env := append(gitx.CleanEnv(root), "NO_COLOR=1")
 	start := time.Now()
-	var passed []config.Check
+	var passed []outcome
 	ok, hinted := true, false
-	for _, c := range checks {
-		done := func() {}
-		cmd := exec.Command("sh", "-c", c.Cmd)
-		cmd.Dir, cmd.Env = root, env
-		if c.Heavy {
-			asked := time.Now()
-			done = turn(w, root, c.Name)
-			start = start.Add(time.Since(asked)) // waiting is not what the checks take
-			cmd.Env = append(slices.Clip(env), inTurn+"=1")
-		}
-		t := time.Now()
-		out, err := cmd.CombinedOutput()
-		done()
-		if err == nil {
-			passed = append(passed, c)
+	say := func(o outcome) {
+		if o.err == nil {
+			passed = append(passed, o)
 			if each {
-				fmt.Fprintf(w, "ok   %s  %s  (%s)\n", c.Name, seconds(t), c.Cmd)
+				fmt.Fprintf(w, "ok   %s  %s  (%s)\n", o.Name, seconds(o.took), o.Cmd)
 			}
-			continue
+			return
 		}
 		ok = false
-		fmt.Fprint(w, report.Failure(c.Name, c.Cmd, seconds(t), root, string(out), "repokit run "+c.Name, save(root, c.Name, out)))
-		if !hinted && missingDeps(root, cmd.ProcessState.ExitCode(), string(out)) {
+		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, "repokit run "+o.Name, save(root, o.Name, o.out)))
+		if !hinted && missingDeps(root, o.code, o.out) {
 			hinted = true
 			fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", detect.InstallCmd(root))
 		}
 	}
+	var group, rest []config.Check
+	for _, c := range checks {
+		if slices.Contains(together, c.Name) {
+			group = append(group, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	ends := make([]chan outcome, len(group))
+	for i, c := range group {
+		ends[i] = make(chan outcome, 1)
+		go func() { ends[i] <- one(w, root, env, c) }()
+	}
+	for _, end := range ends {
+		say(<-end)
+	}
+	for _, c := range rest {
+		o := one(w, root, env, c)
+		start = start.Add(o.waited)
+		say(o)
+	}
 	if ok && !each {
-		fmt.Fprintf(w, "repokit ok: %s in %s\n", strings.Join(config.Names(passed), ", "), seconds(start))
+		fmt.Fprintln(w, "repokit ok: "+summary(passed, time.Since(start)))
 	}
 	// a check that rewrites files, or an edit in the meantime: nobody knows what it passed on
 	if len(passed) > 0 && snapErr == nil {
 		if after, err := gitx.Tree(root); err == nil && before == after {
-			Passed(root, after, passed)
+			var done []config.Check
+			for _, o := range passed {
+				done = append(done, o.Check)
+			}
+			Passed(root, after, done)
 		}
 	}
 	return ok
 }
 
-func seconds(t time.Time) string { return fmt.Sprintf("%.0fs", time.Since(t).Seconds()) }
+func one(w io.Writer, root string, env []string, c config.Check) outcome {
+	o := outcome{Check: c}
+	done := func() {}
+	cmd := exec.Command("sh", "-c", c.Cmd)
+	cmd.Dir, cmd.Env = root, env
+	if c.Heavy {
+		asked := time.Now()
+		done = turn(w, root, c.Name)
+		o.waited = time.Since(asked)
+		cmd.Env = append(slices.Clip(env), inTurn+"=1")
+	}
+	t := time.Now()
+	out, err := cmd.CombinedOutput()
+	o.took = time.Since(t)
+	done()
+	o.out, o.err, o.code = string(out), err, cmd.ProcessState.ExitCode()
+	return o
+}
+
+func summary(passed []outcome, total time.Duration) string {
+	if len(passed) == 1 {
+		return passed[0].Name + " in " + seconds(total)
+	}
+	var each []string
+	for _, o := range passed {
+		each = append(each, o.Name+" "+seconds(o.took))
+	}
+	return strings.Join(each, ", ") + " (" + seconds(total) + " in total)"
+}
+
+// shared lets checks that run at the same time write whole lines.
+type shared struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *shared) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(b)
+}
+
+func seconds(d time.Duration) string { return fmt.Sprintf("%.0fs", d.Seconds()) }
 
 // The log lives in the git folder: never in a commit, and replaced on every run.
-func save(root, name string, out []byte) string {
-	p, err := gitx.Save(root, "repokit/"+unsafeName.ReplaceAllString(name, "_")+".log", out)
+func save(root, name, out string) string {
+	p, err := gitx.Save(root, "repokit/"+unsafeName.ReplaceAllString(name, "_")+".log", []byte(out))
 	if err != nil {
 		return ""
 	}

@@ -75,6 +75,40 @@ func TestDocsForAgents(t *testing.T) {
 	b.silent(out, "c.ts")
 }
 
+// The root of a workspace talks about the repos cloned in it, and they talk about the root.
+func TestDocsInAWorkspace(t *testing.T) {
+	b := sandbox(t)
+	b.write(".gitignore", "api/\nweb/\n")
+	b.write("Makefile", "up:\n\techo\n")
+	b.write("docs/PLAN_A.md", "x\n")
+	b.write("README.md", "`docs/GUIDES/DEV.md` and `make docker` of the api; `docs/GONE.md` `make nope`\n")
+	b.commit("docs/ARCHITECTURE/CONTRACT.md", "x\n", "x")
+	api := &box{t: t, home: b.home, dir: filepath.Join(b.dir, "api"), env: b.env}
+	web := &box{t: t, home: b.home, dir: filepath.Join(b.dir, "web"), env: b.env}
+	for _, r := range []*box{api, web} {
+		b.must("git", "init", "-q", r.dir)
+	}
+	api.write("Makefile", "docker:\n\techo\n")
+	api.write("docs/GUIDES/DEV.md", "`docs/ARCHITECTURE/CONTRACT.md` `make up` in the workspace; `docs/LOST.md` `docs/ONLY_WEB.md` `make never`\n")
+	web.write("docs/ONLY_WEB.md", "x\n")
+	out := b.must("repokit", "docs")
+	b.says(out, "docs/GONE.md", "make nope")
+	b.silent(out, "DEV.md", "make docker")
+	out = api.must("repokit", "docs")
+	b.says(out, "docs/LOST.md", "docs/ONLY_WEB.md", "make never")
+	b.silent(out, "CONTRACT.md", "make up")
+
+	// a worktree in the repo is the same project: what its branch took out is out
+	api.commit("docs/OLD.md", "x\n", "x")
+	api.must("git", "worktree", "add", "-q", "-b", "w", ".claude/worktrees/w")
+	w := &box{t: t, home: b.home, dir: filepath.Join(api.dir, ".claude/worktrees/w"), env: b.env}
+	w.must("git", "rm", "-q", "docs/OLD.md")
+	w.write("docs/B.md", "`docs/OLD.md` `docs/ARCHITECTURE/CONTRACT.md`\n")
+	out = w.must("repokit", "docs")
+	b.says(out, "docs/OLD.md")
+	b.silent(out, "CONTRACT.md")
+}
+
 func TestDocsAndOrphans(t *testing.T) {
 	b := sandbox(t)
 	b.write("package.json", `{"main":"src/index.ts"}`)
