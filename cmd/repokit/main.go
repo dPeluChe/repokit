@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -183,23 +184,13 @@ func run(args []string) error {
 
 // helpFor is the part of usage about one command, or all of it.
 func helpFor(args []string) string {
-	var part strings.Builder
-	in := false
-	for l := range strings.Lines(usage) {
-		switch f := strings.Fields(l); {
-		case len(f) == 0 || !strings.HasPrefix(l, "  "):
-			in = false
-		case l[2] != ' ':
-			in = len(args) > 0 && f[0] == args[0]
-		}
-		if in {
-			part.WriteString(l)
+	if len(args) > 0 {
+		part := regexp.MustCompile("(?m)^  "+regexp.QuoteMeta(args[0])+" .*\n(?:   .*\n)*").FindAllString(usage, -1)
+		if len(part) > 0 {
+			return "repokit " + args[0] + "\n\n" + strings.Join(part, "") + "\nEvery command: `repokit help`\n"
 		}
 	}
-	if part.Len() == 0 {
-		return usage
-	}
-	return "repokit " + args[0] + "\n\n" + part.String() + "\nEvery command: `repokit help`\n"
+	return usage
 }
 
 // remember keeps what was blocked, for a `repokit feedback` that comes right after.

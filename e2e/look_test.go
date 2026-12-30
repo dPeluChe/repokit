@@ -83,11 +83,7 @@ func TestDocsInAWorkspace(t *testing.T) {
 	b.write("docs/PLAN_A.md", "x\n")
 	b.write("README.md", "`docs/GUIDES/DEV.md` and `make docker` of the api; `docs/GONE.md` `make nope`\n")
 	b.commit("docs/ARCHITECTURE/CONTRACT.md", "x\n", "x")
-	api := &box{t: t, home: b.home, dir: filepath.Join(b.dir, "api"), env: b.env}
-	web := &box{t: t, home: b.home, dir: filepath.Join(b.dir, "web"), env: b.env}
-	for _, r := range []*box{api, web} {
-		b.must("git", "init", "-q", r.dir)
-	}
+	api, web := sandbox2(b, "repo/api"), sandbox2(b, "repo/web")
 	api.write("Makefile", "docker:\n\techo\n")
 	api.write("docs/GUIDES/DEV.md", "`docs/ARCHITECTURE/CONTRACT.md` `make up` in the workspace; `docs/LOST.md` `docs/ONLY_WEB.md` `make never`\n")
 	web.write("docs/ONLY_WEB.md", "x\n")
@@ -98,15 +94,38 @@ func TestDocsInAWorkspace(t *testing.T) {
 	b.says(out, "docs/LOST.md", "docs/ONLY_WEB.md", "make never")
 	b.silent(out, "CONTRACT.md", "make up")
 
+	// the gate says what the branch broke, also when a clone here has a file with that name
+	b.write("README.md", "`docs/PLAN_A.md` `make up` `make docker`\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "switch", "-qc", "feat")
+	api.write("docs/PLAN_A.md", "x\n")
+	b.must("git", "rm", "-q", "docs/PLAN_A.md")
+	b.write("Makefile", "down:\n\techo\n")
+	web.write("Makefile", "up:\n\techo\n")
+	out = b.must("repokit", "gate", "main")
+	b.says(out, "docs/PLAN_A.md", "make up")
+	b.silent(out, "make docker")
+
 	// a worktree in the repo is the same project: what its branch took out is out
 	api.commit("docs/OLD.md", "x\n", "x")
 	api.must("git", "worktree", "add", "-q", "-b", "w", ".claude/worktrees/w")
-	w := &box{t: t, home: b.home, dir: filepath.Join(api.dir, ".claude/worktrees/w"), env: b.env}
+	w := *api
+	w.dir = filepath.Join(api.dir, ".claude/worktrees/w")
 	w.must("git", "rm", "-q", "docs/OLD.md")
 	w.write("docs/B.md", "`docs/OLD.md` `docs/ARCHITECTURE/CONTRACT.md`\n")
 	out = w.must("repokit", "docs")
 	b.says(out, "docs/OLD.md")
 	b.silent(out, "CONTRACT.md")
+
+	// the folder of a clone with no files has the clones beside it, not in it
+	b.must("git", "clone", "-q", "--bare", api.dir, "../apart/app.git")
+	b.must("git", "-C", "../apart/app.git", "worktree", "add", "-q", "../w", "w")
+	sandbox2(b, "apart/other").write("docs/OLD.md", "x\n")
+	w.dir = filepath.Join(b.home, "apart/w")
+	w.write("docs/B.md", "`docs/OLD.md`\n")
+	w.must("git", "rm", "-q", "docs/OLD.md")
+	b.says(w.must("repokit", "docs"), "docs/OLD.md")
 }
 
 func TestDocsAndOrphans(t *testing.T) {

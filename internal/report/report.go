@@ -13,6 +13,7 @@ import (
 
 const (
 	maxFindings = 20
+	maxEqual    = 3 // the same message more times is said once
 	maxMessage  = 200
 	tailLines   = 15
 )
@@ -125,10 +126,13 @@ func Failure(name, cmd, seconds, root, out, rerun, log string) string {
 			continue
 		}
 		fmt.Fprintf(&b, "  %d times  %s\n    %s", len(same), same[0].Msg, same[0].at())
-		for _, f := range same[1:maxFindings] {
+		for _, f := range same[1:min(len(same), maxFindings)] {
 			b.WriteString(", " + f.at())
 		}
-		fmt.Fprintf(&b, " and %d more\n", len(same)-maxFindings)
+		if more := len(same) - maxFindings; more > 0 {
+			fmt.Fprintf(&b, " and %d more", more)
+		}
+		b.WriteString("\n")
 	}
 	if errs == 0 { // nothing recognized, or only warnings: the real reason may be in the tail
 		for _, l := range Tail(out) {
@@ -149,8 +153,8 @@ func (f finding) at() string {
 	return f.File + ":" + f.Line
 }
 
-// repeated puts together a message that alone would fill the report, such as a service that is off, and
-// puts it before the others of its kind.
+// repeated puts together the findings with one message, such as a service that is off, and puts them
+// before the others of its kind.
 func repeated(fs []finding) (out [][]finding) {
 	same := map[finding][]finding{}
 	what := func(f finding) finding { return finding{Msg: f.Msg, Warning: f.Warning} }
@@ -158,14 +162,14 @@ func repeated(fs []finding) (out [][]finding) {
 		same[what(f)] = append(same[what(f)], f)
 	}
 	for _, f := range fs {
-		if all := same[what(f)]; len(all) <= maxFindings {
+		if all := same[what(f)]; len(all) <= maxEqual {
 			out = append(out, []finding{f})
 		} else if all[0] == f {
 			out = append(out, all)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b []finding) int {
-		return cmp.Or(rank(a[0])-rank(b[0]), min(len(b), 2)-min(len(a), 2))
+		return cmp.Or(rank(a[0])-rank(b[0]), len(b)-len(a))
 	})
 	return out
 }

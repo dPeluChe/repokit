@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,17 @@ func TestFailureSaysARepeatedMessageOnce(t *testing.T) {
 	if len(got) != 6 || got[1] != "  30 times  connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused" ||
 		!strings.HasPrefix(got[2], "    orders_test.go:6, orders_test.go:10, ") || !strings.HasSuffix(got[2], " and 10 more") || got[3] != "  orders_test.go:127  total = 4, want 5" {
 		t.Errorf("got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestAFewEqualMessagesHaveAllTheirPlaces(t *testing.T) {
+	out := "a.go:1:2: other\n"
+	for i := range maxEqual + 1 {
+		out += fmt.Sprintf("b.go:%d:1: no server\n", i+1)
+	}
+	got := Failure("lint", "x", "1s", "/repo", out, "r", "")
+	if want := "  4 times  no server\n    b.go:1:1, b.go:2:1, b.go:3:1, b.go:4:1\n  a.go:1:2  other\n"; !strings.Contains(got, want) {
+		t.Errorf("got:\n%s", got)
 	}
 }
 

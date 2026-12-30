@@ -29,7 +29,8 @@ func (p *plan) lefthook(file string) (left string, err error) {
 		return "", nil
 	}
 	top := doc.Content[0]
-	e := &edit{lines: strings.SplitAfter(string(b), "\n"), gone: map[int]bool{}}
+	e := &edit{lines: strings.SplitAfter(strings.TrimRight(string(b), "\n")+"\n", "\n")}
+	e.lines = e.lines[:len(e.lines)-1]
 	own := false
 	for i := 0; i+1 < len(top.Content); {
 		key, value := top.Content[i], top.Content[i+1]
@@ -62,19 +63,21 @@ func (p *plan) lefthook(file string) (left string, err error) {
 		return "", nil
 	}
 	if left, err = e.text(&doc); err != nil {
-		return "", err
+		return "", fmt.Errorf("%s: %w", p.short(file), err)
 	}
-	p.add("edit "+p.short(file)+"  drop flowkit and the comments about it, keep the project's own jobs", func() error {
-		return os.WriteFile(file, []byte(left), 0o644)
-	})
+	what := "edit " + p.short(file) + "  drop flowkit, keep the project's own jobs"
+	if len(e.comments) > 0 {
+		what += ". These comments go too:\n        " + strings.Join(e.comments, "\n        ")
+	}
+	p.add(what, func() error { return os.WriteFile(file, []byte(left), 0o644) })
 	return left, nil
 }
 
 // edit takes whole lines out of a YAML file: writing it again would lose its blank lines.
 type edit struct {
-	lines []string
-	gone  map[int]bool // from 1, as yaml counts them
-	found bool
+	lines    []string // an empty one was taken out
+	comments []string // the ones that went because they explain flowkit
+	found    bool
 }
 
 func next(nodes []*yaml.Node, i, end int) int {
@@ -100,114 +103,127 @@ func (e *edit) items(list *yaml.Node, end int, is func(*yaml.Node) bool) {
 
 // unlock drops the job lock-root of a hook, and all of the hook when nothing else runs in it.
 func (e *edit) unlock(hook *yaml.Node, end int) {
-	for i := 0; i+1 < len(hook.Content) && hook.Kind == yaml.MappingNode; i += 2 {
-		if hook.Content[i].Value != "jobs" {
-			continue
-		}
-		jobs, to := hook.Content[i+1], next(hook.Content, i+2, end)
-		before := len(jobs.Content)
-		e.items(jobs, to, func(n *yaml.Node) bool { return field(n, "name") == "lock-root" })
-		if before == len(jobs.Content) {
-			return
-		}
-		if len(jobs.Content) == 0 {
-			e.cut(hook.Content[i].Line, to)
-			hook.Content = slices.Delete(hook.Content, i, i+2)
-		}
+	i := at(hook, "jobs")
+	if i < 0 {
+		return
+	}
+	jobs, to := hook.Content[i+1], next(hook.Content, i+2, end)
+	before := len(jobs.Content)
+	e.items(jobs, to, func(n *yaml.Node) bool { return field(n, "name") == "lock-root" })
+	if before > 0 && len(jobs.Content) == 0 {
+		e.cut(hook.Content[i].Line, to)
+		hook.Content = slices.Delete(hook.Content, i, i+2)
 		if !runs(hook) {
 			hook.Content = nil
 		}
+	}
+}
+
+func isComment(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "#") }
+
+func indent(l string) int { return len(l) - len(strings.TrimLeft(l, " ")) }
+
+// cut takes out the lines from one key or item up to the next, whose comments stay with it.
+func (e *edit) cut(from, to int) {
+	if from >= to {
 		return
 	}
+	ofNext := func(l string) bool {
+		return l != "" && strings.TrimSpace(l) == "" || isComment(l) && indent(l) <= indent(e.lines[from-1])
+	}
+	for to-1 > from && ofNext(e.lines[to-2]) {
+		to--
+	}
+	clear(e.lines[from-1 : to-1])
 }
 
 // aboutFlowkit is a comment that explains what goes away.
 var aboutFlowkit = regexp.MustCompile(`flowkit|` + remote + `|lock-root|WORKSPACE_INDEX`)
 
-// cut marks the lines from one key or item up to the next, whose comments stay with it.
-func (e *edit) cut(from, to int) {
-	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " ")) }
-	comment := func(n int) bool { return strings.HasPrefix(strings.TrimSpace(e.lines[n-1]), "#") }
-	ofNext := func(n int) bool {
-		l := e.lines[n-1]
-		return strings.TrimSpace(l) == "" || comment(n) && indent(l) <= indent(e.lines[from-1])
-	}
-	for to-1 > from && ofNext(to-1) {
-		to--
-	}
-	for n := from; n < to; n++ {
-		e.gone[n] = true
-	}
-	first := from
-	for first > 1 && comment(first-1) {
-		first--
-	}
-	e.explains(first, from)
-}
-
-func (e *edit) explains(from, to int) {
-	if aboutFlowkit.MatchString(strings.Join(e.lines[from-1:to-1], "")) {
-		for n := from; n < to; n++ {
-			e.gone[n] = true
-		}
-	}
-}
-
-// text is the file without the lines that went, or doc written again when that is not the same YAML.
+// text is the file without what went. It has to mean the same as doc: a list on one line cannot lose
+// a line, and then doc is written again.
 func (e *edit) text(doc *yaml.Node) (string, error) {
-	for from := 1; from <= len(e.lines); from++ {
-		to := from
-		for to <= len(e.lines) && strings.HasPrefix(e.lines[to-1], "#") {
-			to++
-		}
-		if to > from {
-			e.explains(from, to)
-			from = to
-		}
+	var want any
+	if err := doc.Decode(&want); err != nil {
+		return "", err
 	}
-	var out []string
-	blank := func(l string) bool { return strings.TrimSpace(l) == "" }
-	joint := false
-	for i, l := range e.lines {
-		if e.gone[i+1] {
-			joint = true
-		} else if !joint || !blank(l) || len(out) > 0 && !blank(out[len(out)-1]) {
-			out = append(out, l)
-			joint = false
-		}
+	same := func(text string) bool {
+		var got any
+		return yaml.Unmarshal([]byte(text), &got) == nil && reflect.DeepEqual(got, want)
 	}
-	text := strings.TrimRight(strings.Join(out, ""), "\n") + "\n"
+	if text := e.join(); same(text) {
+		return e.explained(text, same), nil
+	}
 	var b strings.Builder
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
 	if err := enc.Encode(doc); err != nil {
 		return "", err
 	}
-	var want, got any
-	if err := yaml.Unmarshal([]byte(b.String()), &want); err != nil {
-		return "", err
+	if !same(b.String()) {
+		return "", errors.New("take flowkit out of it by hand: it cannot be edited without changing the rest")
 	}
-	if yaml.Unmarshal([]byte(text), &got) != nil || !reflect.DeepEqual(got, want) {
-		return b.String(), nil
-	}
-	return text, nil
+	return b.String(), nil
 }
 
-// runs says whether a hook still has something to run besides its settings.
-func runs(hook *yaml.Node) bool {
-	for i := 0; i < len(hook.Content); i += 2 {
-		if slices.Contains([]string{"jobs", "commands", "scripts"}, hook.Content[i].Value) {
-			return true
+// explained takes out the comments about flowkit. A line of a script can look like one: then the file
+// would not mean the same.
+func (e *edit) explained(text string, same func(string) bool) string {
+	for from := 0; from < len(e.lines); from++ {
+		to := from
+		for to < len(e.lines) && isComment(e.lines[to]) {
+			to++
+		}
+		if block := slices.Clone(e.lines[from:to]); aboutFlowkit.MatchString(strings.Join(block, "")) {
+			clear(e.lines[from:to])
+			if without := e.join(); same(without) {
+				text = without
+				for _, l := range block {
+					e.comments = append(e.comments, strings.TrimSpace(l))
+				}
+			} else {
+				copy(e.lines[from:to], block)
+			}
+		}
+		from = max(from, to-1)
+	}
+	return text
+}
+
+// join leaves one blank line where something went, not two.
+func (e *edit) join() string {
+	var out strings.Builder
+	last, joint := "", false
+	for _, l := range e.lines {
+		blank := strings.TrimSpace(l) == ""
+		if l == "" {
+			joint = true
+		} else if !joint || !blank || last != "" && strings.TrimSpace(last) != "" {
+			out.WriteString(l)
+			last, joint = l, false
 		}
 	}
-	return false
+	return strings.TrimRight(out.String(), "\r\n") + "\n"
+}
+
+// runs says whether a hook still has something to run besides its settings. A merge can bring anything.
+func runs(hook *yaml.Node) bool {
+	return slices.ContainsFunc([]string{"jobs", "commands", "scripts", "<<"}, func(key string) bool { return at(hook, key) >= 0 })
+}
+
+// at is where a mapping has a key, or -1.
+func at(n *yaml.Node, key string) int {
+	for i := 0; i+1 < len(n.Content) && n.Kind == yaml.MappingNode; i += 2 {
+		if n.Content[i].Value == key {
+			return i
+		}
+	}
+	return -1
 }
 
 func field(n *yaml.Node, key string) string {
-	for i := 0; i+1 < len(n.Content) && n.Kind == yaml.MappingNode; i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i+1].Value
-		}
+	if i := at(n, key); i >= 0 {
+		return n.Content[i+1].Value
 	}
 	return ""
 }

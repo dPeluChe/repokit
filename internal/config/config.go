@@ -190,14 +190,6 @@ func (c *Config) Find(name string) (Check, bool) {
 	return Check{}, false
 }
 
-// Together are the names of the checks that may run at the same time.
-func (c *Config) Together() []string {
-	if c == nil {
-		return nil
-	}
-	return c.Parallel
-}
-
 // Names lists the checks by name.
 func Names(checks []Check) (out []string) {
 	for _, c := range checks {

@@ -43,6 +43,7 @@ type Step struct {
 
 type plan struct {
 	root, backup string
+	hooks        []string // the files in the hooks folder of git
 	steps        []Step
 	notes        []string
 }
@@ -97,6 +98,7 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	p.hooks, _ = filepath.Glob(filepath.Join(git, "hooks", "*"))
 	scripts := p.callers()
 	if !locked(root) && !isDir(filepath.Join(git, "info", "lefthook-remotes")) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
 		t := detect.Read(root, f)
@@ -164,8 +166,8 @@ func (p *plan) baseline() {
 		p.notes = append(p.notes, name+" stays: it is not an empty list, and somebody may have reviewed its findings. repokit does not read it, because it only looks at new commits")
 		return
 	}
-	if users, _ := gitx.Files(p.root, "grep", "--cached", "-l", "-z", "-F", name, "--", ":!*.md", ":!"+name); len(users) > 0 {
-		p.notes = append(p.notes, name+" is empty, but it stays: "+strings.Join(users, ", ")+" names it")
+	if users := p.users(name); len(users) > 0 {
+		p.notes = append(p.notes, name+" is empty, but it stays: "+some(users)+" names it")
 		return
 	}
 	p.remove(filepath.Join(p.root, name), "it was empty")
@@ -236,7 +238,7 @@ func isDir(path string) bool {
 // Machine lists what takes flowkit's global hooks out. It comes last: a repo still on
 // flowkit loses its lefthook jobs when the wrappers go.
 func Machine() (steps []Step, notes []string, err error) {
-	dir, _ := gitx.Run("", "config", "--global", "--type=path", "--get", "core.hooksPath")
+	dir := globalHooks()
 	if dir == "" {
 		return nil, nil, nil
 	}

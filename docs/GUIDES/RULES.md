@@ -30,13 +30,16 @@ fork, repokit asks it which branches it has.
 
 ## Archives and backups
 
-The secret scan opens `.zip`, `.tar`, `.gz`, `.7z` and the like, up to 50 MB each, also an archive inside
-another one, and names what it finds as `export.zip!users/a.txt`. It cannot read one that is broken or has a password.
+The secret scan opens `.zip`, `.tar`, `.gz`, `.bz2`, `.xz` and `.zst`, also an archive inside another one, and
+names what it finds as `export.zip!/users/a.txt`. A note says when it could not read all of one: it is broken, has a
+password, is a `.7z` or a `.rar`, is over 50 MB, or holds too much (64 MB of text in all the archives of a commit).
+With Git LFS it only sees the pointer, and says nothing.
 
 A secret is not the only thing a backup can hold, and no rule can tell the data of real people from sample data.
 So `data-files` names each new archive, database file (`.sqlite`, `.db`, `.rdb`, `.dump`), `.sql` that
 `pg_dump` or `mysqldump` wrote with rows, and data file in a folder called `backups`, `dumps` or
-`respaldos`. It leaves out tests, fixtures and `vendor/`. `repokit orphans` lists the ones that git already has.
+`respaldos`. It leaves out tests, fixtures and `vendor/`. The gate looks at each commit of the branch, so it also
+names one that a later commit takes out. `repokit orphans` lists the ones that git already has.
 
 Taking one out of the branch is not enough when it had real data: it stays in the history, and GitHub keeps the
 commits of a pull request even after a force push. Ask GitHub Support to remove them.

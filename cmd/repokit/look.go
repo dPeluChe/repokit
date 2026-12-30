@@ -30,6 +30,9 @@ func docs(root string) error {
 	found := map[tree.Kind][]string{}
 	var toAgents []string
 	for _, b := range all {
+		if b.Kind != tree.Link && t.Elsewhere(b) {
+			continue
+		}
 		if b.Kind != tree.Link && agentFile.MatchString(b.File) {
 			toAgents = append(toAgents, b.String())
 			continue

@@ -329,15 +329,16 @@ func (s *scan) name(ref string) {
 			}
 		}
 	}
-	if alias && !strings.Contains(plain, "/") && webCode.MatchString(s.f) && s.add(s.aliased(ref, plain)) {
-		return
+	if !strings.Contains(plain, "/") && webCode.MatchString(s.f) {
+		s.add(s.aliased(ref, plain))
 	}
 	if !strings.Contains(ref, "/") { // app.main:app
 		s.add(s.only(s.names[strings.ReplaceAll(ref, ".", "/")], ".py"))
 	}
 }
 
-// aliased follows "@/types": in the folder of a project that holds this file, in its src, or in both.
+// aliased follows "@/types" in the closest project that has it. Only its tsconfig knows if @ is the
+// folder or its src: with both, both are in use.
 func (s *scan) aliased(ref, name string) (out []int) {
 	from := []string{"", "src"}
 	switch {
@@ -347,10 +348,12 @@ func (s *scan) aliased(ref, name string) (out []int) {
 		return nil
 	}
 	for d := path.Dir(s.f); ; d = path.Dir(d) {
-		for _, src := range from {
-			out = append(out, s.whole(path.Join(d, src, name))...)
+		if s.Has(path.Join(d, "package.json")) || s.Has(path.Join(d, "tsconfig.json")) || d == "." {
+			for _, src := range from {
+				out = append(out, s.whole(path.Join(d, src, name))...)
+			}
 		}
-		if d == "." {
+		if d == "." || len(out) > 0 {
 			return out
 		}
 	}

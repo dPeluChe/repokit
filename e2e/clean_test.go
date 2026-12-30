@@ -155,3 +155,82 @@ func TestOnlyLooksAtHowTheBranchEnds(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+// Each of these was lost or changed by an earlier version of clean.
+func TestCleanKeepsWhatIsNotFlowkit(t *testing.T) {
+	const remote = "remotes:\n  - git_url: https://github.com/dPeluChe/skills\n    configs: [hooks/lefthook-base.yml]\n"
+	const lock = "    - name: lock-root\n      run: exit 1\n"
+	for name, c := range map[string]struct{ in, want, says string }{
+		"a folded script with deeper lines": {
+			in:   remote + "\npre-push:\n  jobs:\n    - name: image\n      run: >\n        docker build \\\n          --tag app .\n",
+			want: "\npre-push:\n  jobs:\n    - name: image\n      run: >\n        docker build \\\n          --tag app .\n",
+		},
+		"a hook with a merge": {
+			in:   "common: &common\n  commands:\n    lint: {run: lint}\n\npre-commit:\n  <<: *common\n  jobs:\n" + lock,
+			want: "common: &common\n  commands:\n    lint: {run: lint}\n\npre-commit:\n  <<: *common\n",
+		},
+		"a comment about it, deeper": {
+			in:   "pre-commit:\n  # lock-root comes from dPeluChe/skills\n  # lint stays first: QA agreed\n  jobs:\n" + lock + "    - name: lint\n      run: |\n        # flowkit is a word here\n        lint\n",
+			want: "pre-commit:\n  jobs:\n    - name: lint\n      run: |\n        # flowkit is a word here\n        lint\n",
+			says: "These comments go too:\n        # lock-root comes from dPeluChe/skills\n        # lint stays first: QA agreed",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := sandbox(t)
+			b.commit("lefthook.yml", c.in, "x")
+			b.says(b.must("repokit", "clean"), c.says)
+			b.must("repokit", "clean", "--apply")
+			if got := b.read("lefthook.yml"); strings.TrimSpace(got) != strings.TrimSpace(c.want) {
+				t.Errorf("got:\n%s", got)
+			}
+			b.silent(b.must("repokit", "status"), "flowkit still here")
+		})
+	}
+}
+
+func TestCleanFindsWhoReadsTheList(t *testing.T) {
+	for reader, ignored := range map[string]bool{"lefthook-jobs.yml": false, ".claude/hooks/check.sh": true, ".git/hooks/pre-commit": true} {
+		t.Run(reader, func(t *testing.T) {
+			b := sandbox(t)
+			b.commit("lefthook.yml", "extends: [lefthook-jobs.yml]\n\npre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n", "x")
+			b.commit(".gitignore", ".claude/\n", "x")
+			b.commit(".workspace-allowed", "docs/\nREADME.md\n", "x")
+			b.write(reader, "grep -q x .workspace-allowed\n")
+			if !ignored {
+				b.must("git", "add", ".")
+			}
+			b.says(b.must("repokit", "clean", "--apply"), "keep one. These still read the old one: "+reader)
+			if !b.has(".workspace-allowed") {
+				t.Error("the list is gone")
+			}
+		})
+	}
+}
+
+func TestOnlyAndTheIndex(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit(".repokit.yml", "only: [README.md, .repokit.yml, .gitignore, tools/run.sh]\n", "x")
+	b.must("git", "push")
+	b.must("git", "switch", "-qc", "feat")
+	b.write("tools", "x\n") // a file, and later a folder with one that is allowed
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "x")
+	b.must("git", "rm", "-q", "tools")
+	b.commit("tools/run.sh", "x\n", "x")
+	b.must("repokit", "gate")
+	b.must("git", "push", "-u", "origin", "feat")
+
+	b.write("app.ts", "x\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "x")
+	b.must("git", "update-index", "--skip-worktree", "app.ts") // as in a sparse checkout
+	b.must("rm", "app.ts")
+	b.fails([]string{"BLOCKED only", "app.ts"}, "repokit", "gate")
+
+	b.must("git", "update-index", "--no-skip-worktree", "app.ts")
+	b.write("app.ts", "x\n")
+	b.must("git", "rm", "-q", "--cached", "app.ts")
+	b.write(".gitignore", "app.ts\n")
+	b.must("repokit", "gate") // the next commit takes it out
+}

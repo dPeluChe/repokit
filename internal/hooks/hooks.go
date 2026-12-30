@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -83,7 +82,7 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if len(pushes) == 0 {
 		return cfgErr
 	}
-	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, remote, url, pushes), func(files []string) []string { return h.pushed(files, pushes) })
+	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, remote, url, pushes), func(files []string) ([]string, error) { return h.pushed(files, pushes) })
 	if err != nil {
 		return err
 	}
@@ -171,28 +170,20 @@ func (h Hook) tips(pushes []gitx.Push) []string {
 }
 
 // pushed are the files that the branches of this push end up with.
-func (h Hook) pushed(files []string, pushes []gitx.Push) (left []string) {
+func (h Hook) pushed(files []string, pushes []gitx.Push) (left []string, err error) {
 	for _, tip := range h.tips(pushes) {
-		has, err := gitx.Files(h.Root, append([]string{"ls-tree", "-r", "-z", "--name-only", "--full-tree", tip, "--"}, files...)...)
+		has, err := gitx.At(h.Root, tip, files)
 		if err != nil {
-			return files
+			return nil, err
 		}
 		left = append(left, has...)
 	}
-	return unique(left)
-}
-
-// onDisk are the files that are still there.
-func (h Hook) onDisk(files []string) []string {
-	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
-		_, err := os.Lstat(filepath.Join(h.Root, f))
-		return err != nil
-	})
+	return unique(left), nil
 }
 
 // guardCommits returns every file the commits touch, deleted ones and both sides of a merge
 // too: there is nothing to guard in them, but they can break the build.
-func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits, left func([]string) []string) ([]string, error) {
+func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits, left func([]string) ([]string, error)) ([]string, error) {
 	plain, err := gitx.NoAttributes(h.Root)
 	if err != nil {
 		return nil, err
@@ -252,7 +243,7 @@ func IsEnv(file string) bool { return envFile.MatchString(file) && !envTemplate.
 type scope struct {
 	scans       []secrets.Diff // a finding counts when all of them have it
 	env, secret string
-	left        func([]string) []string // the files that are still there after the last commit
+	left        func([]string) ([]string, error) // the files that are still there after the last commit
 }
 
 // scan returns the findings that are in every diff of the scope. The line is the one in the
@@ -260,6 +251,11 @@ type scope struct {
 func (h Hook) scan(diffs []secrets.Diff) ([]secrets.Finding, error) {
 	var found []secrets.Finding
 	for i, d := range diffs {
+		if i == 0 {
+			d.Unread = func(file, why string) {
+				h.note("secrets", file+" "+why+": nobody looked for secrets in all of it. Check it yourself", nil)
+			}
+		}
 		now, err := secrets.Scan(h.Root, d)
 		if err != nil {
 			return nil, fmt.Errorf("the secret scan did not finish: %w", err)
@@ -289,7 +285,10 @@ func (h Hook) guard(cfg *config.Config, files []string, in scope) error {
 	}
 	blocked := false
 	if len(outside) > 0 && in.left != nil {
-		outside = in.left(outside) // an earlier commit could touch one that the list still had
+		var err error
+		if outside, err = in.left(outside); err != nil { // an earlier commit could touch one that the list still had
+			return err
+		}
 	}
 	if len(outside) > 0 {
 		blocked = true
@@ -343,7 +342,8 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 		}
 	}
 	if cfg.Enabled("data-files") {
-		if data := rules.NewDataFiles(h.Root, "HEAD", files); len(data) > 0 {
+		added, _ := gitx.Files(h.Root, "diff", "--cached", "-M", "--diff-filter=A", "--name-only", "-z") // a note is not worth an error
+		if data := rules.DataFiles(h.Root, added); len(data) > 0 {
 			h.note("data-files", holdsData, data)
 		}
 	}
@@ -451,7 +451,7 @@ func (h Hook) checks(cfg *config.Config, names, files []string, pushes []gitx.Pu
 	if len(pushes) > 0 {
 		h.sayWhatIsRead(pushes)
 	}
-	if !runner.Run(h.Out, h.Root, cs, cfg.Together(), false) {
+	if !runner.Run(h.Out, h.Root, cs, cfg.Parallel, false) {
 		return ErrBlocked
 	}
 	return nil

@@ -58,6 +58,13 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"docs/x.md": Nobody, "web/src/link.tsx": Nobody, "web/src/orders.ts": Nobody, "kit/src/db.ts": Nobody},
 		},
+		"an alias is not any file with that name": {
+			files: map[string]string{
+				"package.json": "{}", "src/main.tsx": `import "./components/Button"`, "src/components/Button.tsx": `import { A } from "@/types"`,
+				"src/types.ts": "", "src/components/types.ts": "", "kit/package.json": "{}", "kit/src/main.ts": `import "@/types"`, "kit/types.ts": "",
+			},
+			want: map[string]Why{"src/components/types.ts": Nobody},
+		},
 		"names built from parts and folders read whole": {
 			files: map[string]string{
 				"package.json":   `{"main":"src/index.ts","scripts":{"x":"sh scripts/run.sh"}}`,
@@ -93,11 +100,11 @@ func TestOrphans(t *testing.T) {
 		"go and rust": {
 			files: map[string]string{
 				"go.mod": "module example.org/x\n", "main.go": "package main\nimport \"example.org/x/internal/a\"\n",
-				"internal/a/a.go": "package a\n", "internal/b/b.go": "package b\n", "internal/b/b_test.go": "package b\nimport \"example.org/x/internal/testdb\"\nimport \"example.org/x/internal/c\"\n",
-				"internal/testdb/db.go": "package testdb\n", "internal/c/c.go": "package c\n",
+				"internal/a/a.go": "package a\n", "internal/b/b.go": "package b\n", "internal/b/b_test.go": "package b\nimport \"example.org/x/internal/testdb\"\nimport \"example.org/x/internal/c\"\nimport \"example.org/x/internal/latest\"\nimport \"example.org/x/internal/attestation\"\nimport \"example.org/x/internal/apitest\"\n",
+				"internal/testdb/db.go": "package testdb\n", "internal/c/c.go": "package c\n", "internal/latest/l.go": "package latest\n", "internal/attestation/a.go": "package attestation\n", "internal/apitest/a.go": "package apitest\n",
 				"r/Cargo.toml": "", "r/src/main.rs": "mod used;\n", "r/src/used.rs": "", "r/src/lost.rs": "", "r/src/bin/tool.rs": "",
 			},
-			want: map[string]Why{"internal/b/b.go": Nobody, "internal/c/c.go": NotCode, "r/src/lost.rs": Nobody},
+			want: map[string]Why{"internal/b/b.go": Nobody, "internal/c/c.go": NotCode, "internal/latest/l.go": NotCode, "internal/attestation/a.go": NotCode, "r/src/lost.rs": Nobody},
 		},
 		"swift": {
 			files: map[string]string{
@@ -138,17 +145,17 @@ func TestOrphans(t *testing.T) {
 func TestDocsWrittenAsCode(t *testing.T) {
 	tr := repo(t, map[string]string{
 		"convex/_generated/dataModel.d.ts": "", "src/lib/money.ts": "", "internal/job/job.go": "package job\n\nfunc Classify() {}\n",
-		"README.md": "`convex/_generated/dataModel` `src/lib/money` `internal/job.Classify` `internal/job.Classify.String`\n`src/lib/mony` `internal/job.Clasify` `internal/work.Classify` `internal/job.go`",
+		"README.md": "`convex/_generated/dataModel` `src/lib/money` `internal/job.Classify` `internal/job.Classify.String`\n`src/lib/mony` `internal/job.Clasify` `internal/work.Classify` `internal/job.go`\n[a link needs the name of the file](src/lib/money)",
 	})
 	var got []string
 	broken, _ := Docs(tr)
 	for _, b := range broken {
 		got = append(got, b.Target)
-		if tr.Had(b) {
+		if b.Kind != Link && tr.Had(b) {
 			t.Errorf("%s: missing, and Had says it is there", b.Target)
 		}
 	}
-	if want := []string{"src/lib/mony", "internal/job.Clasify", "internal/work.Classify", "internal/job.go"}; !slices.Equal(got, want) {
+	if want := []string{"src/lib/mony", "internal/job.Clasify", "internal/work.Classify", "internal/job.go", "src/lib/money"}; !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
 	if !tr.Had(Broken{File: "README.md", Kind: Path, Target: "internal/job.Classify"}) {

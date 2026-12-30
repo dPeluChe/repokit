@@ -19,12 +19,29 @@ const maxCallers = 10
 
 var call = regexp.MustCompile(`\bflowkit (changelog|check|ci|floor-guard|gate|harness|hooks|ios-compare|janitor|prune|screen-map|seo-live|unhook|upgrade|workspace|[a-z]+-(?:scan|health))\b`)
 
-// callers names the files with a flowkit command: only a person knows if they run it. Agents also
-// follow the ones git ignores.
+// agentFiles are the ones agents follow that name something, also when git ignores them.
+func (p *plan) agentFiles(name string) []string {
+	files, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-F", name, "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
+	return files
+}
+
+// users are the files that name another one and that some program can read.
+func (p *plan) users(name string) []string {
+	files, _ := gitx.Files(p.root, "grep", "--cached", "-l", "-z", "-F", name, "--", ":!"+name, ":!.gitignore")
+	files = append(files, p.agentFiles(name)...)
+	for _, h := range p.hooks {
+		if strings.Contains(detect.Read(filepath.Dir(h), filepath.Base(h)), name) {
+			files = append(files, p.short(h))
+		}
+	}
+	slices.Sort(files)
+	return slices.DeleteFunc(slices.Compact(files), tree.Prose)
+}
+
+// callers names the files with a flowkit command: only a person knows if they run it.
 func (p *plan) callers() (scripts []string) {
 	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!lefthook*.yml")
-	agents, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-w", "-F", "flowkit", "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
-	files = append(files, agents...)
+	files = append(files, p.agentFiles("flowkit")...)
 	slices.Sort(files)
 	var run, say []string
 	gate := false
@@ -80,44 +97,42 @@ func some(list []string) string {
 	return strings.Join(list, ", ")
 }
 
-// Ignored is the rule that keeps the config out of git, as file:line:pattern, or empty.
-func Ignored(root string) string {
-	out, _ := gitx.Run(root, "check-ignore", "-v", "--", config.File) // an error is "not ignored"
-	rule, _, _ := strings.Cut(out, "\t")
-	if _, _, pattern := split(rule); strings.HasPrefix(pattern, "!") {
-		return ""
-	}
-	return rule
+// Rule is a line of a .gitignore.
+type Rule struct {
+	File, Pattern string
+	Line          int
 }
 
-func split(rule string) (file string, line int, pattern string) {
-	f := strings.SplitN(rule, ":", 3)
-	if len(f) < 3 {
-		return "", 0, ""
+func (r Rule) String() string { return fmt.Sprintf("%s:%d:%s", r.File, r.Line, r.Pattern) }
+
+// Ignored is the rule that keeps the config out of git, if there is one.
+func Ignored(root string) (r Rule, is bool) {
+	f, _ := gitx.FilesWith(root, config.File, "check-ignore", "-v", "-z", "--stdin") // an error is "not ignored"
+	if len(f) < 4 || strings.HasPrefix(f[2], "!") {
+		return r, false
 	}
-	line, _ = strconv.Atoi(f[1])
-	return f[0], line, f[2]
+	line, _ := strconv.Atoi(f[1])
+	return Rule{File: f[0], Line: line, Pattern: f[2]}, true
 }
 
 // tracked lets git take the config: the root of a workspace often ignores all but a list.
 func (p *plan) tracked() {
-	rule := Ignored(p.root)
-	if rule == "" {
+	r, is := Ignored(p.root)
+	if !is {
 		return
 	}
-	file, line, pattern := split(rule)
-	if file != ".gitignore" || strings.Contains(pattern, "repokit") {
-		p.notes = append(p.notes, "git ignores "+config.File+" ("+rule+"): nobody else gets it, and CI does not see it")
+	if r.File != ".gitignore" || strings.Contains(r.Pattern, "repokit") {
+		p.notes = append(p.notes, fmt.Sprintf("git ignores %s (%s): nobody else gets it, and CI does not see it", config.File, r))
 		return
 	}
-	p.add("edit .gitignore  `"+pattern+"` also ignores "+config.File+": add `!"+config.File+"` after it", func() error {
-		path := filepath.Join(p.root, file)
-		b, err := os.ReadFile(path)
+	p.add("edit .gitignore  `"+r.Pattern+"` also ignores "+config.File+": add `!"+config.File+"` after it", func() error {
+		file := filepath.Join(p.root, r.File)
+		b, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
 		lines := strings.Split(string(b), "\n")
-		return os.WriteFile(path, []byte(strings.Join(slices.Insert(lines, min(line, len(lines)), "!"+config.File), "\n")), 0o644)
+		return os.WriteFile(file, []byte(strings.Join(slices.Insert(lines, min(r.Line, len(lines)), "!"+config.File), "\n")), 0o644)
 	})
 }
 
@@ -129,8 +144,7 @@ func (p *plan) allowed(lefthook string) {
 	if !detect.Exists(p.root, rootList) {
 		return
 	}
-	users, _ := gitx.Files(p.root, "grep", "--cached", "-l", "-z", "-F", rootList, "--", ":!"+rootList, ":!lefthook*.yml", ":!.gitignore")
-	users = slices.DeleteFunc(users, tree.Prose)
+	users := slices.DeleteFunc(p.users(rootList), func(f string) bool { return slices.Contains(lefthookFiles, f) })
 	if strings.Contains(lefthook, rootList) {
 		users = append(users, "lefthook.yml")
 	}
@@ -150,8 +164,12 @@ const wrapper = "Chain wrapper (flowkit)"
 
 // advice is about what lefthook prints when it finds flowkit's global hooks.
 func (p *plan) advice() {
-	dir, _ := gitx.Run("", "config", "--global", "--type=path", "--get", "core.hooksPath")
-	if dir != "" && strings.Contains(detect.Read(dir, "pre-commit"), wrapper) {
+	if dir := globalHooks(); dir != "" && strings.Contains(detect.Read(dir, "pre-commit"), wrapper) {
 		p.notes = append(p.notes, "until this is merged, lefthook may say to run `git config --unset-all --global core.hooksPath`. Do not: it turns off the hooks of every repo that is still on flowkit. `repokit clean --machine` does it, when none is left")
 	}
+}
+
+func globalHooks() string {
+	dir, _ := gitx.Run("", "config", "--global", "--type=path", "--get", "core.hooksPath")
+	return dir
 }

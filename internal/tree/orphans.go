@@ -140,12 +140,14 @@ var (
 	typeName  = regexp.MustCompile(`(?m)^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|open|internal|private|fileprivate|final|indirect|nonisolated|abstract|sealed|data|inline|enum|value|suspend|override)\s+)*(?:class|struct|enum|protocol|actor|interface|object|typealias|func|fun|let|var|val|macro)\s+(?:<[^>]*>\s*)?(\w+)`)
 	system    = regexp.MustCompile(`@main\b|@UIApplicationMain|@objc\b|@HiltAndroidApp|@AndroidEntryPoint|AppIntent|AppShortcutsProvider|\bextension\s+\w|: (?:Activity|ComponentActivity|Service|BroadcastReceiver|ContentProvider)\b`)
 	word      = regexp.MustCompile(`\w+`)
-	forTests  = regexp.MustCompile(`test|mock|fake|stub|fixture`) // apitest, testdb: only tests use them, on purpose
+	// only tests use apitest and testdb, on purpose
+	forTests = regexp.MustCompile(`^(test|mock|fake|stub|fixture)|(test|mock|fake|stub|fixture)s?$`)
+	notTests = regexp.MustCompile(`^(latest|contest|attest|protest|testament|testimon)`)
 )
 
 // goPackages: the compiler takes a folder at a time, so a package is used or not as a whole.
 func (g *graph) goPackages() map[string]bool {
-	used, tested := map[string]bool{".": true}, map[string]int{}
+	used, tested := map[string]bool{".": true}, map[string][]int{}
 	for i, text := range g.text {
 		f := g.Files[i]
 		if !strings.HasSuffix(f, ".go") {
@@ -161,17 +163,19 @@ func (g *graph) goPackages() map[string]bool {
 				if !g.dirs[tail] || tail == dir {
 					return
 				}
-				if !test || forTests.MatchString(path.Base(tail)) {
+				if name := path.Base(tail); !test || forTests.MatchString(name) && !notTests.MatchString(name) {
 					used[tail] = true
-				} else if by, ok := tested[tail]; !ok || i < by {
-					tested[tail] = i
+				} else {
+					tested[tail] = append(tested[tail], i)
 				}
 			})
 		}
 	}
 	for i, f := range g.Files {
-		if by, ok := tested[path.Dir(f)]; ok && strings.HasSuffix(f, ".go") {
-			g.from[i][by] = true
+		if strings.HasSuffix(f, ".go") {
+			for _, by := range tested[path.Dir(f)] {
+				g.from[i][by] = true
+			}
 		}
 	}
 	return used

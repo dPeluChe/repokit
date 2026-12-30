@@ -18,7 +18,7 @@ What `clean` does in a repo:
 - Writes `.repokit.yml` from the `## preship config` block in `CLAUDE.md` or `AGENTS.md`
   (`required_proofs` become checks with `when`, `loc_limit` becomes `limits.file_lines`), from
   `.floor-guard-allow`, or from the repo's scripts.
-- Takes flowkit out of `lefthook.yml`, with the comments about it, and keeps the project's own jobs. If none is left, it
+- Takes flowkit out of `lefthook.yml`, with the comments about it, which it names, and keeps the project's own jobs. If none is left, it
   removes the file and lefthook's stubs. What git does not have a copy of goes to
   `.git/repokit/flowkit/`.
 - Removes `.gitleaks-baseline.json` when it is empty and only docs name it.

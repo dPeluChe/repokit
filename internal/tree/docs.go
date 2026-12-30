@@ -65,7 +65,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 		}
 	}
 	missing := func(p string) string {
-		if t.Has(p) || t.named(p) {
+		if t.Has(p) {
 			return ""
 		}
 		if folded[strings.ToLower(p)] {
@@ -113,7 +113,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
 					if names, problem := t.namesFor(r); names != nil {
-						if names[r[3]] || t.elsewhere(func(o *other) bool { return o.runs(r) }) {
+						if slices.Contains(names, r[3]) {
 							problem = ""
 						}
 						add(span, problem, Command)
@@ -121,12 +121,9 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 					continue
 				}
 				if first, _, _ := strings.Cut(strings.TrimPrefix(span, "./"), "/"); localPath.MatchString(span) && t.dirs[first] {
-					problem := missing(path.Join(dir, span))
-					if problem != "" {
+					problem := ""
+					if b := (Broken{File: f, Kind: Path, Target: span}); !t.Had(b) && missing(path.Join(dir, span)) != "" {
 						problem = missing(path.Clean(span))
-					}
-					if problem != "" && t.elsewhere(func(o *other) bool { return o.has(span) }) {
-						problem = ""
 					}
 					add(span, problem, Path)
 				}
@@ -157,7 +154,7 @@ func (t *Tree) Had(b Broken) bool {
 	if b.Kind == Command {
 		run := runs.FindStringSubmatch(b.Target)
 		names, _ := t.namesFor(run)
-		return names[run[3]]
+		return slices.Contains(names, run[3])
 	}
 	at := func(p string) bool { return t.Has(p) || t.named(p) }
 	return at(path.Clean(b.Target)) || at(path.Join(path.Dir(b.File), b.Target))
@@ -185,11 +182,11 @@ func (t *Tree) named(p string) bool {
 var moduleExts = strings.Fields(".ts .tsx .d.ts .js .jsx .mjs .cjs .py .vue .svelte .astro")
 
 func hasWord(text, name string) bool {
-	return slices.Contains(word.FindAllString(text, -1), name)
+	return strings.Contains(text, name) && slices.Contains(word.FindAllString(text, -1), name)
 }
 
 // namesFor is where a command that runs matched has to be, and what to say when it is not.
-func (t *Tree) namesFor(run []string) (names map[string]bool, problem string) {
+func (t *Tree) namesFor(run []string) (names []string, problem string) {
 	scripts, targets := t.commands()
 	if run[2] != "" {
 		return targets, "no Makefile has that target"
@@ -198,16 +195,16 @@ func (t *Tree) namesFor(run []string) (names map[string]bool, problem string) {
 }
 
 // commands are the scripts and make targets of every project in the repo; nil when there is none.
-func (t *Tree) commands() (scripts, targets map[string]bool) {
+func (t *Tree) commands() (scripts, targets []string) {
 	if t.asked {
 		return t.scripts, t.targets
 	}
 	for i, f := range t.Files {
 		switch base := path.Base(f); {
 		case base == "package.json":
-			scripts = join(scripts, scriptsOf(t.text[i]))
+			scripts = append(scripts, scriptsOf(t.text[i])...)
 		case strings.HasSuffix(base, "Makefile") || strings.HasSuffix(base, ".mk"):
-			targets = join(targets, targetsOf(t.text[i]))
+			targets = append(targets, targetsOf(t.text[i])...)
 		}
 	}
 	t.scripts, t.targets, t.asked = scripts, targets, true
@@ -225,14 +222,4 @@ func targetsOf(text string) (names []string) {
 		names = append(names, strings.Fields(m[1])...)
 	}
 	return names
-}
-
-func join(set map[string]bool, names []string) map[string]bool {
-	if set == nil && len(names) > 0 {
-		set = map[string]bool{}
-	}
-	for _, n := range names {
-		set[n] = true
-	}
-	return set
 }

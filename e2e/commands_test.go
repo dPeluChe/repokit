@@ -1,9 +1,6 @@
 package e2e
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"fmt"
 	"os"
 	"os/exec"
@@ -463,17 +460,5 @@ func pack(t *testing.T, bin string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	w := tar.NewWriter(gz)
-	if err := w.WriteHeader(&tar.Header{Name: "repokit", Mode: 0o755, Size: int64(len(body))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(body); err != nil {
-		t.Fatal(err)
-	}
-	if w.Close() != nil || gz.Close() != nil {
-		t.Fatal("pack")
-	}
-	return buf.Bytes()
+	return tarred(t, "repokit", body)
 }

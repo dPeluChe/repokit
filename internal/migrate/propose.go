@@ -24,15 +24,14 @@ import (
 func Propose(root string) (cfg *config.Config, source string) {
 	cfg = &config.Config{}
 	cfg.Only = lockedRoot(root)
-	doc := declared(root, cfg)
-	switch {
-	case cfg.Only != nil && doc != "":
-		source = "the files this workspace root tracks and the preship config in " + doc
-	case cfg.Only != nil:
-		source = "the files this workspace root tracks"
-	case doc != "":
-		source = "the preship config in " + doc
-	default:
+	var from []string
+	if cfg.Only != nil {
+		from = append(from, "the files this workspace root tracks")
+	}
+	if doc := declared(root, cfg); doc != "" {
+		from = append(from, "the preship config in "+doc)
+	}
+	if source = strings.Join(from, " and "); source == "" {
 		cfg.Checks, source = detect.Checks(root)
 	}
 	cfg.Push = []string{}

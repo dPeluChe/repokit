@@ -2,17 +2,18 @@
 
 ## 0.2.7 (2026-12-30)
 
-- Secrets: the scan looks inside `.zip`, `.tar.gz`, `.7z` and other archives. One with a token used to be committed without a word.
+- Secrets: the scan looks inside `.zip`, `.tar.gz` and other archives, and a note names the ones it could not read. One with a token used to be committed
+  without a word.
 - New note `data-files`, on commit and in the gate: a new archive, database file or backup, because what it holds does
-  not show in a review. `repokit orphans` lists the ones already in git.
+  not show in a review. The gate also names one that a later commit takes out: a push sends it all the same. `repokit orphans` lists the ones already in git.
 - `only` looks at how a branch ends. It blocked a file that an early commit changed and a later one removed, and nothing in the branch could fix it.
 - `parallel: [lint, test]` runs those checks at the same time. It needs `min_version: 0.2.7`.
 - `repokit run` prints the time of each check, `repokit <command> --help` prints only that command, and a failure with one
-  message over 20 times says it once, with where.
-- `repokit docs` looks for a path or a command also in the repos cloned inside a workspace root, and from one of them in the root, and knows imports
-  without an extension and Go names such as `internal/job.Classify`.
+  message more than three times says it once, with where.
+- `repokit docs` looks for a path or a command also in the repos cloned inside a workspace root, and from one of them in the root, and knows paths
+  written as an import, without the extension, and Go names such as `internal/job.Classify`.
 - `repokit orphans` follows `@/types` and other aliases of one word, and Go packages made for tests.
-- `repokit clean` keeps the blank lines and the comments of `lefthook.yml` and takes out the ones about flowkit; carries the commands of the
+- `repokit clean` keeps the blank lines and the comments of `lefthook.yml`, and names the ones about flowkit that it takes out; carries the commands of the
   preship config in a workspace root too; lets git see `.repokit.yml` when `.gitignore` ignores everything; removes `.workspace-allowed` or says who
   reads it; and names apart the scripts that fail without flowkit.
 - `clean` and the guard say not to follow lefthook when it proposes to unset the global `core.hooksPath`.

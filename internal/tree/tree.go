@@ -25,10 +25,10 @@ type Tree struct {
 	links map[int]bool   // symlinks: they are the reference, not the file
 
 	asked            bool // the first call to commands fills these
-	scripts, targets map[string]bool
+	scripts, targets []string
 
-	looked bool // the first call to elsewhere fills others
-	others []*other
+	looked bool // the first call to Elsewhere fills others
+	others []string
 }
 
 func empty(root string) *Tree {

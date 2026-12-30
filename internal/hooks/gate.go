@@ -41,7 +41,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
-	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}}, h.onDisk)
+	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}}, h.here)
 	if len(files)+len(loose) == 0 {
 		h.note("branch", "nothing differs from "+base+": there was nothing for the rules to review", nil)
 	}
@@ -92,7 +92,11 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", endless)
 	}
 	if cfg.Enabled("data-files") {
-		h.found("data-files", holdsData, rules.NewDataFiles(h.Root, fork, files))
+		data, err := h.newData(fork, loose)
+		if err != nil {
+			return err
+		}
+		h.found("data-files", holdsData, data)
 	}
 	if err := h.whole(cfg, fork, files); err != nil {
 		return err
@@ -106,7 +110,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		for _, c := range skip {
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, cfg.Together(), true) {
+		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, cfg.Parallel, true) {
 			failed = true
 		}
 	}
@@ -125,6 +129,22 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	}
 	fmt.Fprintln(h.Out, "PASS")
 	return nil
+}
+
+func (h Hook) here(files []string) ([]string, error) { return gitx.Here(h.Root, files) }
+
+// newData looks at each commit, not at the end: what a later one takes out stays in the history.
+func (h Hook) newData(fork string, loose []string) ([]string, error) {
+	added, err := gitx.Files(h.Root, "log", "-M", "--diff-filter=A", "--name-only", "--format=", "-z", fork+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	had, err := gitx.At(h.Root, "HEAD", loose)
+	if err != nil {
+		return nil, err
+	}
+	fresh := slices.DeleteFunc(slices.Clone(loose), func(f string) bool { return slices.Contains(had, f) })
+	return rules.DataFiles(h.Root, unique(append(added, fresh...))), nil
 }
 
 func (h Hook) ok(rule string) { fmt.Fprintf(h.Out, "ok   %s\n", rule) }
@@ -165,7 +185,11 @@ func (h Hook) uncommitted() ([]string, error) {
 
 // guardLoose is the guard for what is not committed yet.
 func (h Hook) guardLoose(cfg *config.Config, files, env []string) error {
-	if files = h.onDisk(files); len(files) == 0 {
+	files, err := h.here(files)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
 		return nil
 	}
 	return h.guard(cfg, files, scope{scans: []secrets.Diff{{Args: []string{"diff", "HEAD"}, Env: env}},
