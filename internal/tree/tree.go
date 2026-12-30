@@ -27,6 +27,8 @@ type Tree struct {
 	asked            bool // the first call to commands fills these
 	scripts, targets []string
 
+	made map[string]bool // git attributes call these generated
+
 	looked bool // the first call to Elsewhere fills others
 	others []string
 }
@@ -56,7 +58,8 @@ func Read(root string) (*Tree, error) {
 		}
 		t.add(f, string(b), link)
 	}
-	return t, nil
+	t.made, err = gitx.Generated(root, "", t.Files)
+	return t, err
 }
 
 func (t *Tree) add(f, text string, link bool) {
@@ -106,7 +109,8 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 			old.add(f, t.text[i], t.links[i])
 		}
 	}
-	return old, nil
+	old.made, err = gitx.Generated(t.root, commit, old.Files)
+	return old, err
 }
 
 // Borrowed is true for a path whose content is not this project's own work.

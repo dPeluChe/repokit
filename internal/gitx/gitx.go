@@ -188,6 +188,26 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 	return blobs, nil
 }
 
+// Generated are the files that .gitattributes calls linguist-generated, at a commit or, with "",
+// as the folder is now.
+func Generated(root, commit string, files []string) (map[string]bool, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	args := []string{"check-attr", "-z", "--stdin", "linguist-generated"}
+	if commit != "" {
+		args = slices.Insert(args, 1, "--source="+commit)
+	}
+	out, err := RunWith(root, nil, strings.Join(files, "\x00")+"\x00", args...)
+	made, fields := map[string]bool{}, strings.Split(out, "\x00") // file, attribute, value
+	for i := 2; i < len(fields); i += 3 {
+		if fields[i] == "set" || fields[i] == "true" {
+			made[fields[i-2]] = true
+		}
+	}
+	return made, err
+}
+
 // NoAttributes is the option that reads .gitattributes from an empty tree: `*.json binary` in
 // a repo cannot hide a file, and no merge driver of the person runs.
 func NoAttributes(root string) (string, error) {

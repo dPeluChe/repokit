@@ -56,6 +56,7 @@ func docs(root string) error {
 	}
 	fmt.Printf("FAIL docs  %d links point at something that is not there\n", len(broken))
 	report.List(os.Stdout, broken, len(broken))
+	fmt.Println("If a doc here is generated and only quotes others, give it `linguist-generated` in .gitattributes: it is not looked up")
 	return hooks.ErrBlocked
 }
 

@@ -51,7 +51,7 @@ func Orphans(t *Tree, keep []string) Result {
 	for i, f := range t.Files {
 		kept := slices.ContainsFunc(keep, func(p string) bool { return config.Match(p, f) })
 		switch {
-		case kept || t.links[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
+		case kept || t.made[f] || t.links[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
 			inUse[i] = true
 		case unknown.MatchString(f):
 			r.Unknown[path.Ext(f)]++
@@ -82,6 +82,9 @@ func Orphans(t *Tree, keep []string) Result {
 				next = append(next, to)
 			}
 		}
+	}
+	for i := range g.rustTests() {
+		judged[i] = false // after the walk: one with the name of a real module must not cut it
 	}
 	for i, f := range t.Files {
 		if judged[i] && !inUse[i] {
@@ -144,6 +147,54 @@ var (
 	forTests = regexp.MustCompile(`^(test|mock|fake|stub|fixture)|(test|mock|fake|stub|fixture)s?$`)
 	notTests = regexp.MustCompile(`^(latest|contest|attest|protest|testament|testimon)`)
 )
+
+// rustTests are the modules that a test declares: only the tests are built with them.
+func (g *graph) rustTests() map[int]bool {
+	found, byPath := map[int]bool{}, map[string]bool{}
+	var next []int
+	for i, f := range g.Files {
+		if !strings.HasSuffix(f, ".rs") {
+			continue
+		}
+		for _, m := range rustTop.FindAllStringSubmatch(g.text[i], -1) {
+			if m[1] != "" {
+				byPath[path.Join(path.Dir(f), m[1])] = true
+			}
+		}
+		if tests.MatchString(f) {
+			next = append(next, i)
+		}
+	}
+	add := func(places ...string) {
+		for _, p := range places { // rustc takes one: the first that is there
+			if to, ok := g.index[p]; ok {
+				if !found[to] {
+					found[to] = true
+					next = append(next, to)
+				}
+				return
+			}
+		}
+	}
+	for len(next) > 0 {
+		i := next[0]
+		next = next[1:]
+		// a module is in the folder with the name of its parent, or beside a parent loaded by #[path]
+		beside, inside := path.Dir(g.Files[i]), strings.TrimSuffix(g.Files[i], ".rs")
+		if byPath[g.Files[i]] {
+			beside, inside = inside, beside
+		}
+		for _, m := range rustTop.FindAllStringSubmatch(g.text[i], -1) {
+			if m[1] != "" {
+				add(path.Join(path.Dir(g.Files[i]), m[1]))
+				continue
+			}
+			add(path.Join(inside, m[2]+".rs"), path.Join(inside, m[2], "mod.rs"),
+				path.Join(beside, m[2]+".rs"), path.Join(beside, m[2], "mod.rs"))
+		}
+	}
+	return found
+}
 
 // goPackages: the compiler takes a folder at a time, so a package is used or not as a whole.
 func (g *graph) goPackages() map[string]bool {

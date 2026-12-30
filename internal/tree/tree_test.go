@@ -106,6 +106,21 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"internal/b/b.go": Nobody, "internal/c/c.go": NotCode, "internal/latest/l.go": NotCode, "internal/attestation/a.go": NotCode, "r/src/lost.rs": Nobody},
 		},
+		"rust modules of a test": {
+			files: map[string]string{
+				"Cargo.toml": "", "src/main.rs": "mod a;\n#[cfg(test)]\n#[path = \"main_tests.rs\"]\nmod tests;\n", "src/a.rs": "", "README.md": "src/order.rs src/lost.rs\n",
+				"src/main_tests.rs": "#[path = \"order.rs\"]\nmod by_order;\nmod helpers;\nmod more;\n", "src/order.rs": "", "src/helpers.rs": "mod deep;\n", "src/helpers/deep.rs": "", "src/main_tests/more.rs": "", "src/lost.rs": "",
+			},
+			want: map[string]Why{"src/lost.rs": NotCode},
+		},
+		"rust tests that load a real module, or one with the name of a lost file": {
+			files: map[string]string{
+				"Cargo.toml": "", "src/main.rs": "mod a;\n#[cfg(test)]\nmod a_tests;\n", "src/a.rs": "const Q: &str = include_str!(\"q.sql\");\n", "src/q.sql": "",
+				"src/a_tests.rs": "#[path = \"a.rs\"]\nmod again;\nmod real;\n#[cfg_attr(test, path = \"cfg.rs\")]\n#[cfg(test)]\npub(crate) mod by_cfg;\n// #[path = \"said.rs\"]\nmod inner {\n    #[path = \"helper.rs\"]\n    mod h;\n}\n", "src/a_tests/real.rs": "", "src/real.rs": "",
+				"src/said.rs": "", "src/helper.rs": "", "src/cfg.rs": "",
+			},
+			want: map[string]Why{"src/real.rs": NotCode, "src/said.rs": NotCode, "src/helper.rs": NotCode},
+		},
 		"swift": {
 			files: map[string]string{
 				"Package.swift": "", "Sources/App.swift": "@main struct App { let v = Home() }",
