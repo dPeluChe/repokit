@@ -62,7 +62,7 @@ const lostAssertions = 3 // fewer is a refactor
 
 // Bar reads a -U0 diff for the quiet ways a check gets weaker.
 func Bar(diff string) []Lowered {
-	b := bar{was: map[string]int{}, asserts: tally{}, starts: tally{}}
+	b := bar{was: map[string]int{}, asserts: tally{}}
 	b.endHunk()
 	old := ""
 	for l := range strings.SplitSeq(diff, "\n") {
@@ -91,7 +91,11 @@ func Bar(diff string) []Lowered {
 		b.was[l.Kind+l.Text]--
 		return b.was[l.Kind+l.Text] >= 0
 	})
-	b.lost()
+	for f, n := range b.asserts.perFile() {
+		if n >= lostAssertions {
+			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
+		}
+	}
 	slices.SortFunc(b.found, func(x, y Lowered) int {
 		return cmp.Or(cmp.Compare(x.File, y.File), cmp.Compare(x.Line, y.Line), cmp.Compare(x.Kind, y.Kind))
 	})
@@ -107,9 +111,7 @@ type bar struct {
 	levels            map[string]int
 	warnGone, warnNew bool
 	was               map[string]int // what the removed lines already did to get past a check
-	start             *regexp.Regexp
-	asserts, starts   tally
-	deleted           []string
+	asserts           tally
 }
 
 func (b *bar) open(file, old string) {
@@ -119,14 +121,13 @@ func (b *bar) open(file, old string) {
 		b.file = old
 	}
 	b.gate, b.test, b.doc = gatePath.MatchString(b.file), testPath.MatchString(b.file), docPath.MatchString(b.file)
-	b.start = testStart(b.file)
-	if gone && b.test {
-		b.deleted = append(b.deleted, old)
+	if gone && b.test { // also when its tests moved: no list of ways to declare a test is complete
+		b.found = append(b.found, Lowered{"test-deleted", old, "the whole test file is gone", 0})
 	}
 	if b.doc && !b.gate {
 		b.file = ""
 	}
-	b.gate = b.gate && !gone
+	b.gate, b.test = b.gate && !gone, b.test && !gone
 }
 
 // Pairs live inside one hunk: the same key in another block is another setting.
@@ -162,7 +163,9 @@ func (b *bar) removed(s string) {
 	for _, kind := range b.hushes(s) {
 		b.was[kind+short(s)]++
 	}
-	b.count(s, 1)
+	if b.test && assertion.MatchString(s) {
+		b.asserts.add(b.file, s, 1)
+	}
 }
 
 // hushes is what a line does to get past a check.
@@ -191,7 +194,9 @@ func (b *bar) added(s string) {
 	for _, kind := range b.hushes(s) {
 		b.emit(kind, s)
 	}
-	b.count(s, -1)
+	if b.test && assertion.MatchString(s) {
+		b.asserts.add(b.file, s, -1)
+	}
 	if b.gate {
 		if k, v, higher := threshold(s); k != "" {
 			if was, ok := b.numbers[k]; ok && (higher && v < was || !higher && v > was) {
@@ -211,32 +216,6 @@ func (b *bar) added(s string) {
 	// `|| true` is normal inside a script; it softens a check only in CI and task configs
 	if b.gate && softGate.MatchString(s) || (b.gate || shPath.MatchString(b.file)) && skipHook.MatchString(s) {
 		b.emit("gate-softened", s)
-	}
-}
-
-func (b *bar) count(s string, fewer int) {
-	if b.test && assertion.MatchString(s) {
-		b.asserts.add(b.file, s, fewer)
-	}
-	if b.start != nil && b.start.MatchString(s) {
-		b.starts.add(b.file, s, fewer)
-	}
-}
-
-func (b *bar) lost() {
-	asserts, starts := b.asserts.perFile(), b.starts.perFile()
-	for _, f := range b.deleted {
-		left, read := asserts[f]
-		tests, known := starts[f]
-		if !read && !known || left+tests > 0 {
-			b.found = append(b.found, Lowered{"test-deleted", f, "the whole test file is gone", 0})
-		}
-		delete(asserts, f)
-	}
-	for f, n := range asserts {
-		if n >= lostAssertions {
-			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
-		}
 	}
 }
 

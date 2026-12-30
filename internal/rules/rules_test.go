@@ -120,6 +120,7 @@ func TestMoved(t *testing.T) {
 	all := func(sign, file string) string { return diffOf(file, sign+one, sign+two, sign+three) }
 	left := all("-", "a_test.go")
 	gone := goneOf("a_test.go", "-func TestA(t *testing.T) {", "-"+one)
+	each := goneOf("a.test.ts", "-test.each([[1], [2]])('adds', (n) => {", "-  expect(add(n)).toBe(n + 1)")
 	for name, c := range map[string]struct{ diff, want string }{
 		"to two files":             {left + diffOf("b_test.go", "+"+one, "+"+two) + diffOf("c_test.go", "+\t"+three), ""},
 		"the new file comes first": {all("+", "A_test.go") + left, ""},
@@ -127,10 +128,8 @@ func TestMoved(t *testing.T) {
 		"to code that is no test":  {left + all("+", "b.go"), "assertions-lost a_test.go"},
 		"one copy for two files":   {left + all("-", "b_test.go") + all("+", "c_test.go"), "assertions-lost b_test.go"},
 		"they hide no other loss":  {left + diffOf("b_test.go", "+"+one, "+"+two, "+"+three, "-"+four, "-"+five, "-"+six), "assertions-lost b_test.go"},
-		"the old file is gone":     {gone + diffOf("b_test.go", "+func TestA(t *testing.T) {", "+"+one), ""},
-		"gone with one test":       {gone + diffOf("b_test.go", "+func TestB(t *testing.T) {", "+"+one), "test-deleted a_test.go"},
-		"gone with one assertion":  {gone + diffOf("b_test.go", "+func TestA(t *testing.T) {", "+"+two), "test-deleted a_test.go"},
-		"gone, nothing to compare": {goneOf("tests/data.json", "-{}") + diffOf("b_test.go", "+"+one), "test-deleted tests/data.json"},
+		"the old file is gone":     {gone + diffOf("b_test.go", "+func TestA(t *testing.T) {", "+"+one), "test-deleted a_test.go"},
+		"gone with two cases":      {each + diffOf("b.test.ts", "+  const n = 1", "+  expect(add(n)).toBe(n + 1)"), "test-deleted a.test.ts"},
 		"any and nolint":           {diffOf("b.ts", "+let x: any") + goneOf("a.ts", "-  let x: any") + diffOf("a.go", "-x() //nolint") + diffOf("b.go", "+x() //nolint"), ""},
 		"a skipped test":           {diffOf("a_test.go", "-\tt.Skip(1)") + diffOf("b_test.go", "+\tt.Skip(1)"), ""},
 		"any, and one more":        {diffOf("a.ts", "-let x: any") + diffOf("b.ts", "+let x: any", "+let x: any"), "any b.ts"},

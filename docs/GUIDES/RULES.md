@@ -60,8 +60,9 @@ for the ways that happens:
 | `config` | A check removed, changed or no longer run, or a rule turned off, in `.repokit.yml` itself |
 
 What only moves to another file, as when a long one is split, does not count: a line that leaves one file has to be
-new in another, once for each time. For a test file that goes away whole, that is every assertion and every
-test. It compares text, so a line rewritten on the way counts, and `t.Fatal(err)` is the same line in any test.
+new in another, once for each time. It compares text, so a line rewritten on the way counts, and `t.Fatal(err)`
+is the same line in any test. A test file that goes away whole is always named, also when its tests moved: the
+rule cannot tell every way to declare a test, such as `test.each`.
 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
 

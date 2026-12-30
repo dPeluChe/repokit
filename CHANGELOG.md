@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `lowered-bar` names again every test file that a branch deletes. In 0.2.8, one with a `test.each` could go away without a word if its assertions were new in another test file
+
 ## 0.2.8 (2026-12-30)
 
 - `lowered-bar` does not block a long file split in two: an assertion, a skipped test, an `any` or a suppression that leaves one file and is the same in another only moved. The note about fewer tests leaves out the files whose tests moved
