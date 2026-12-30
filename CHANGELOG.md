@@ -17,6 +17,7 @@
 - `repokit clean` keeps the blank lines and the comments of `lefthook.yml`, and names the ones about flowkit that it takes out; carries the commands of the
   preship config in a workspace root too; lets git see `.repokit.yml` when `.gitignore` ignores everything; removes `.workspace-allowed` or says who
   reads it; and names apart the scripts that fail without flowkit.
+- `repokit janitor` knows a branch whose commits went into the main branch with the pull request of another one built on it.
 - `clean` and the guard say not to follow lefthook when it proposes to unset the global `core.hooksPath`.
 
 ## 0.2.6 (2026-12-29)
