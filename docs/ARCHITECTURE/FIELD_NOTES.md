@@ -27,7 +27,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 30 | The gate ran four slow checks one after another: five minutes instead of one | 0.2.7 has `parallel`. It is not the default: two checks that build in the same folder break each other |
 | 32 | `only` blocked files that the branch deletes, because an earlier commit had edited them | 0.2.7 looks at how the branch ends. The first cause given, deleted files, was not the real one |
 | 37 | A service that was off gave 102 equal errors, and the cause was hard to see | 0.2.7 says once a message that comes more than three times, with how many |
-| 42 | `lowered-bar` blocked the split of a long test file, which is what `file-size` asks for | 0.2.8 pairs what left one file with what is new in another, also for `any`, suppressions and skipped tests. After taking files out with `git commit --amend` it can still name them on commit, as a note: git does not tell a hook that it is an amend |
+| 42 | `lowered-bar` blocked the split of a long test file, which is what `file-size` asks for | 0.2.8 pairs what left one file with what is new in another, also for `any`, suppressions and skipped tests. After taking files out with `git commit --amend` it can still name them on commit, as a note: git does not tell a hook that it is an amend. 0.2.8 also said nothing of a deleted test file whose assertions were in another one, and lost the cases of a `test.each`: 0.2.9 names it again |
 
 ## docs
 
