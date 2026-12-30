@@ -42,12 +42,12 @@ func turn(w io.Writer, root, name string) (done func()) {
 		for !lock(f) {
 			if time.Since(start) > longest {
 				_ = f.Close()
-				fmt.Fprintf(w, "wait %s  it runs now: the other one has not ended in %s\n", name, seconds(start))
+				fmt.Fprintf(w, "wait %s  it runs now: the other one has not ended in %s\n", name, seconds(time.Since(start)))
 				return nothing
 			}
 			time.Sleep(poll)
 		}
-		fmt.Fprintf(w, "wait %s  its turn came after %s\n", name, seconds(start))
+		fmt.Fprintf(w, "wait %s  its turn came after %s\n", name, seconds(time.Since(start)))
 	}
 	_ = f.Truncate(0)
 	_, _ = f.WriteAt(fmt.Appendf(nil, "%s in %s (PID %d)", name, root, os.Getpid()), 0)

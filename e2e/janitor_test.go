@@ -97,6 +97,29 @@ func TestJanitorBranches(t *testing.T) {
 	b.must("git", "rev-parse", "--verify", "refs/heads/fix/squashed")
 }
 
+// A branch that another one was built on has its commits in the pull request of that one.
+func TestJanitorKnowsABranchInsideAnother(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "x")
+	base, closed := b.branch("fix/base"), b.branch("fix/closed")
+	b.branch("fix/apart")
+	b.must("git", "switch", "-q", "-c", "feat/top", "fix/base")
+	b.must("git", "merge", "-q", "--no-edit", "fix/closed")
+	b.commit("top.txt", "x\n", "x")
+	top := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
+	b.must("git", "switch", "-q", "-c", "fix/more", "fix/base")
+	b.commit("more.txt", "x\n", "x")
+	b.must("git", "switch", "-q", "main")
+
+	gone := pr(4, "MERGED", "old", "1111111111111111111111111111111111111111", "main") // its commits are not in this clone
+	b.gh(gone, pr(5, "CLOSED", "fix/closed", closed, "main"), pr(7, "OPEN", "feat/top", top, "main"))
+	b.says(b.must("repokit", "janitor"), "fix/base  commits in no PR", "fix/closed  PR #5 was closed")
+	b.gh(gone, pr(5, "CLOSED", "fix/closed", closed, "main"), pr(7, "MERGED", "feat/top", top, "main"))
+	b.says(b.must("repokit", "janitor", "--apply"), "main branch (3)", "fix/base  PR #7 has its commits, and is merged", "fix/closed  PR #7 has its commits",
+		"feat/top  PR #7 merged", "fix/apart  commits in no PR", "fix/more  commits in no PR", "Deleted branches: 3.")
+	b.says(b.read(".git/repokit/deleted-branches.txt"), "git branch 'fix/base' "+base)
+}
+
 func TestJanitorWithoutGitHub(t *testing.T) {
 	b := sandbox(t)
 	b.commit("a.txt", "a\n", "x")

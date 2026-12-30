@@ -176,7 +176,7 @@ func repos(args []string) error {
 	}
 	return noMore(args, func() error {
 		count := map[string]int{}
-		for _, r := range migrate.Repos(dir) {
+		for _, r := range gitx.Below(dir, 3) {
 			state := migrate.State(r)
 			count[state]++
 			if state != "none" {

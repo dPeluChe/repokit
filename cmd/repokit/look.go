@@ -9,8 +9,10 @@ import (
 	"slices"
 
 	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/report"
+	"github.com/dPeluChe/repokit/internal/rules"
 	"github.com/dPeluChe/repokit/internal/tree"
 )
 
@@ -28,6 +30,9 @@ func docs(root string) error {
 	found := map[tree.Kind][]string{}
 	var toAgents []string
 	for _, b := range all {
+		if b.Kind != tree.Link && t.Elsewhere(b) {
+			continue
+		}
 		if b.Kind != tree.Link && agentFile.MatchString(b.File) {
 			toAgents = append(toAgents, b.String())
 			continue
@@ -96,6 +101,15 @@ func orphans(root string, all bool) error {
 	fmt.Printf("repokit orphans  %d files read\n", r.Files)
 	for _, ext := range slices.Sorted(maps.Keys(r.Unknown)) {
 		fmt.Printf("note  %d %s files were not judged: their compiler takes whole folders\n", r.Unknown[ext], ext)
+	}
+	if cfg.Enabled("data-files") {
+		tracked, err := gitx.Files(root, "ls-files", "-z")
+		if err != nil {
+			return err
+		}
+		if data := rules.DataFiles(root, tracked, nil); len(data) > 0 {
+			group("Archives, databases and backups in git: check that none has data of real people; what git had once stays in its history", len(data), data, all)
+		}
 	}
 	if len(r.Orphans) == 0 {
 		fmt.Println("ok    somebody names every file")

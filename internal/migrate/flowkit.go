@@ -3,19 +3,15 @@ package migrate
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/detect"
 	"github.com/dPeluChe/repokit/internal/gitx"
-	"github.com/dPeluChe/repokit/internal/tree"
 )
 
 const remote = "dPeluChe/skills"
@@ -47,6 +43,7 @@ type Step struct {
 
 type plan struct {
 	root, backup string
+	hooks        []string // the files in the hooks folder of git
 	steps        []Step
 	notes        []string
 }
@@ -101,7 +98,8 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	p.callers()
+	p.hooks, _ = filepath.Glob(filepath.Join(git, "hooks", "*"))
+	scripts := p.callers()
 	if !locked(root) && !isDir(filepath.Join(git, "info", "lefthook-remotes")) && !slices.ContainsFunc(lefthookFiles, func(f string) bool {
 		t := detect.Read(root, f)
 		return strings.Contains(t, remote) || strings.Contains(t, "lefthook-base.yml")
@@ -128,61 +126,32 @@ func Repo(root, version string) (steps []Step, notes []string, err error) {
 	} else if locked(root) && len(cfg.Only) == 0 {
 		return nil, nil, errors.New("this workspace root is locked by lefthook and " + config.File + " has no `only`: add it first")
 	}
-	if doc := declared(root, &config.Config{}); doc != "" && !locked(root) {
+	if doc := declared(root, &config.Config{}); doc != "" {
 		p.notes = append(p.notes, "the preship config in "+doc+" still has commands, and "+config.File+" is the one that counts: take them out of there; keep the rest, such as merge_policy")
 	}
 	// lefthook reads more names than the two flowkit wrote
 	lefthookStays := slices.ContainsFunc(otherConfigs, func(f string) bool { return detect.Exists(root, f) })
+	rest := ""
 	for _, f := range lefthookFiles {
-		stays, err := p.lefthook(filepath.Join(root, f))
+		left, err := p.lefthook(filepath.Join(root, f))
 		if err != nil {
 			return nil, nil, err
 		}
-		lefthookStays = lefthookStays || stays
+		rest += left
 	}
+	lefthookStays = lefthookStays || rest != ""
 	if detect.Exists(root, ".floor-guard-allow") && cfg == nil {
 		p.remove(filepath.Join(root, ".floor-guard-allow"), "now `allow` in "+config.File)
 	}
+	if locked(root) {
+		p.allowed(rest)
+	}
+	p.tracked()
 	p.baseline()
 	p.gitFolder(git, lefthookStays)
+	p.leaning(scripts)
+	p.advice()
 	return p.steps, p.notes, nil
-}
-
-const maxCallers = 10
-
-var call = regexp.MustCompile(`\bflowkit (changelog|check|ci|floor-guard|gate|harness|hooks|ios-compare|janitor|prune|screen-map|seo-live|unhook|upgrade|workspace|[a-z]+-(?:scan|health))\b`)
-
-// callers names the files with a flowkit command: only a person knows if they run it. Agents also
-// follow the ones git ignores.
-func (p *plan) callers() {
-	files, _ := gitx.Files(p.root, "grep", "-l", "-z", "-w", "-F", "flowkit", "--", ":!lefthook*.yml")
-	agents, _ := gitx.Files(p.root, "grep", "--untracked", "--no-exclude-standard", "-l", "-z", "-w", "-F", "flowkit", "--", ".claude", ".agents", ".codex", ":!.claude/worktrees")
-	files = append(files, agents...)
-	slices.Sort(files)
-	var found []string
-	gate := false
-	for _, f := range slices.Compact(files) {
-		if tree.Past(f) {
-			continue
-		}
-		calls := call.FindAllString(detect.Read(p.root, f), -1)
-		if slices.Sort(calls); len(calls) > 0 {
-			calls = slices.Compact(calls)
-			gate = gate || slices.Contains(calls, "flowkit gate")
-			found = append(found, f+" ("+strings.Join(calls, ", ")+")")
-		}
-	}
-	if len(found) == 0 {
-		return
-	}
-	if more := len(found) - maxCallers; more > 0 {
-		found = append(found[:maxCallers], fmt.Sprintf("%d more", more))
-	}
-	note := "still name a flowkit command: " + strings.Join(found, ", ") + ". https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in place of each one"
-	if gate {
-		note += ". Where one of them runs `flowkit gate`, change that first: without the commands of the preship config it passes and runs none of them"
-	}
-	p.notes = append(p.notes, note)
 }
 
 // baseline removes the empty list of old findings flowkit wrote for gitleaks, unless a file that
@@ -197,113 +166,11 @@ func (p *plan) baseline() {
 		p.notes = append(p.notes, name+" stays: it is not an empty list, and somebody may have reviewed its findings. repokit does not read it, because it only looks at new commits")
 		return
 	}
-	if users, _ := gitx.Files(p.root, "grep", "--cached", "-l", "-z", "-F", name, "--", ":!*.md", ":!"+name); len(users) > 0 {
-		p.notes = append(p.notes, name+" is empty, but it stays: "+strings.Join(users, ", ")+" names it")
+	if users := p.users(name); len(users) > 0 {
+		p.notes = append(p.notes, name+" is empty, but it stays: "+some(users)+" names it")
 		return
 	}
 	p.remove(filepath.Join(p.root, name), "it was empty")
-}
-
-// lefthook takes flowkit's part out of one file and says whether the project uses the rest.
-func (p *plan) lefthook(file string) (stays bool, err error) {
-	b, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil {
-		return false, fmt.Errorf("%s: %w", p.short(file), err)
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return false, nil
-	}
-	top := doc.Content[0]
-	changed := false
-	for i := 0; i+1 < len(top.Content); {
-		key, value := top.Content[i].Value, top.Content[i+1]
-		before := len(value.Content)
-		switch key {
-		case "remotes":
-			value.Content = slices.DeleteFunc(value.Content, func(n *yaml.Node) bool { return strings.Contains(field(n, "git_url"), remote) })
-		case "extends":
-			value.Content = slices.DeleteFunc(value.Content, func(n *yaml.Node) bool { return strings.Contains(n.Value, "lefthook-base.yml") })
-		default:
-			for j := 0; j+1 < len(value.Content); j += 2 {
-				jobs := value.Content[j+1]
-				if value.Content[j].Value != "jobs" {
-					continue
-				}
-				n := len(jobs.Content)
-				jobs.Content = slices.DeleteFunc(jobs.Content, func(n *yaml.Node) bool { return field(n, "name") == "lock-root" })
-				if len(jobs.Content) == n {
-					continue
-				}
-				changed = true
-				if len(jobs.Content) == 0 {
-					value.Content = slices.Delete(value.Content, j, j+2)
-				}
-				if !runs(value) {
-					value.Content = nil
-				}
-				break
-			}
-		}
-		if len(value.Content) != before {
-			changed = true
-		}
-		if value.Kind != yaml.ScalarNode && len(value.Content) == 0 {
-			if note := top.Content[i].HeadComment; note != "" && !strings.Contains(note, "flowkit") && !strings.Contains(note, remote) && i+2 < len(top.Content) {
-				next := top.Content[i+2]
-				next.HeadComment = strings.TrimSpace(note + "\n\n" + next.HeadComment)
-			}
-			top.Content = slices.Delete(top.Content, i, i+2)
-			continue
-		}
-		i += 2
-	}
-	own := false
-	for i := 0; i < len(top.Content); i += 2 {
-		own = own || !slices.Contains([]string{"output", "min_version", "colors", "no_tty", "skip_output"}, top.Content[i].Value)
-	}
-	switch {
-	case !changed:
-		return own, nil
-	case !own:
-		p.remove(file, "it only wired flowkit")
-		return false, nil
-	}
-	p.add("edit "+p.short(file)+"  drop flowkit, keep the project's own jobs", func() error {
-		var out strings.Builder
-		enc := yaml.NewEncoder(&out)
-		enc.SetIndent(2)
-		if err := enc.Encode(&doc); err != nil {
-			return err
-		}
-		return os.WriteFile(file, []byte(out.String()), 0o644)
-	})
-	return true, nil
-}
-
-// runs says whether a hook still has something to run besides its settings.
-func runs(hook *yaml.Node) bool {
-	for i := 0; i < len(hook.Content); i += 2 {
-		if slices.Contains([]string{"jobs", "commands", "scripts"}, hook.Content[i].Value) {
-			return true
-		}
-	}
-	return false
-}
-
-func field(n *yaml.Node, key string) string {
-	for i := 0; i+1 < len(n.Content) && n.Kind == yaml.MappingNode; i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i+1].Value
-		}
-	}
-	return ""
 }
 
 var (
@@ -371,7 +238,7 @@ func isDir(path string) bool {
 // Machine lists what takes flowkit's global hooks out. It comes last: a repo still on
 // flowkit loses its lefthook jobs when the wrappers go.
 func Machine() (steps []Step, notes []string, err error) {
-	dir, _ := gitx.Run("", "config", "--global", "--type=path", "--get", "core.hooksPath")
+	dir := globalHooks()
 	if dir == "" {
 		return nil, nil, nil
 	}
@@ -390,7 +257,7 @@ func Machine() (steps []Step, notes []string, err error) {
 		b, _ := os.ReadFile(file)
 		switch {
 		case strings.Contains(e.Name(), "."): // a backup, git never runs it
-		case strings.Contains(string(b), "Chain wrapper (flowkit)"):
+		case strings.Contains(string(b), wrapper):
 			p.add("remove "+file+"  flowkit's wrapper", func() error { return stash(file, p.backup, false) })
 		default:
 			others = append(others, e.Name())
@@ -421,23 +288,4 @@ func State(root string) string {
 		return "flowkit"
 	}
 	return "none"
-}
-
-// Repos finds the git repos below dir, workspaces included.
-func Repos(dir string) (out []string) {
-	skip := []string{"node_modules", "vendor", "target", "dist", "build", ".git"}
-	var walk func(string, int)
-	walk = func(d string, depth int) {
-		if detect.Exists(d, ".git") {
-			out = append(out, d)
-		}
-		entries, _ := os.ReadDir(d)
-		for _, e := range entries {
-			if depth > 0 && e.IsDir() && !slices.Contains(skip, e.Name()) {
-				walk(filepath.Join(d, e.Name()), depth-1)
-			}
-		}
-	}
-	walk(dir, 3)
-	return out
 }

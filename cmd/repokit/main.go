@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -81,7 +82,7 @@ func run(args []string) error {
 	}
 	cmd, args := args[0], args[1:]
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
-		cmd = "help"
+		cmd, args = "help", []string{cmd}
 	}
 	flag := func(name string) bool {
 		i := slices.Index(args, name)
@@ -92,7 +93,7 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "help", "-h", "--help":
-		fmt.Print(usage)
+		fmt.Print(helpFor(args))
 		return nil
 	case "version", "--version":
 		fmt.Println(version)
@@ -179,6 +180,17 @@ func run(args []string) error {
 		})
 	}
 	return fmt.Errorf("unknown command %q, see `repokit help`", cmd)
+}
+
+// helpFor is the part of usage about one command, or all of it.
+func helpFor(args []string) string {
+	if len(args) > 0 {
+		part := regexp.MustCompile("(?m)^  "+regexp.QuoteMeta(args[0])+" .*\n(?:   .*\n)*").FindAllString(usage, -1)
+		if len(part) > 0 {
+			return "repokit " + args[0] + "\n\n" + strings.Join(part, "") + "\nEvery command: `repokit help`\n"
+		}
+	}
+	return usage
 }
 
 // remember keeps what was blocked, for a `repokit feedback` that comes right after.

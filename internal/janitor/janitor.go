@@ -59,6 +59,7 @@ type clone struct {
 	root, base, main string
 	prs, heads       map[string][]pull // by branch and by last commit; nil when GitHub did not answer
 	bases            map[string]int
+	landed           []pull // merged into main, with their commits here
 }
 
 // Read changes nothing, not even the index of a worktree.
@@ -180,6 +181,9 @@ func (c clone) judge(i Item) Item {
 		if p.State == merged && p.Base == c.main && (p.SHA == i.SHA || c.within(i.SHA, p.SHA)) {
 			return i.as(Done, "PR #%d merged", p.Number)
 		}
+	}
+	if n := c.carried(i.SHA); n > 0 {
+		return i.as(Done, "PR #%d has its commits, and is merged", n)
 	}
 	for _, p := range prs {
 		switch {

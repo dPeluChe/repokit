@@ -1,9 +1,6 @@
 package e2e
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,10 +23,24 @@ func TestInitRunStatus(t *testing.T) {
 	b.write(".repokit.yml", "checks: {lint: 'true', test: 'exit 3'}\n")
 	b.says(b.must("repokit", "run", "lint"), "repokit ok: lint in")
 	b.fails([]string{"FAIL test"}, "repokit", "run")
+	b.write(".repokit.yml", "checks: {lint: 'true', test: 'true'}\n")
+	b.says(b.must("repokit", "run"), "repokit ok: lint 0s, test 0s (0s in total)")
 	b.fails([]string{`"nope" is not in`}, "repokit", "run", "nope")
 	b.says(b.must("repokit", "status"), "1.0.0", "registered", "push     lint")
 	b.fails([]string{"unknown command"}, "repokit", "instal")
 	b.fails([]string{"unexpected"}, "repokit", "install", "--agent")
+}
+
+func TestHelpOfOneCommand(t *testing.T) {
+	b := sandbox(t)
+	for _, args := range [][]string{{"clean", "--help"}, {"help", "clean"}, {"clean", "-h", "--apply"}} {
+		out := b.must("repokit", args...)
+		b.says(out, "clean [--apply]", "clean --machine", "`repokit help`")
+		b.silent(out, "feedback", "janitor")
+	}
+	b.says(b.must("repokit", "feedback", "--help"), "feedback \"text\"", "done <number>")
+	b.says(b.must("repokit", "--help"), "clean [--apply]", "janitor")
+	b.says(b.must("repokit", "nope", "--help"), "clean [--apply]", "janitor")
 }
 
 func TestGate(t *testing.T) {
@@ -208,11 +219,11 @@ func TestCleanNamesWhoStillCallsFlowkit(t *testing.T) {
 	b.write(".claude/worktrees/w/x.sh", "flowkit gate\n")
 	out := b.must("repokit", "clean")
 	b.says(out, "file_lines: 500", "check flowkit-changelog-branch still calls flowkit\n", "FROM_FLOWKIT.md",
-		"still name a flowkit command: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md (flowkit changelog), scripts/clean.sh (flowkit janitor)", "Where one of them runs `flowkit gate`, change that first")
+		"these run flowkit: scripts/clean.sh (flowkit janitor)", "these docs still name a flowkit command: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md (flowkit changelog)", "Change `flowkit gate` first")
 	b.silent(out, "JOURNAL", "worktrees")
 	b.must("repokit", "clean", "--apply")
 	b.must("git", "add", ".repokit.yml")
-	b.says(b.must("repokit", "clean"), "flowkit's hooks are not in this repo", ".repokit.yml (flowkit changelog), CLAUDE.md")
+	b.says(b.must("repokit", "clean"), "flowkit's hooks are not in this repo", "these run flowkit: .repokit.yml (flowkit changelog)", "a flowkit command: .claude/skills/ship/SKILL.md (flowkit gate), CLAUDE.md")
 }
 
 func TestCleanKeepsTheProjectsJobs(t *testing.T) {
@@ -449,17 +460,5 @@ func pack(t *testing.T, bin string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	w := tar.NewWriter(gz)
-	if err := w.WriteHeader(&tar.Header{Name: "repokit", Mode: 0o755, Size: int64(len(body))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(body); err != nil {
-		t.Fatal(err)
-	}
-	if w.Close() != nil || gz.Close() != nil {
-		t.Fatal("pack")
-	}
-	return buf.Bytes()
+	return tarred(t, "repokit", body)
 }

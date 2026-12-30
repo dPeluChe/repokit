@@ -25,6 +25,7 @@ import (
 type Diff struct {
 	Args, Env []string
 	Stdin     string
+	Unread    func(file, why string) // told about an archive that was not read to the end; can be nil
 }
 
 // Commits scans what each commit added; for a merge, only what the person resolving it wrote.
@@ -84,7 +85,8 @@ func (s *source) read(ctx context.Context, yield sources.FragmentsFunc) error {
 	return s.marked(binaries, scan)
 }
 
-// marked scans the files git calls binary only because an attribute outside the repo says so.
+// marked scans the archives, and the files git calls binary only because an attribute outside the repo
+// says so.
 func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 	if len(files) == 0 {
 		return nil
@@ -102,18 +104,28 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	in := bufio.NewReader(out)
+	in, w := bufio.NewReaderSize(out, 8<<10), walk{scan: scan, text: maxText, flow: maxFlow}
 	for _, f := range files {
-		text, err := blob(in)
+		zipped := IsArchive(f.path)
+		text, whole, err := blob(in, zipped)
 		if errors.Is(err, errMissing) { // not committed yet: git has no copy
 			text, err = os.ReadFile(filepath.Join(s.root, f.path))
+			whole = true
 		}
 		if err != nil {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 			return fmt.Errorf("%s: %w", f.path, err)
 		}
-		if !bytes.Contains(text, []byte{0}) {
+		if zipped {
+			why := "is bigger than 50 MB"
+			if whole && len(text) <= maxArchive {
+				why = w.archive(f, text)
+			}
+			if why != "" && s.diff.Unread != nil {
+				s.diff.Unread(f.path, why)
+			}
+		} else if !bytes.Contains(text, []byte{0}) {
 			scan(sources.Fragment{CommitSHA: f.commit, FilePath: f.path, Raw: string(text), StartLine: 1})
 		}
 	}
@@ -123,36 +135,33 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 var errMissing = errors.New("missing")
 
 // blob reads one answer of cat-file --batch. Real binaries end at the first look, which is
-// where git itself decides.
-func blob(in *bufio.Reader) ([]byte, error) {
+// where git itself decides, unless they are archives that can be opened.
+func blob(in *bufio.Reader, zipped bool) (text []byte, whole bool, err error) {
 	header, err := in.ReadString('\n')
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	f := strings.Fields(header)
 	if len(f) != 3 {
-		return nil, errMissing
+		return nil, false, errMissing
 	}
 	size, err := strconv.Atoi(f[2])
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	text := make([]byte, min(size, 8000))
-	if _, err := io.ReadFull(in, text); err != nil {
-		return nil, err
-	}
-	if rest := size - len(text); bytes.Contains(text, []byte{0}) {
-		_, err = io.CopyN(io.Discard, in, int64(rest))
-	} else if rest > 0 {
-		more := make([]byte, rest)
-		_, err = io.ReadFull(in, more)
-		text = append(text, more...)
+	first, _ := in.Peek(min(size, 8000)) // a short one fails below
+	if whole = zipped && size <= maxArchive || !zipped && !bytes.Contains(first, []byte{0}); whole {
+		text = make([]byte, size)
+		_, err = io.ReadFull(in, text)
+	} else {
+		text = bytes.Clone(first)
+		_, err = io.CopyN(io.Discard, in, int64(size))
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	_, err = in.ReadByte()
-	return text, err
+	return text, whole, err
 }
 
 var (

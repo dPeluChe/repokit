@@ -32,6 +32,9 @@ func initRepo(root string) error {
 		return err
 	}
 	fmt.Printf("Wrote %s from %s:\n\n%s\nThese come from the files here and nobody ran them yet: `repokit run`\n", config.File, source, text)
+	if rule, is := migrate.Ignored(root); is {
+		fmt.Printf("note  git ignores %s (%s): add `!%s` to .gitignore, or nobody else gets it\n", config.File, rule, config.File)
+	}
 	return hooks.Trust(root, cfg)
 }
 
@@ -74,7 +77,7 @@ func runChecks(w io.Writer, root string, names []string) error {
 	if len(checks) == 0 {
 		return fmt.Errorf("%s has no checks", config.File)
 	}
-	passed := runner.Run(w, root, checks, false)
+	passed := runner.Run(w, root, checks, cfg.Parallel, false)
 	if why := hooks.Waiting(root, cfg); why != "" {
 		fmt.Fprintln(w, "note trust ", why)
 	}

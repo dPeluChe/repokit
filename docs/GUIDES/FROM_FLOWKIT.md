@@ -18,15 +18,21 @@ What `clean` does in a repo:
 - Writes `.repokit.yml` from the `## preship config` block in `CLAUDE.md` or `AGENTS.md`
   (`required_proofs` become checks with `when`, `loc_limit` becomes `limits.file_lines`), from
   `.floor-guard-allow`, or from the repo's scripts.
-- Takes flowkit out of `lefthook.yml` and keeps the project's own jobs. If none is left, it
+- Takes flowkit out of `lefthook.yml`, with the comments about it, which it names, and keeps the project's own jobs. If none is left, it
   removes the file and lefthook's stubs. What git does not have a copy of goes to
   `.git/repokit/flowkit/`.
 - Removes `.gitleaks-baseline.json` when it is empty and only docs name it.
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
-  needed: the files on the list can be committed and the rest cannot.
+  needed: the files on the list can be committed and the rest cannot. It removes `.workspace-allowed`, unless
+  something else reads it: then it names what does, because the two lists say the same. It does not look in files that git
+  ignores, except the ones of agents and the hooks of git.
+- Adds `!.repokit.yml` to a `.gitignore` that ignores everything except a list.
+- Names the scripts that run a flowkit command or name lefthook: change them in the same PR, because they can fail once
+  the hooks are out. Apart, the docs that name a command, also the skills in `.claude/` that git ignores.
 
-- Names the files that still have a flowkit command, also the skills in `.claude/` that git ignores. It
-  cannot tell a call from a sentence about it.
+On a branch that still has `lefthook.yml`, lefthook can say to run
+`git config --unset-all --global core.hooksPath`. Do not: it turns off the hooks of every repo that is still on
+flowkit. Step 4 does it.
 
 What to use in place of each command:
 

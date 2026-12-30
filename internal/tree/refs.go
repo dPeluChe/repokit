@@ -329,8 +329,34 @@ func (s *scan) name(ref string) {
 			}
 		}
 	}
+	if !strings.Contains(plain, "/") && webCode.MatchString(s.f) {
+		s.add(s.aliased(ref, plain))
+	}
 	if !strings.Contains(ref, "/") { // app.main:app
 		s.add(s.only(s.names[strings.ReplaceAll(ref, ".", "/")], ".py"))
+	}
+}
+
+// aliased follows "@/types" in the closest project that has it. Only its tsconfig knows if @ is the
+// folder or its src: with both, both are in use.
+func (s *scan) aliased(ref, name string) (out []int) {
+	from := []string{"", "src"}
+	switch {
+	case strings.HasPrefix(ref, "$lib/"):
+		from = []string{"lib", "src/lib"}
+	case !strings.HasPrefix(ref, "@/") && !strings.HasPrefix(ref, "~/"):
+		return nil
+	}
+	for d := path.Dir(s.f); ; d = path.Dir(d) {
+		project := func(name string) bool { return s.Has(path.Join(d, name)) }
+		if d == "." || project("package.json") || project("tsconfig.json") || project("jsconfig.json") {
+			for _, src := range from {
+				out = append(out, s.whole(path.Join(d, src, name))...)
+			}
+		}
+		if d == "." || len(out) > 0 {
+			return out
+		}
 	}
 }
 

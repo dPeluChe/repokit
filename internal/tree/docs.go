@@ -3,10 +3,12 @@ package tree
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -67,7 +69,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 			return ""
 		}
 		if folded[strings.ToLower(p)] {
-			return "exists with other capital letters: it breaks on Linux and on GitHub"
+			return otherCase
 		}
 		if _, err := os.Lstat(filepath.Join(t.root, p)); err == nil || strings.HasPrefix(p, "../") {
 			return "" // git ignores it, or it is another repo
@@ -111,7 +113,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
 					if names, problem := t.namesFor(r); names != nil {
-						if names[r[3]] {
+						if slices.Contains(names, r[3]) {
 							problem = ""
 						}
 						add(span, problem, Command)
@@ -119,8 +121,8 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 					continue
 				}
 				if first, _, _ := strings.Cut(strings.TrimPrefix(span, "./"), "/"); localPath.MatchString(span) && t.dirs[first] {
-					problem := missing(path.Join(dir, span))
-					if problem != "" {
+					problem := ""
+					if b := (Broken{File: f, Kind: Path, Target: span}); !t.Had(b) && missing(path.Join(dir, span)) != "" {
 						problem = missing(path.Clean(span))
 					}
 					add(span, problem, Path)
@@ -147,18 +149,46 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 	return out, seen
 }
 
+const otherCase = "exists with other capital letters: it breaks on Linux and on GitHub"
+
 // Had is true when the path or the command of b is in this tree. A link starts at its doc: not for links.
 func (t *Tree) Had(b Broken) bool {
 	if b.Kind == Command {
 		run := runs.FindStringSubmatch(b.Target)
 		names, _ := t.namesFor(run)
-		return names[run[3]]
+		return slices.Contains(names, run[3])
 	}
-	return t.Has(path.Clean(b.Target)) || t.Has(path.Join(path.Dir(b.File), b.Target))
+	at := func(p string) bool { return t.Has(p) || t.named(p) }
+	return at(path.Clean(b.Target)) || at(path.Join(path.Dir(b.File), b.Target))
+}
+
+// named is true for a path written as code writes it: a module without its extension, or a Go
+// package and one of its names, such as internal/job.Classify.
+func (t *Tree) named(p string) bool {
+	for _, ext := range moduleExts {
+		if _, ok := t.index[p+ext]; ok {
+			return true
+		}
+	}
+	pkg, name, ok := strings.Cut(path.Base(p), ".")
+	if !ok || name == "" || name[0] < 'A' || name[0] > 'Z' {
+		return false
+	}
+	name, _, _ = strings.Cut(name, ".")
+	dir := path.Join(path.Dir(p), pkg)
+	return t.dirs[dir] && slices.ContainsFunc(t.Files, func(f string) bool {
+		return path.Dir(f) == dir && strings.HasSuffix(f, ".go") && hasWord(t.text[t.index[f]], name)
+	})
+}
+
+var moduleExts = strings.Fields(".ts .tsx .d.ts .js .jsx .mjs .cjs .py .vue .svelte .astro")
+
+func hasWord(text, name string) bool {
+	return strings.Contains(text, name) && slices.Contains(word.FindAllString(text, -1), name)
 }
 
 // namesFor is where a command that runs matched has to be, and what to say when it is not.
-func (t *Tree) namesFor(run []string) (names map[string]bool, problem string) {
+func (t *Tree) namesFor(run []string) (names []string, problem string) {
 	scripts, targets := t.commands()
 	if run[2] != "" {
 		return targets, "no Makefile has that target"
@@ -167,32 +197,31 @@ func (t *Tree) namesFor(run []string) (names map[string]bool, problem string) {
 }
 
 // commands are the scripts and make targets of every project in the repo; nil when there is none.
-func (t *Tree) commands() (scripts, targets map[string]bool) {
+func (t *Tree) commands() (scripts, targets []string) {
 	if t.asked {
 		return t.scripts, t.targets
-	}
-	add := func(to *map[string]bool, name string) {
-		if *to == nil {
-			*to = map[string]bool{}
-		}
-		(*to)[name] = true
 	}
 	for i, f := range t.Files {
 		switch base := path.Base(f); {
 		case base == "package.json":
-			var p struct{ Scripts map[string]string }
-			_ = json.Unmarshal([]byte(t.text[i]), &p) // a broken one is the package manager's to report
-			for name := range p.Scripts {
-				add(&scripts, name)
-			}
+			scripts = append(scripts, scriptsOf(t.text[i])...)
 		case strings.HasSuffix(base, "Makefile") || strings.HasSuffix(base, ".mk"):
-			for _, m := range target.FindAllStringSubmatch(t.text[i], -1) {
-				for _, name := range strings.Fields(m[1]) {
-					add(&targets, name)
-				}
-			}
+			targets = append(targets, targetsOf(t.text[i])...)
 		}
 	}
 	t.scripts, t.targets, t.asked = scripts, targets, true
 	return scripts, targets
+}
+
+func scriptsOf(text string) (names []string) {
+	var p struct{ Scripts map[string]string }
+	_ = json.Unmarshal([]byte(text), &p) // a broken one is the package manager's to report
+	return slices.Collect(maps.Keys(p.Scripts))
+}
+
+func targetsOf(text string) (names []string) {
+	for _, m := range target.FindAllStringSubmatch(text, -1) {
+		names = append(names, strings.Fields(m[1])...)
+	}
+	return names
 }

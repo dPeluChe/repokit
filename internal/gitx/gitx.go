@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,6 +122,25 @@ func RemoteName(root string) string {
 		return m[1]
 	}
 	return filepath.Base(root)
+}
+
+var notRepos = []string{"node_modules", "vendor", "target", "dist", "build", ".git"}
+
+// Below finds dir and the git repos in its folders, down to depth, workspaces included.
+func Below(dir string, depth int) (out []string) {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		out = append(out, dir)
+	}
+	if depth == 0 {
+		return out
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.IsDir() && !slices.Contains(notRepos, e.Name()) {
+			out = append(out, Below(filepath.Join(dir, e.Name()), depth-1)...)
+		}
+	}
+	return out
 }
 
 // Path is a file inside the git folder of this checkout: never in a commit.

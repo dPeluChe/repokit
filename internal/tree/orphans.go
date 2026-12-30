@@ -140,11 +140,14 @@ var (
 	typeName  = regexp.MustCompile(`(?m)^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|open|internal|private|fileprivate|final|indirect|nonisolated|abstract|sealed|data|inline|enum|value|suspend|override)\s+)*(?:class|struct|enum|protocol|actor|interface|object|typealias|func|fun|let|var|val|macro)\s+(?:<[^>]*>\s*)?(\w+)`)
 	system    = regexp.MustCompile(`@main\b|@UIApplicationMain|@objc\b|@HiltAndroidApp|@AndroidEntryPoint|AppIntent|AppShortcutsProvider|\bextension\s+\w|: (?:Activity|ComponentActivity|Service|BroadcastReceiver|ContentProvider)\b`)
 	word      = regexp.MustCompile(`\w+`)
+	// only tests use apitest and testdb, on purpose
+	forTests = regexp.MustCompile(`^(test|mock|fake|stub|fixture)|(test|mock|fake|stub|fixture)s?$`)
+	notTests = regexp.MustCompile(`^(latest|contest|attest|protest|testament|testimon)`)
 )
 
 // goPackages: the compiler takes a folder at a time, so a package is used or not as a whole.
 func (g *graph) goPackages() map[string]bool {
-	used := map[string]bool{".": true}
+	used, tested := map[string]bool{".": true}, map[string][]int{}
 	for i, text := range g.text {
 		f := g.Files[i]
 		if !strings.HasSuffix(f, ".go") {
@@ -154,15 +157,25 @@ func (g *graph) goPackages() map[string]bool {
 		if m := goPackage.FindStringSubmatch(text); m != nil && m[1] == "main" {
 			used[dir] = true
 		}
-		if tests.MatchString(f) {
-			continue
-		}
+		test := tests.MatchString(f)
 		for _, m := range goImport.FindAllStringSubmatch(text, -1) {
 			tails(m[1], func(tail string) {
-				if g.dirs[tail] && tail != dir {
+				if !g.dirs[tail] || tail == dir {
+					return
+				}
+				if name := path.Base(tail); !test || forTests.MatchString(name) && !notTests.MatchString(name) {
 					used[tail] = true
+				} else {
+					tested[tail] = append(tested[tail], i)
 				}
 			})
+		}
+	}
+	for i, f := range g.Files {
+		if strings.HasSuffix(f, ".go") {
+			for _, by := range tested[path.Dir(f)] {
+				g.from[i][by] = true
+			}
 		}
 	}
 	return used

@@ -2,6 +2,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 const (
 	maxFindings = 20
+	maxEqual    = 3 // the same message more times is said once
 	maxMessage  = 200
 	tailLines   = 15
 )
@@ -112,16 +114,25 @@ func Failure(name, cmd, seconds, root, out, rerun, log string) string {
 		fmt.Fprintf(&b, "%s, %s  ", count(errs, "error"), count(len(fs)-errs, "warning"))
 	}
 	fmt.Fprintf(&b, "%s  (%s)\n", seconds, cmd)
-	for i, f := range fs {
+	left := len(fs)
+	for i, same := range repeated(fs) {
 		if i == maxFindings {
-			fmt.Fprintf(&b, "  ... %d more in the full output\n", len(fs)-i)
+			fmt.Fprintf(&b, "  ... %d more in the full output\n", left)
 			break
 		}
-		at := f.File + ":" + f.Line
-		if f.Col != "" {
-			at += ":" + f.Col
+		left -= len(same)
+		if len(same) == 1 {
+			fmt.Fprintf(&b, "  %s  %s\n", same[0].at(), same[0].Msg)
+			continue
 		}
-		fmt.Fprintf(&b, "  %s  %s\n", at, f.Msg)
+		fmt.Fprintf(&b, "  %d times  %s\n    %s", len(same), same[0].Msg, same[0].at())
+		for _, f := range same[1:min(len(same), maxFindings)] {
+			b.WriteString(", " + f.at())
+		}
+		if more := len(same) - maxFindings; more > 0 {
+			fmt.Fprintf(&b, " and %d more", more)
+		}
+		b.WriteString("\n")
 	}
 	if errs == 0 { // nothing recognized, or only warnings: the real reason may be in the tail
 		for _, l := range Tail(out) {
@@ -133,6 +144,34 @@ func Failure(name, cmd, seconds, root, out, rerun, log string) string {
 		fmt.Fprintf(&b, "Full output: %s\n", log)
 	}
 	return b.String()
+}
+
+func (f finding) at() string {
+	if f.Col != "" {
+		return f.File + ":" + f.Line + ":" + f.Col
+	}
+	return f.File + ":" + f.Line
+}
+
+// repeated puts together the findings with one message, such as a service that is off, and puts them
+// before the others of its kind.
+func repeated(fs []finding) (out [][]finding) {
+	same := map[finding][]finding{}
+	what := func(f finding) finding { return finding{Msg: f.Msg, Warning: f.Warning} }
+	for _, f := range fs {
+		same[what(f)] = append(same[what(f)], f)
+	}
+	for _, f := range fs {
+		if all := same[what(f)]; len(all) <= maxEqual {
+			out = append(out, []finding{f})
+		} else if all[0] == f {
+			out = append(out, all)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b []finding) int {
+		return cmp.Or(rank(a[0])-rank(b[0]), len(b)-len(a))
+	})
+	return out
 }
 
 func count(n int, what string) string {

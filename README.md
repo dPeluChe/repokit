@@ -3,7 +3,7 @@
 The checks every repo needs, installed once per machine. For people who work with coding agents
 in many repos.
 
-- **On every commit and push, in every repo:** no secrets, no `.env` files, no agent signatures.
+- **On every commit and push, in every repo:** no secrets, not even inside a `.zip`, no `.env` files, no agent signatures.
 - **In repos with a `.repokit.yml`:** your own lint, types and tests, when you say.
 - **One short output** for eslint, tsc, biome, oxlint, golangci-lint, go vet, ruff, mypy, clippy,
   shellcheck, swiftlint and swiftc, so an agent reads three lines and not three hundred.
@@ -19,7 +19,7 @@ Run again: repokit run lint
 Full output: /work/app/.git/repokit/lint.log
 ```
 
-When everything passes it is one line: `repokit ok: lint, typecheck in 6s`.
+When everything passes it is one line: `repokit ok: lint 2s, typecheck 4s (6s in total)`.
 
 ## Install
 
@@ -56,9 +56,9 @@ Then:
 |---|---|
 | `repokit run [check...]` | Runs the checks now |
 | `repokit gate [base]` | Reviews the whole branch: every rule and every check. It also says when the branch weakens a check, swallows an error or leaves fewer tests. For a PR, and for CI |
-| `repokit docs` | Links in the docs that are not there; as a note, paths and commands. It says how many it looked up |
+| `repokit docs` | Links in the docs that are not there; as a note, paths and commands. In a workspace it also looks in the repos cloned inside the root, and from them in the root. It says how many it looked up |
 | `repokit janitor` | Local branches and extra worktrees: which ones are already in the main branch, also after a squash if `gh` is logged in, and which ones could lose work. `--apply` deletes the branches in the first group, never a worktree |
-| `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one |
+| `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one. Also the archives, databases and backups in git |
 | `repokit status` | What is active here |
 | `repokit doctor --lint` | Plants a broken file of each kind (JavaScript family, Python, Go, Swift, shell) to prove your lint sees it; for the JavaScript family, also that some rule applies |
 

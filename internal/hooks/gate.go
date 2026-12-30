@@ -43,7 +43,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
-	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}})
+	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}}, h.here)
 	if len(files)+len(loose) == 0 {
 		h.note("branch", "nothing differs from "+base+": there was nothing for the rules to review", nil)
 	}
@@ -93,6 +93,13 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		}
 		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", endless)
 	}
+	if cfg.Enabled("data-files") {
+		data, err := h.newData(fork, loose)
+		if err != nil {
+			return err
+		}
+		h.found("data-files", holdsData, data)
+	}
 	if err := h.whole(cfg, fork, files); err != nil {
 		return err
 	}
@@ -105,7 +112,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		for _, c := range skip {
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, true) {
+		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, cfg.Parallel, true) {
 			failed = true
 		}
 	}
@@ -124,6 +131,27 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	}
 	fmt.Fprintln(h.Out, "PASS")
 	return nil
+}
+
+func (h Hook) here(files []string) ([]string, error) { return gitx.Here(h.Root, files) }
+
+// newData looks at each commit, not at the end: what a later one takes out stays in the history.
+func (h Hook) newData(fork string, loose []string) ([]string, error) {
+	added, err := gitx.Files(h.Root, "log", "-M", "--diff-filter=A", "--name-only", "--format=", "-z", fork+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	had, err := gitx.At(h.Root, "HEAD", loose)
+	if err != nil {
+		return nil, err
+	}
+	fresh := slices.DeleteFunc(slices.Clone(loose), func(f string) bool { return slices.Contains(had, f) })
+	before := func(f string) string {
+		commit, _ := gitx.Run(h.Root, "--literal-pathspecs", "log", "-1", "--format=%H", "--diff-filter=A", fork+"..HEAD", "--", f)
+		text, _ := gitx.Run(h.Root, "cat-file", "blob", commit+":"+f)
+		return text
+	}
+	return rules.DataFiles(h.Root, unique(append(added, fresh...)), before), nil
 }
 
 func (h Hook) ok(rule string) { fmt.Fprintf(h.Out, "ok   %s\n", rule) }
@@ -158,16 +186,25 @@ func (h Hook) uncommitted() ([]string, error) {
 		return nil, err
 	}
 	fresh, err := gitx.NewFiles(h.Root)
-	nested := func(f string) bool { return strings.HasSuffix(f, "/") } // a repo of its own
-	return append(changed, slices.DeleteFunc(fresh, nested)...), err
+	fresh = slices.DeleteFunc(fresh, func(f string) bool { return strings.HasSuffix(f, "/") }) // a repo of its own
+	var big []string
+	for _, f := range fresh {
+		if info, err := os.Lstat(filepath.Join(h.Root, f)); err == nil && info.Size() > gitx.MaxNewFile {
+			big = append(big, f)
+		}
+	}
+	if len(big) > 0 {
+		h.note("uncommitted", "new files over 1 MB are not read until you `git add` them", big)
+	}
+	return append(changed, fresh...), err
 }
 
 // guardLoose is the guard for what is not committed yet.
 func (h Hook) guardLoose(cfg *config.Config, files, env []string) error {
-	files = slices.DeleteFunc(slices.Clone(files), func(f string) bool {
-		_, err := os.Lstat(filepath.Join(h.Root, f))
-		return err != nil
-	})
+	files, err := h.here(files)
+	if err != nil {
+		return err
+	}
 	if len(files) == 0 {
 		return nil
 	}

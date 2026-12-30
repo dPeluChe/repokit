@@ -4,10 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const maxNewFile = 1 << 20
+// MaxNewFile is the size of the biggest file not added yet that a diff shows.
+const MaxNewFile = 1 << 20
 
 // WithNewFiles gives the environment for git commands that also see the files not added
 // yet. It works on a copy of the index and a folder of its own for new objects: neither
@@ -39,7 +41,7 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 	}
 	var fresh []string
 	for _, f := range files {
-		if info, err := os.Lstat(filepath.Join(root, f)); err == nil && !info.IsDir() && info.Size() <= maxNewFile {
+		if info, err := os.Lstat(filepath.Join(root, f)); err == nil && !info.IsDir() && info.Size() <= MaxNewFile {
 			fresh = append(fresh, f)
 		}
 	}
@@ -55,6 +57,36 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 // AllFiles are the ones git tracks and the ones it would.
 func AllFiles(root string) ([]string, error) {
 	return Files(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+}
+
+// Here are the files of a list that were not deleted. One that a sparse checkout leaves out was not.
+func Here(root string, files []string) ([]string, error) {
+	all, err := AllFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	gone, err := Files(root, "ls-files", "-z", "--deleted")
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(common(files, all), func(f string) bool { return slices.Contains(gone, f) }), nil
+}
+
+// At are the files of a list that a commit has.
+func At(root, commit string, files []string) ([]string, error) {
+	had, err := Files(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit)
+	if err != nil {
+		return nil, err
+	}
+	return common(files, had), nil
+}
+
+func common(files, in []string) []string {
+	slices.Sort(in)
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		_, ok := slices.BinarySearch(in, f)
+		return !ok
+	})
 }
 
 // NewFiles are the ones git does not track and does not ignore.

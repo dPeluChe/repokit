@@ -25,7 +25,10 @@ type Tree struct {
 	links map[int]bool   // symlinks: they are the reference, not the file
 
 	asked            bool // the first call to commands fills these
-	scripts, targets map[string]bool
+	scripts, targets []string
+
+	looked bool // the first call to Elsewhere fills others
+	others []string
 }
 
 func empty(root string) *Tree {
@@ -108,6 +111,12 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 
 // Borrowed is true for a path whose content is not this project's own work.
 func Borrowed(f string) bool { return vendor.MatchString(f) || fixture.MatchString(f) }
+
+// IsTest is true for a test and for what it reads.
+func IsTest(f string) bool { return tests.MatchString(f) }
+
+// Prose is true for a text that people and agents read, and no machine runs.
+func Prose(f string) bool { return doc.MatchString(f) }
 
 // Past is true for what tells the history of the project, or its list of tasks.
 func Past(f string) bool { return history.MatchString(f) || taskFile.MatchString(f) }
