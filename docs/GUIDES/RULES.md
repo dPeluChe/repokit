@@ -95,7 +95,7 @@ names built from parts, and the aliases `@/`, `~/` and `$lib/`. What it never re
 It reads names and does not run the project, so it can be wrong both ways. The list is for a person or
 an agent to decide on, and the command never fails. Go is judged by package, with what it takes in with
 `go:embed`; one that only the tests of others import is in use when its name says so, such as `testdb` or `mocks`. And Swift and Kotlin by the
-types they declare. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
+types they declare. In Rust, the modules a test declares are tests, except inside an inline `mod x { }`. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
 
 A generated file that quotes the repo, such as a digest for agents, would give broken links and make every

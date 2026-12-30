@@ -116,9 +116,10 @@ func TestOrphans(t *testing.T) {
 		"rust tests that load a real module, or one with the name of a lost file": {
 			files: map[string]string{
 				"Cargo.toml": "", "src/main.rs": "mod a;\n#[cfg(test)]\nmod a_tests;\n", "src/a.rs": "const Q: &str = include_str!(\"q.sql\");\n", "src/q.sql": "",
-				"src/a_tests.rs": "#[path = \"a.rs\"]\nmod again;\nmod real;\n", "src/a_tests/real.rs": "", "src/real.rs": "",
+				"src/a_tests.rs": "#[path = \"a.rs\"]\nmod again;\nmod real;\n// #[path = \"said.rs\"]\nmod inner {\n    #[path = \"helper.rs\"]\n    mod h;\n}\n", "src/a_tests/real.rs": "", "src/real.rs": "",
+				"src/said.rs": "", "src/helper.rs": "",
 			},
-			want: map[string]Why{"src/real.rs": NotCode},
+			want: map[string]Why{"src/real.rs": NotCode, "src/said.rs": NotCode, "src/helper.rs": NotCode},
 		},
 		"swift": {
 			files: map[string]string{

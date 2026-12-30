@@ -28,7 +28,8 @@ var (
 	pyImport  = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([^\n]+))`)
 	pyName    = regexp.MustCompile(`[\w.]+`)
 	rustMod   = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;`)
-	rustPath  = regexp.MustCompile(`#\[(?:cfg_attr\([^\]]*,\s*)?path\s*=\s*"([^"]+)"`)
+	// at the start of a line: the ones inside `mod x { }` are looked up in another folder
+	rustTop   = regexp.MustCompile(`(?m)^(?:#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]*\]\s*)*)?(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;`)
 	embed     = regexp.MustCompile(`(?m)^[ \t]*//go:embed[ \t]+(.+)`)
 	embedArg  = regexp.MustCompile("\"[^\"]+\"|`[^`]+`|\\S+")
 	scssUse   = regexp.MustCompile(`@(?:use|import|forward)\s+["']([^"']+)["']`)

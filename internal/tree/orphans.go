@@ -156,8 +156,10 @@ func (g *graph) rustTests() map[int]bool {
 		if !strings.HasSuffix(f, ".rs") {
 			continue
 		}
-		for _, m := range rustPath.FindAllStringSubmatch(g.text[i], -1) {
-			byPath[path.Join(path.Dir(f), m[1])] = true
+		for _, m := range rustTop.FindAllStringSubmatch(g.text[i], -1) {
+			if m[1] != "" {
+				byPath[path.Join(path.Dir(f), m[1])] = true
+			}
 		}
 		if tests.MatchString(f) {
 			next = append(next, i)
@@ -182,12 +184,13 @@ func (g *graph) rustTests() map[int]bool {
 		if byPath[g.Files[i]] {
 			beside, inside = inside, beside
 		}
-		for _, m := range rustPath.FindAllStringSubmatch(g.text[i], -1) {
-			add(path.Join(path.Dir(g.Files[i]), m[1]))
-		}
-		for _, m := range rustMod.FindAllStringSubmatch(g.text[i], -1) {
-			add(path.Join(inside, m[1]+".rs"), path.Join(inside, m[1], "mod.rs"),
-				path.Join(beside, m[1]+".rs"), path.Join(beside, m[1], "mod.rs"))
+		for _, m := range rustTop.FindAllStringSubmatch(g.text[i], -1) {
+			if m[1] != "" {
+				add(path.Join(path.Dir(g.Files[i]), m[1]))
+				continue
+			}
+			add(path.Join(inside, m[2]+".rs"), path.Join(inside, m[2], "mod.rs"),
+				path.Join(beside, m[2]+".rs"), path.Join(beside, m[2], "mod.rs"))
 		}
 	}
 	return found

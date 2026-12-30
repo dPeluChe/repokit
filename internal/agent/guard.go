@@ -92,8 +92,8 @@ const (
 	stopByPID = "Other sessions work on this machine: stop only the exact PID of a process you started."
 )
 
-// a second option after signal 0 changes the signal
-var signalZero = regexp.MustCompile(`^(-0|-[sn] ?0)( ([^-\s]\S*)?)*$`)
+// one target at most: any other word can be, or turn into, an option that changes the signal
+var signalZero = regexp.MustCompile(`^(-0|-[sn] ?0)( ([^-\s]\S*)?)?$`)
 
 // onlyAsks is true for signal 0, which tells if a process is there and does nothing to it. A
 // word with several values can be another signal, unless it is a PID that only the shell knows.
