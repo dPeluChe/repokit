@@ -98,6 +98,10 @@ an agent to decide on, and the command never fails. Go is judged by package, wit
 types they declare. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
 
+A generated file that quotes the repo, such as a digest for agents, would give broken links and make every
+file look used. Say so in `.gitattributes` with `docs/DIGEST.md linguist-generated`: `docs`, `orphans` and
+the gate leave out what it says, and GitHub folds it in a PR.
+
 ## What the agent is told
 
 `repokit install --agents` also makes repokit speak to Claude Code and Codex, in repos with a

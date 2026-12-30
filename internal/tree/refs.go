@@ -28,6 +28,7 @@ var (
 	pyImport  = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([^\n]+))`)
 	pyName    = regexp.MustCompile(`[\w.]+`)
 	rustMod   = regexp.MustCompile(`(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;`)
+	rustPath  = regexp.MustCompile(`#\[(?:cfg_attr\([^\]]*,\s*)?path\s*=\s*"([^"]+)"`)
 	embed     = regexp.MustCompile(`(?m)^[ \t]*//go:embed[ \t]+(.+)`)
 	embedArg  = regexp.MustCompile("\"[^\"]+\"|`[^`]+`|\\S+")
 	scssUse   = regexp.MustCompile(`@(?:use|import|forward)\s+["']([^"']+)["']`)
@@ -154,7 +155,7 @@ func (g *graph) scanAll() {
 
 // silent files name others and use none.
 func (g *graph) silent(f string) bool {
-	return lists.MatchString(f) || history.MatchString(f) || generated.MatchString(f) || taskFile.MatchString(f)
+	return g.made[f] || lists.MatchString(f) || history.MatchString(f) || generated.MatchString(f) || taskFile.MatchString(f)
 }
 
 // scan is what one file names.

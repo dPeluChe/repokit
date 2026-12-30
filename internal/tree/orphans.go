@@ -51,7 +51,7 @@ func Orphans(t *Tree, keep []string) Result {
 	for i, f := range t.Files {
 		kept := slices.ContainsFunc(keep, func(p string) bool { return config.Match(p, f) })
 		switch {
-		case kept || t.links[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
+		case kept || t.made[f] || t.links[i] || isRoot(f, projects) || isNuxt && nuxt.MatchString(f):
 			inUse[i] = true
 		case unknown.MatchString(f):
 			r.Unknown[path.Ext(f)]++
@@ -82,6 +82,9 @@ func Orphans(t *Tree, keep []string) Result {
 				next = append(next, to)
 			}
 		}
+	}
+	for i := range g.rustTests() {
+		judged[i] = false // after the walk: one with the name of a real module must not cut it
 	}
 	for i, f := range t.Files {
 		if judged[i] && !inUse[i] {
@@ -144,6 +147,36 @@ var (
 	forTests = regexp.MustCompile(`^(test|mock|fake|stub|fixture)|(test|mock|fake|stub|fixture)s?$`)
 	notTests = regexp.MustCompile(`^(latest|contest|attest|protest|testament|testimon)`)
 )
+
+// rustTests are the modules that a test declares: only the tests are built with them.
+func (g *graph) rustTests() map[int]bool {
+	found := map[int]bool{}
+	var next []int
+	for i, f := range g.Files {
+		if strings.HasSuffix(f, ".rs") && tests.MatchString(f) {
+			next = append(next, i)
+		}
+	}
+	for len(next) > 0 {
+		i := next[0]
+		next = next[1:]
+		dir, own := path.Dir(g.Files[i]), strings.TrimSuffix(path.Base(g.Files[i]), ".rs")
+		var names []string
+		for _, m := range rustPath.FindAllStringSubmatch(g.text[i], -1) {
+			names = append(names, m[1])
+		}
+		for _, m := range rustMod.FindAllStringSubmatch(g.text[i], -1) {
+			names = append(names, m[1]+".rs", m[1]+"/mod.rs", own+"/"+m[1]+".rs", own+"/"+m[1]+"/mod.rs")
+		}
+		for _, name := range names {
+			if to, ok := g.index[path.Join(dir, name)]; ok && !found[to] {
+				found[to] = true
+				next = append(next, to)
+			}
+		}
+	}
+	return found
+}
 
 // goPackages: the compiler takes a folder at a time, so a package is used or not as a whole.
 func (g *graph) goPackages() map[string]bool {

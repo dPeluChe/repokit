@@ -27,12 +27,14 @@ type Tree struct {
 	asked            bool // the first call to commands fills these
 	scripts, targets []string
 
+	made map[string]bool // git attributes call these generated
+
 	looked bool // the first call to Elsewhere fills others
 	others []string
 }
 
 func empty(root string) *Tree {
-	return &Tree{root: root, index: map[string]int{}, dirs: map[string]bool{".": true}, text: map[int]string{}, links: map[int]bool{}}
+	return &Tree{root: root, index: map[string]int{}, dirs: map[string]bool{".": true}, text: map[int]string{}, links: map[int]bool{}, made: map[string]bool{}}
 }
 
 func Read(root string) (*Tree, error) {
@@ -55,6 +57,14 @@ func Read(root string) (*Tree, error) {
 			}
 		}
 		t.add(f, string(b), link)
+	}
+	made, err := gitx.Files(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+		":(attr:linguist-generated)", ":(attr:linguist-generated=true)")
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range made {
+		t.made[f] = true
 	}
 	return t, nil
 }
@@ -96,6 +106,7 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 		}
 	}
 	old := empty(t.root)
+	old.made = t.made
 	for i, f := range changed {
 		if text, was := blobs[specs[i]]; was {
 			old.add(f, text, links[f])

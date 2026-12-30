@@ -255,3 +255,26 @@ func TestSkills(t *testing.T) {
 	link(filepath.Join(clone, "skills/gone"), ".claude/skills/gone")
 	b.fails([]string{"~/.claude/skills/gone  the link is broken"}, "repokit", "skills")
 }
+
+// A digest of the repo quotes the docs and names every file: nothing in it is a link or a use.
+func TestGeneratedDocs(t *testing.T) {
+	b := sandbox(t)
+	b.write("package.json", `{"main":"src/index.ts"}`)
+	b.write("src/index.ts", "")
+	b.write("src/old.css", "")
+	b.write("docs/REAL.md", "x\n")
+	b.commit("docs/DIGEST.md", "[x](OTHER.md) `docs/GONE.md` src/old.css\n", "x")
+	b.fails([]string{"FAIL docs  1 links", "docs/DIGEST.md:1  OTHER.md", "`linguist-generated` in .gitattributes"}, "repokit", "docs")
+	for _, attribute := range []string{"linguist-generated", "linguist-generated=true"} {
+		b.write(".gitattributes", "docs/DIGEST.md "+attribute+"\n")
+		b.silent(b.must("repokit", "docs"), "DIGEST")
+		out := b.must("repokit", "orphans")
+		b.says(out, "src/old.css")
+		b.silent(out, "DIGEST")
+	}
+	b.must("git", "switch", "-qc", "feat")
+	b.write("docs/DIGEST.md", "[y](ANOTHER.md)\n")
+	b.silent(b.must("repokit", "gate", "main"), "ANOTHER")
+	b.write(".gitattributes", "docs/DIGEST.md -linguist-generated\n")
+	b.says(b.must("repokit", "gate", "main"), "ANOTHER.md")
+}

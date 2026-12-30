@@ -79,7 +79,7 @@ func judge(c call, p Place) verdict {
 	case "pkill", "killall":
 		return stop(path.Base(c.args[0])+" stops processes by name", stopByPID)
 	case "kill":
-		if c.found || slices.ContainsFunc(c.sub, finder.MatchString) {
+		if !onlyAsks(args) && (c.found || slices.ContainsFunc(c.sub, finder.MatchString)) {
 			return stop("kill with a list of processes found by name or port", stopByPID)
 		}
 	}
@@ -90,6 +90,14 @@ const (
 	keepHooks = "Let the hooks run and fix what they report. If a hook is wrong, say so; do not go around it."
 	stopByPID = "Other sessions work on this machine: stop only the exact PID of a process you started."
 )
+
+// onlyAsks is true for signal 0, which tells if a process is there and does nothing to it.
+func onlyAsks(kill []string) bool {
+	if len(kill) == 0 {
+		return false
+	}
+	return kill[0] == "-0" || option(kill[:min(len(kill), 2)], "-s", "-n") == "0"
+}
 
 // subcommand drops the options before a subcommand; the ones in values take the next word.
 func subcommand(args []string, values ...string) []string {

@@ -78,7 +78,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 	}
 	for i, f := range t.Files {
 		text, ok := t.text[i]
-		if !ok || !markdown.MatchString(f) || history.MatchString(f) || vendor.MatchString(f) || fixture.MatchString(f) {
+		if !ok || t.made[f] || !markdown.MatchString(f) || history.MatchString(f) || vendor.MatchString(f) || fixture.MatchString(f) {
 			continue
 		}
 		seen.Docs++

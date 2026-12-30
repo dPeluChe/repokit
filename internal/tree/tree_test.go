@@ -106,6 +106,19 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"internal/b/b.go": Nobody, "internal/c/c.go": NotCode, "internal/latest/l.go": NotCode, "internal/attestation/a.go": NotCode, "r/src/lost.rs": Nobody},
 		},
+		"rust modules of a test": {
+			files: map[string]string{
+				"Cargo.toml": "", "src/main.rs": "mod a;\n#[cfg(test)]\n#[path = \"main_tests.rs\"]\nmod tests;\n", "src/a.rs": "", "README.md": "src/order.rs src/lost.rs\n",
+				"src/main_tests.rs": "#[path = \"order.rs\"]\nmod by_order;\nmod helpers;\nmod more;\n", "src/order.rs": "", "src/helpers.rs": "mod deep;\n", "src/helpers/deep.rs": "", "src/main_tests/more.rs": "", "src/lost.rs": "",
+			},
+			want: map[string]Why{"src/lost.rs": NotCode},
+		},
+		"a rust test module with the name of a real one": {
+			files: map[string]string{
+				"Cargo.toml": "", "src/main.rs": "mod a;\n#[cfg(test)]\nmod a_tests;\n", "src/a.rs": "const Q: &str = include_str!(\"q.sql\");\n", "src/q.sql": "",
+				"src/a_tests.rs": "mod a;\n", "src/a_tests/a.rs": "",
+			},
+		},
 		"swift": {
 			files: map[string]string{
 				"Package.swift": "", "Sources/App.swift": "@main struct App { let v = Home() }",
