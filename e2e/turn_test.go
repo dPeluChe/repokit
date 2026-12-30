@@ -38,6 +38,25 @@ func TestHeavyChecksTakeTurns(t *testing.T) {
 	b.silent(b.must("repokit", "run", "all"), "wait")
 }
 
+// The check that starts it is not heavy, so nobody has the turn yet.
+func TestAHeavyCheckWaitsUnderALightOne(t *testing.T) {
+	b := sandbox(t)
+	b.env = append(b.env, "CI=")
+	log := filepath.Join(b.home, "log")
+	b.write(".repokit.yml", "checks:\n  all: repokit run build\n  build: {run: echo in >> "+log+"; sleep 1; echo out >> "+log+", heavy: true}\npush: []\n")
+	first := make(chan string)
+	go func() {
+		out, _ := b.run("repokit", "run", "all")
+		first <- out
+	}()
+	waitFor(t, log, "in")
+	b.must("repokit", "run", "all")
+	<-first
+	if got, _ := os.ReadFile(log); string(got) != "in\nout\nin\nout\n" {
+		t.Errorf("they ran at the same time:\n%s", got)
+	}
+}
+
 func TestATurnEndsWithItsProcess(t *testing.T) {
 	b := sandbox(t)
 	b.env = append(b.env, "CI=")

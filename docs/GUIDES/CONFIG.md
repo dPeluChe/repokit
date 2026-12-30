@@ -46,8 +46,8 @@ they can break or save a check.
 
 Two or more builds at the same time take longer than one after the other: with four, a `cargo` build
 went from 44 to 172 seconds. A check with `heavy: true` waits while another heavy one runs for the same person on
-the machine, in any repo or session, and says which one it waits for. The turn ends with the process, also when
-somebody stops it. In CI nobody waits. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
+the machine, in any repo or session, and says which one it waits for. The turn ends when repokit does, also when
+somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
 
 ## A root with several projects
 

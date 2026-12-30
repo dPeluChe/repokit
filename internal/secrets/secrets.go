@@ -155,16 +155,35 @@ func Text(path, content string) (rule string, err error) {
 	if err != nil {
 		return "", err
 	}
+	top, path := inRepo(path)
 	if rule = inText(cfg, path, content); rule != "" || content == "" {
 		return rule, nil
 	}
-	for _, extra := range extraConfigs(gitx.Top(filepath.Dir(path))) {
-		found, err := another("", Diff{Stdin: content}, []string{PassCommand, extra, asText, path})
+	for _, extra := range extraConfigs(top) {
+		found, err := another(top, Diff{Stdin: content}, []string{PassCommand, extra, asText, path})
 		if err == nil && len(found) > 0 { // a config that does not load stops the commit, not the edit that repairs it
 			return found[0].Rule, nil
 		}
 	}
 	return "", nil
+}
+
+// inRepo is the top of the repo of a file, and its name from there: the one a commit scans, and the one
+// that the paths of a config mean.
+func inRepo(path string) (top, name string) {
+	top = gitx.Top(filepath.Dir(path))
+	for dir := filepath.Dir(path); top != "" && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue // a folder that is not there yet
+		}
+		rest, _ := filepath.Rel(dir, path)
+		if name, err := filepath.Rel(top, filepath.Join(real, rest)); err == nil && filepath.IsLocal(name) {
+			return top, filepath.ToSlash(name)
+		}
+		break
+	}
+	return top, path
 }
 
 func inText(cfg config.Config, path, content string) string {

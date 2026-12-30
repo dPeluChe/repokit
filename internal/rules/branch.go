@@ -26,12 +26,14 @@ func changes(root, since string, env []string) (string, error) {
 // false when the project has the rule off, and had it off at the fork: no change turns off its own review.
 func Weaker(root, version string, cfg *config.Config, fork, diff string) (found []Lowered, on bool) {
 	var old *config.Config
+	on = cfg.Enabled("lowered-bar")
 	if strings.Contains(diff, config.File) {
 		if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
-			old, _ = config.Parse([]byte(before), version) // one this version cannot read has nothing to compare
+			old, err = config.Parse([]byte(before), version)
+			on = on || err != nil || old.Enabled("lowered-bar") // nobody can say that one we cannot read had it off
 		}
 	}
-	if !cfg.Enabled("lowered-bar") && (old == nil || !old.Enabled("lowered-bar")) {
+	if !on {
 		return nil, false
 	}
 	return append(Bar(diff), ConfigWeakened(old, cfg)...), true

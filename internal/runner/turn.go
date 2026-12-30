@@ -11,6 +11,9 @@ import (
 // inTurn tells a repokit that a check starts that it must not wait for the check that started it.
 const inTurn = "REPOKIT_IN_TURN"
 
+// longest is the most a check waits: one that started repokit with a clean environment would wait for itself.
+const longest = 30 * time.Minute
+
 // turn waits until no other heavy check runs for this person on this machine. Two builds at a time
 // take longer than one after the other. Without a lock the check runs as always.
 func turn(w io.Writer, root, name string) (done func()) {
@@ -30,13 +33,17 @@ func turn(w io.Writer, root, name string) (done func()) {
 	if err != nil {
 		return nothing
 	}
-	if !lock(f, false) {
+	if !lock(f) {
 		who, _ := os.ReadFile(f.Name())
 		start := time.Now()
 		fmt.Fprintf(w, "wait %s  another heavy check is running: %s\n", name, who)
-		if !lock(f, true) {
-			_ = f.Close()
-			return nothing
+		for !lock(f) {
+			if time.Since(start) > longest {
+				_ = f.Close()
+				fmt.Fprintf(w, "wait %s  it runs now: the other one has not ended in %s\n", name, seconds(start))
+				return nothing
+			}
+			time.Sleep(200 * time.Millisecond)
 		}
 		fmt.Fprintf(w, "wait %s  its turn came after %s\n", name, seconds(start))
 	}

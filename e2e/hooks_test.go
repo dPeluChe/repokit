@@ -72,6 +72,20 @@ func TestRepoAndMachineSecretRules(t *testing.T) {
 	if stopped, out := b.writes("new.txt", "zz_12 dpat_<your-token>"); stopped {
 		t.Errorf("stopped for nothing: %s", out)
 	}
+	// and the paths of the config mean the same: from the top of the repo, wherever the agent stands
+	b.write("base.toml", rule("base", "xx_[0-9]{6}"))
+	b.write(".gitleaks.toml", "[extend]\npath = \"base.toml\"\n[[rules]]\nid = \"ours\"\nregex = 'zz_[0-9]{6}'\npath = '^config/'\n[allowlist]\npaths = ['^fixtures/']\n")
+	for file, want := range map[string]bool{"config/a": true, "new/config/a": false, "fixtures/a": false} {
+		if stopped, out := b.writes(file, "zz_123456"); stopped != want {
+			t.Errorf("zz in %s: stopped is %v\n%s", file, stopped, out)
+		}
+	}
+	if stopped, _ := b.writes("a", "xx_123456"); !stopped {
+		t.Error("the base config was not read")
+	}
+	if stopped, _ := b.writes("fixtures/a", "xx_123456"); stopped {
+		t.Error("the commit takes this file")
+	}
 	b.write(".gitleaks.toml", "[[rules")
 	if stopped, out := b.writes(".gitleaks.toml", rule("ours", "zz_[0-9]{6}")); stopped {
 		t.Errorf("nobody can repair the config: %s", out)

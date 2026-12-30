@@ -211,6 +211,12 @@ func TestStopSeesAWeakerTest(t *testing.T) {
 	b.ran("npm run lint")
 	b.must("repokit", "trust")
 	b.says(b.tell("Stop", nil), "a check got weaker", "rule lowered-bar turned off")
+
+	b.bash("edit") // the new command is not approved: it is not run, and it is said
+	b.write(".repokit.yml", strings.Replace(b.read(".repokit.yml"), "npm run lint", "true", 1))
+	out = b.tell("Stop", nil)
+	b.says(out, "a check got weaker", "check lint changed")
+	b.silent(out, "has not passed")
 }
 
 func TestPushAlwaysRunsItsChecks(t *testing.T) {

@@ -14,9 +14,15 @@ var wrappers = map[string]string{
 }
 
 var (
-	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file"}
+	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--input", "--output", "--error"}
 	launchers     = []string{"err", "proxy", "run", "raw", "diff", "benchmark"}
 )
+
+// takesNext: `-t 60` and `-it 60` take the next word, `-t60` and `-oL` have it inside.
+func takesNext(option, values string) bool {
+	at := strings.IndexAny(option, values)
+	return at > 0 && at == len(option)-1 && option[1] != '-'
+}
 
 // unwrap finds the real command in `env A=1 git ...`, `xargs git ...`, `timeout 20 git ...`.
 func unwrap(k call) call {
@@ -35,7 +41,7 @@ func unwrap(k call) call {
 				return call{env: k.env}
 			case a[0] != '-':
 				k.env = append(k.env, a)
-			case len(rest) > 0 && (len(a) == 2 && strings.Contains(values, a[1:]) || slices.Contains(wrapperValues, a)):
+			case len(rest) > 0 && (takesNext(a, values) || slices.Contains(wrapperValues, a)):
 				rest = rest[1:]
 			}
 		}
@@ -48,7 +54,7 @@ func unwrap(k call) call {
 		if name == "xargs" {
 			k.found = true // its arguments come from another command
 		}
-		k.args, k.other = rest, k.other || name != "command"
+		k.args = rest
 	}
 	return k
 }

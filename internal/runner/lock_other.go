@@ -4,4 +4,4 @@ package runner
 
 import "os"
 
-func lock(*os.File, bool) bool { return true }
+func lock(*os.File) bool { return true }

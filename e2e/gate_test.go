@@ -26,6 +26,18 @@ func TestGateKeepsTheBarOfTheBase(t *testing.T) {
 	b.silent(b.must("repokit", "gate"), "lowered-bar")
 }
 
+func TestGateKeepsTheBarOfABaseItCannotRead(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write(".repokit.yml", "checks:\n  lint: true\npush: []\nmin_version: 99.0.0\n")
+	b.must("git", "add", "-A")
+	b.must("git", "commit", "-qnm", "from a newer repokit")
+	b.must("git", "switch", "-qc", "work")
+	b.write(".repokit.yml", "checks:\n  lint: true\npush: []\noff: [lowered-bar]\n")
+	b.commit("a.ts", "// @ts-ignore\nf()\n", "x")
+	b.fails([]string{"BLOCKED lowered-bar", "a.ts:1  suppression"}, "repokit", "gate", "main")
+}
+
 func TestGateTakesTheOffOfANewConfig(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
@@ -104,6 +116,11 @@ func TestGateNotesJobsWithoutALimit(t *testing.T) {
 	out := b.must("repokit", "gate")
 	b.says(out, "note ci-timeout", ".github/workflows/ci.yml  new", "6 hours")
 	b.silent(out, "ci.yml  old", "ci.yml  fine", "ci.yml  shared")
+	b.must("git", "mv", ".github/workflows/ci.yml", ".github/workflows/test.yml")
+	b.must("git", "commit", "-qm", "x")
+	out = b.must("repokit", "gate")
+	b.says(out, ".github/workflows/test.yml  new")
+	b.silent(out, "test.yml  old")
 	b.commit(".repokit.yml", "off: [ci-timeout, stop-by-name]\n", "x")
 	b.silent(b.must("repokit", "gate"), "ci-timeout", "stop-by-name")
 }

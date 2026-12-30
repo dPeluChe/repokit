@@ -20,20 +20,24 @@ import (
 const Finders = "pgrep|pidof|lsof|fuser|ps"
 
 var (
-	scriptPath = regexp.MustCompile(`(^|/)(package\.json|[^/]*Makefile|[Jj]ustfile|Taskfile\.ya?ml)$|\.(mk|sh|bash|zsh)$|(^|/)(scripts|bin)/[^/.]+$`)
+	scriptPath = regexp.MustCompile(`(^|/)(package\.json|[^/]*[Mm]akefile|[Jj]ustfile|Taskfile\.ya?ml)$|\.(mk|sh|bash|zsh)$|(^|/)(scripts|bin)/[^/.]+$`)
 	workflow   = regexp.MustCompile(`^\.github/workflows/[^/]+\.ya?ml$`)
 
-	// `pkill -P` stops the children of one process and `pkill -F` the one of a PID file: those are its own
-	byName   = regexp.MustCompile(`(^|[;&|({"'` + "`" + `]|\b(then|do|else|sudo|exec|xargs)\s)\s*[@-]*(pkill\s+(-[^PF\s]\S*\s+)*[^-\s]|killall\s|fuser\s+(-\S*k)|(npx|bunx|pnpm dlx)\s+(-y\s+)?kill-port\b|kill-port\s)`)
-	byPort   = regexp.MustCompile(`\b(` + Finders + `)\b.*\|.*\bkill\b|\bkill\b[^;|]*(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b`)
-	aComment = regexp.MustCompile(`^\s*(#|//)|^\s*[@-]*(echo|printf)\b[^;&|]*$`)
+	// by its parent, its group or a PID file: those are its own, and `kill -0` only asks
+	own      = regexp.MustCompile(`\b(pkill|pgrep)\s+(-\S+\s+)*(-[PFg]|--(parent|pidfile|pgroup))\b|\bkill\s+-0\b`)
+	byName   = regexp.MustCompile(`(^|[;&|(){"'` + "`" + `]|\b(then|do|else|if|while|until|sudo|exec|xargs|timeout|cmd:)(\s+(-\S+|\d\S*))*\s)\s*[@!-]*\s*(pkill\s|killall\s|fuser\s+(-\S*k)|((npx|bunx|yarn|pnpm)\s+((dlx|exec|-\S+)\s+)*)?kill-port\s)`)
+	byPort   = regexp.MustCompile(`\b(` + Finders + `)\b(([^|;&]|>&)+\|)+[^|;&]*\bkill\b|\bkill\b[^;|]*(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b|(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b.*[;&]\s*(do\s+)?kill\b`)
+	aComment = regexp.MustCompile(`^\s*(#|//)|^\s*[@-]*(echo|printf)\b([^;&|(` + "`" + `]*|\s*("[^"$` + "`" + `]*"|'[^']*')\s*(>&2)?)$`)
 )
 
 // StopsByName lists the lines that a change adds to a script and that stop whatever has a name or a
 // port: on a machine with more than one session, that is somebody else's work too.
 func StopsByName(diff string) (out []string) {
 	for l := range newLines(diff) {
-		if scriptPath.MatchString(l.File) && !testPath.MatchString(l.File) && !aComment.MatchString(l.Text) && (byName.MatchString(l.Text) || byPort.MatchString(l.Text)) {
+		if !scriptPath.MatchString(l.File) || testPath.MatchString(l.File) || aComment.MatchString(l.Text) {
+			continue
+		}
+		if text := own.ReplaceAllString(l.Text, "own"); byName.MatchString(text) || byPort.MatchString(text) {
 			out = append(out, fmt.Sprintf("%s:%d  %s", l.File, l.Line, short(l.Text)))
 		}
 	}
@@ -43,11 +47,19 @@ func StopsByName(diff string) (out []string) {
 // Endless lists the CI jobs that are new since fork and have no time limit.
 func Endless(root, fork string, files []string) (out []string, err error) {
 	files, before, err := atFork(root, fork, files, workflow.MatchString)
+	was, now := map[string]map[string]bool{}, map[string]map[string]bool{}
+	moved := map[string]bool{} // the jobs of a file that is gone: they may be in one with a new name
 	for _, f := range files {
-		b, _ := os.ReadFile(filepath.Join(root, f)) // a deleted file has no jobs
-		was, now := jobs(before[f]), jobs(string(b))
-		for _, name := range slices.Sorted(maps.Keys(now)) {
-			if _, old := was[name]; !old && now[name] {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		if was[f], now[f] = jobs(before[f]), jobs(string(b)); err != nil {
+			maps.Copy(moved, was[f])
+		}
+	}
+	for _, f := range files {
+		for _, name := range slices.Sorted(maps.Keys(now[f])) {
+			_, old := was[f][name]
+			_, renamed := moved[name]
+			if !old && !renamed && now[f][name] {
 				out = append(out, f+"  "+name)
 			}
 		}

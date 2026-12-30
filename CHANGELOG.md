@@ -4,7 +4,7 @@
 
 - `repokit janitor` gives the same answer inside a git alias or a hook, where git points its variables at one
   worktree. It could miss staged files in a worktree whose folder is gone.
-- A branch cannot turn `lowered-bar` off for itself: it could do so in `.repokit.yml` and pass `repokit gate` without a word. The end of an agent's turn does the same.
+- A branch cannot turn `lowered-bar` off for itself: it could do so in `.repokit.yml` and pass `repokit gate` without a word. The end of an agent's turn says it too, also when the checks changed with it.
 - `lowered-bar` and `swallowed-errors` also read the files that a `.gitattributes` calls binary.
 - Secrets: `dpat_` tokens are known, and the guard uses the rules of `.gitleaks.toml` and of
   `~/.config/repokit/gitleaks.toml` when an agent writes a file, not only on commit. The gate names the lines a branch adds to `.gitleaksignore`.
@@ -13,7 +13,7 @@
   a new CI job without a time limit. `off` takes both.
 - A check with `heavy: true` waits for its turn: one at a time on the machine, in any repo or session.
 - `repokit docs` puts first the paths and commands that are wrong in `CLAUDE.md` and `AGENTS.md`, and no longer says ok when there was nothing to look up.
-- The guard no longer fails with "index out of range" on a command that goes on after a function that always exits, reads
+- The guard no longer fails with "index out of range" on a command that goes on after a function that always exits, and reads
   what `caffeinate`, `stdbuf`, `gtimeout` and `doas` launch, and names `repokit janitor --apply` when it stops a `git branch -D`.
 
 ## 0.2.5 (2026-12-24)

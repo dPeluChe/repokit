@@ -43,11 +43,13 @@ func either[T comparable](a, b []T) []T {
 
 // join is where we stand after one of two ways, not knowing which.
 func join(a, b state) state {
+	// when both ways left, the one that was somewhere still says where: what follows is read all the
+	// same, because only the shell knows for sure that it does not run
+	if a.over && (!b.over || len(a.dirs) == 0) {
+		return b
+	}
 	if b.over {
 		return a
-	}
-	if a.over {
-		return b
 	}
 	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), stack: byPlace(a.stack, b.stack), args: byPlace(a.args, b.args),
 		vars: map[string][]string{}, funcs: maps.Clone(a.funcs)}
@@ -130,17 +132,13 @@ func (p *parser) builtin(k call) {
 		}
 		p.args = p.args[min(max(n, 0), len(p.args)):]
 	case "return":
-		if len(p.running) > 0 { // elsewhere bash complains and goes on
-			p.back = join(p.back, p.fork())
-			p.over = true
-		}
+		p.back = join(p.back, p.fork())
+		p.over = true
 	case "break", "continue":
-		if p.loops > 0 {
-			p.broke = join(p.broke, p.fork())
-			p.over = true
-		}
+		p.broke = join(p.broke, p.fork())
+		p.over = true
 	case "exit":
-		p.over = !k.other
+		p.over = true
 	}
 	if name == "cd" || name == "pushd" || name == "popd" {
 		p.prev = was

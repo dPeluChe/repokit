@@ -21,7 +21,6 @@ type call struct {
 	// an argument is a variable that holds processes found by name or port
 	found bool
 	off   bool     // it carries the way out
-	other bool     // another program launches it: `sudo exit` leaves nothing
 	dirs  []string // where it may run; "" is a folder only the shell knows
 }
 
@@ -65,7 +64,6 @@ type parser struct {
 	broke   state // where a `break` or `continue` left the loop we are in
 	back    state // where a `return` left the function we are in
 	local   map[string]bool
-	loops   int // we are in, inside the function we are in
 	place   Place
 	calls   []call
 	in      *script
@@ -190,10 +188,6 @@ func (p *parser) visit(n syntax.Node) bool {
 		}
 		return false
 	case *syntax.IfClause:
-		if len(n.Cond) == 0 { // the parser writes `else` as an if with no condition
-			p.stmts(n.Then)
-			return false
-		}
 		p.stmts(n.Cond)
 		no := p.fork()
 		p.stmts(n.Then)
@@ -261,21 +255,18 @@ func (p *parser) turns(n *syntax.ForClause) {
 	}
 	outer := p.broke
 	p.broke = nowhere()
-	p.loops++
 	for _, values := range turns {
 		p.vars[it.Name.Value] = values
 		p.stmts(n.Do)
 		p.state = join(p.state, p.broke)
 	}
 	p.broke = outer
-	p.loops--
 }
 
 // loop reads a body until another turn brings nothing new; past a few turns the folder is unknown.
 func (p *parser) loop(cond, do []*syntax.Stmt) {
 	outer := p.broke
 	p.broke = nowhere()
-	p.loops++
 	after := p.fork()
 	settled := false
 	for turn := 0; turn < 3 && !settled; turn++ {
@@ -291,13 +282,9 @@ func (p *parser) loop(cond, do []*syntax.Stmt) {
 		p.dirs = append(slices.Clip(p.dirs), unknown)
 	}
 	p.broke = outer
-	p.loops--
 }
 
 func (p *parser) stmt(n *syntax.Stmt) bool {
-	if p.over {
-		return false
-	}
 	if p.steps++; p.steps > maxSteps {
 		p.lost = true
 		return false
@@ -336,9 +323,6 @@ type failure struct {
 
 // try runs a list as if everything went well, and returns how it can go wrong.
 func (p *parser) try(n *syntax.Stmt) []failure {
-	if p.over {
-		return []failure{{p.fork(), false}}
-	}
 	c, ok := n.Cmd.(*syntax.BinaryCmd)
 	switch {
 	case ok && c.Op == syntax.AndStmt:
@@ -420,13 +404,13 @@ func (p *parser) run(funcs []function, args [][]string) {
 		return
 	}
 	p.depth++
-	before, broke, back, local, loops := p.fork(), p.broke, p.back, p.local, p.loops
+	before, broke, back, local := p.fork(), p.broke, p.back, p.local
 	after := nowhere()
 	for _, f := range funcs {
 		p.state = before.fork()
 		if !p.running[f.body] {
 			p.running[f.body] = true
-			p.args, p.back, p.local, p.loops = args, nowhere(), map[string]bool{}, 0
+			p.args, p.back, p.local = args, nowhere(), map[string]bool{}
 			p.within(f.in, f.body)
 			delete(p.running, f.body)
 			p.state = join(p.state, p.back)
@@ -435,7 +419,7 @@ func (p *parser) run(funcs []function, args [][]string) {
 		}
 		after = join(after, p.state)
 	}
-	p.state, p.broke, p.back, p.local, p.loops = after, broke, back, local, loops
+	p.state, p.broke, p.back, p.local = after, broke, back, local
 	p.depth--
 }
 

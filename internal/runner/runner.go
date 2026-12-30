@@ -6,6 +6,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,18 +25,21 @@ func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 		return true
 	}
 	before, snapErr := gitx.Tree(root)
-	env := append(gitx.CleanEnv(root), "NO_COLOR=1", inTurn+"=1")
+	env := append(gitx.CleanEnv(root), "NO_COLOR=1")
 	start := time.Now()
 	var passed []config.Check
 	ok, hinted := true, false
 	for _, c := range checks {
 		done := func() {}
-		if c.Heavy {
-			done = turn(w, root, c.Name)
-		}
-		t := time.Now()
 		cmd := exec.Command("sh", "-c", c.Cmd)
 		cmd.Dir, cmd.Env = root, env
+		if c.Heavy {
+			asked := time.Now()
+			done = turn(w, root, c.Name)
+			start = start.Add(time.Since(asked)) // waiting is not what the checks take
+			cmd.Env = append(slices.Clip(env), inTurn+"=1")
+		}
+		t := time.Now()
 		out, err := cmd.CombinedOutput()
 		done()
 		if err == nil {
