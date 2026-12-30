@@ -148,6 +148,10 @@ func TestMoved(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
+	rust := diffOf("a_test.rs", "-#[test]") + diffOf("n_test.rs", "+#[test]", "+#[test]") + goneOf("z_test.rs", "-#[test]", "-#[test]")
+	if n, where := FewerTests(rust); n != 1 || len(where) != 1 || where[0] != "a_test.rs  1 fewer" {
+		t.Errorf("a deleted file takes its copies first: %d %v", n, where)
+	}
 	if n, where := FewerTests(gone + diffOf("b_test.go", "+func TestA(t *testing.T) {") + diffOf("c_test.go", "-func TestC(t *testing.T) {")); n != 1 || len(where) != 1 || where[0] != "c_test.go  1 fewer" {
 		t.Errorf("fewer tests: %d %v", n, where)
 	}

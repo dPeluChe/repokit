@@ -63,7 +63,7 @@ const lostAssertions = 3 // fewer is a refactor
 
 // Bar reads a -U0 diff for the quiet ways a check gets weaker.
 func Bar(diff string) []Lowered {
-	b := bar{was: map[string]int{}, asserts: tally{}, gone: map[string]bool{}}
+	b := bar{was: map[string]int{}, asserts: newTally()}
 	b.endHunk()
 	old := ""
 	for l := range strings.SplitSeq(diff, "\n") {
@@ -92,8 +92,8 @@ func Bar(diff string) []Lowered {
 		b.was[l.Kind+l.Text]--
 		return b.was[l.Kind+l.Text] >= 0
 	})
-	for f, n := range b.asserts.perFile(b.gone) {
-		if n >= lostAssertions && !b.gone[f] {
+	for f, n := range b.asserts.perFile() {
+		if n >= lostAssertions && !b.asserts.gone[f] {
 			b.found = append(b.found, Lowered{"assertions-lost", f, fmt.Sprintf("%d assertion lines fewer", n), 0})
 		}
 	}
@@ -113,7 +113,6 @@ type bar struct {
 	warnGone, warnNew bool
 	was               map[string]int // what the removed lines already did to get past a check
 	asserts           tally
-	gone              map[string]bool // deleted test files
 }
 
 func (b *bar) open(file, old string) {
@@ -124,7 +123,7 @@ func (b *bar) open(file, old string) {
 	}
 	b.gate, b.test, b.doc = gatePath.MatchString(b.file), testPath.MatchString(b.file), docPath.MatchString(b.file)
 	if gone && b.test { // also when its tests moved: no list of ways to declare a test is complete
-		b.gone[old] = true
+		b.asserts.gone[old] = true
 		b.found = append(b.found, Lowered{"test-deleted", old, "the whole test file is gone", 0})
 	}
 	if b.doc && !b.gate {
@@ -223,26 +222,31 @@ func (b *bar) added(s string) {
 }
 
 // tally is how many fewer there are of each line in each file.
-type tally map[string]map[string]int
+type tally struct {
+	lines map[string]map[string]int
+	gone  map[string]bool // the deleted files
+}
+
+func newTally() tally { return tally{map[string]map[string]int{}, map[string]bool{}} }
 
 func (t tally) add(file, line string, fewer int) {
 	line = strings.TrimSpace(line)
-	if t[line] == nil {
-		t[line] = map[string]int{}
+	if t.lines[line] == nil {
+		t.lines[line] = map[string]int{}
 	}
-	t[line][file] += fewer
+	t.lines[line][file] += fewer
 }
 
 // perFile leaves out the lines that only moved to another file: file-size asks for that split.
 // With fewer copies than losses, the files that are gone take them first and the one that lost most
 // takes them last: that is the one to name.
-func (t tally) perFile(gone map[string]bool) map[string]int {
+func (t tally) perFile() map[string]int {
 	lost := t.sum()
-	for f := range gone {
+	for f := range t.gone {
 		lost[f] = math.MinInt
 	}
 	order := func(x, y string) int { return cmp.Or(cmp.Compare(lost[x], lost[y]), cmp.Compare(x, y)) }
-	for _, in := range t {
+	for _, in := range t.lines {
 		files := slices.SortedFunc(maps.Keys(in), order)
 		for _, from := range files {
 			for _, to := range files {
@@ -258,7 +262,7 @@ func (t tally) perFile(gone map[string]bool) map[string]int {
 
 func (t tally) sum() map[string]int {
 	all := map[string]int{}
-	for _, in := range t {
+	for _, in := range t.lines {
 		for f, n := range in {
 			all[f] += n
 		}
@@ -326,7 +330,7 @@ func testStart(file string) *regexp.Regexp {
 
 // FewerTests says when a branch leaves fewer tests than it found, and where they were.
 func FewerTests(diff string) (gone int, where []string) {
-	starts, file := tally{}, ""
+	starts, file := newTally(), ""
 	var start *regexp.Regexp
 	for l := range strings.SplitSeq(diff, "\n") {
 		switch {
@@ -334,6 +338,8 @@ func FewerTests(diff string) (gone int, where []string) {
 			if name := strings.TrimSuffix(l[4:], "\t"); name != "/dev/null" {
 				file = name[min(2, len(name)):] // a/ or b/
 				start = testStart(file)
+			} else if l[0] == '+' {
+				starts.gone[file] = true
 			}
 		case l == "" || start == nil || !start.MatchString(l[1:]):
 		case l[0] == '-':
@@ -342,7 +348,7 @@ func FewerTests(diff string) (gone int, where []string) {
 			starts.add(file, l[1:], -1)
 		}
 	}
-	for f, n := range starts.perFile(nil) {
+	for f, n := range starts.perFile() {
 		gone += n
 		if n > 0 {
 			where = append(where, fmt.Sprintf("%s  %d fewer", f, n))
