@@ -86,6 +86,19 @@ func TestRepoAndMachineSecretRules(t *testing.T) {
 	if stopped, _ := b.writes("fixtures/a", "xx_123456"); stopped {
 		t.Error("the commit takes this file")
 	}
+	b.write(".gitleaks.toml", rule("ours", "zz_[0-9]{6}"))
+	b.write("sub/a", "")
+	below := *b
+	below.dir = filepath.Join(b.dir, "sub")
+	if out, err := below.run("repokit", "feedback", "it said zz_123456"); err == nil {
+		t.Errorf("feedback from a subfolder kept a secret: %s", out)
+	}
+	if err := os.Symlink(filepath.Join(b.dir, "sub"), filepath.Join(b.home, "back")); err != nil {
+		t.Fatal(err)
+	}
+	if stopped, out := b.writes("../back/new", "zz_123456"); !stopped {
+		t.Errorf("a link into the repo missed its rules: %s", out)
+	}
 	b.write(".gitleaks.toml", "[[rules")
 	if stopped, out := b.writes(".gitleaks.toml", rule("ours", "zz_[0-9]{6}")); stopped {
 		t.Errorf("nobody can repair the config: %s", out)

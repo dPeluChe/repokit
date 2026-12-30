@@ -23,10 +23,10 @@ var (
 	scriptPath = regexp.MustCompile(`(^|/)(package\.json|[^/]*[Mm]akefile|[Jj]ustfile|Taskfile\.ya?ml)$|\.(mk|sh|bash|zsh)$|(^|/)(scripts|bin)/[^/.]+$`)
 	workflow   = regexp.MustCompile(`^\.github/workflows/[^/]+\.ya?ml$`)
 
-	// by its parent, its group or a PID file: those are its own, and `kill -0` only asks
-	own      = regexp.MustCompile(`\b(pkill|pgrep)\s+(-\S+\s+)*(-[PFg]|--(parent|pidfile|pgroup))\b|\bkill\s+-0\b`)
-	byName   = regexp.MustCompile(`(^|[;&|(){"'` + "`" + `]|\b(then|do|else|if|while|until|sudo|exec|xargs|timeout|cmd:)(\s+(-\S+|\d\S*))*\s)\s*[@!-]*\s*(pkill\s|killall\s|fuser\s+(-\S*k)|((npx|bunx|yarn|pnpm)\s+((dlx|exec|-\S+)\s+)*)?kill-port\s)`)
-	byPort   = regexp.MustCompile(`\b(` + Finders + `)\b(([^|;&]|>&)+\|)+[^|;&]*\bkill\b|\bkill\b[^;|]*(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b|(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b.*[;&]\s*(do\s+)?kill\b`)
+	// by its parent, its group or a PID file: those are its own, and `kill -0` or `ps -p` only ask
+	own      = regexp.MustCompile(`\b(pkill|pgrep)\s+(-\S+\s+)*(-[PFg]|--(parent|pidfile|pgroup))\b|\bkill\s+-0\b|\bps\s+(-\S+\s+|\w+=\s+)*-p\b|\bdocker\b[^|;&]*\bps\b`)
+	byName   = regexp.MustCompile(`(^|[;&|(){"'` + "`" + `]|\b(then|do|else|if|while|until|sudo|exec|xargs|timeout|cmd:)(\s+(-\S+|\d\S*))*\s)\s*[@!-]*\s*(pkill\s|killall\s|fuser\s+(-\S*k)|((npx|bunx|yarn|pnpm)\s+((dlx|exec|-\S+)\s+)*)?kill-port(@\S+)?\s)`)
+	byPort   = regexp.MustCompile(`\b(` + Finders + `)\b(([^|;&]|>&)+\|)+[^|;&]*(;\s*do\s+)?\bkill\b|\bkill\b[^;|]*(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b|(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b.*[;&]\s*(do\s+)?kill\b`)
 	aComment = regexp.MustCompile(`^\s*(#|//)|^\s*[@-]*(echo|printf)\b([^;&|(` + "`" + `]*|\s*("[^"$` + "`" + `]*"|'[^']*')\s*(>&2)?)$`)
 )
 

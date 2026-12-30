@@ -30,6 +30,12 @@ func TestStopsByName(t *testing.T) {
 		{"GNUmakefile", "\tpkill -f x", true},
 		{"package.json", `"stop": "npm run a && pkill -f x",`, true},
 
+		{sh, "lsof -ti:3000 | while read p; do kill $p; done", true},
+		{sh, "npx kill-port@2 3000", true},
+
+		{sh, `[ "$(ps -o ppid= -p $PID)" = "$$" ] && kill $PID`, false},
+		{sh, "X=$(ps -p $PID -o comm=); kill $PID", false},
+		{sh, "docker compose ps -q | xargs docker kill", false},
 		{sh, "pkill -P $$", false},
 		{sh, "kill $(pgrep -P $$)", false},
 		{sh, "pgrep -P $PID | xargs kill", false},

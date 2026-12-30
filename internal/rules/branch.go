@@ -30,7 +30,10 @@ func Weaker(root, version string, cfg *config.Config, fork, diff string) (found 
 	if strings.Contains(diff, config.File) {
 		if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
 			old, err = config.Parse([]byte(before), version)
-			on = on || err != nil || old.Enabled("lowered-bar") // nobody can say that one we cannot read had it off
+			if err != nil {
+				old = &config.Config{} // nobody can say what one that we cannot read had off
+			}
+			on = on || old.Enabled("lowered-bar")
 		}
 	}
 	if !on {

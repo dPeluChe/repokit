@@ -16,7 +16,7 @@ func TestHeavyChecksTakeTurns(t *testing.T) {
 	check := func(name string) string {
 		return "min_version: 0.2.6\nchecks:\n  build:\n    run: echo in-" + name + " >> " + log + "; sleep 1; echo out-" + name + " >> " + log + "\n    heavy: true\npush: []\n"
 	}
-	b.write(".repokit.yml", check("a"))
+	b.write(".repokit.yml", strings.Replace(check("a"), "push:", "  more: {run: echo more-a >> "+log+", heavy: true}\npush:", 1))
 	other := sandbox2(b, "other")
 	other.write(".repokit.yml", check("b"))
 
@@ -28,9 +28,9 @@ func TestHeavyChecksTakeTurns(t *testing.T) {
 	waitFor(t, log, "in-a")
 	out := other.must("repokit", "run")
 	other.says(out, "wait build  another heavy check is running: build in "+b.dir+" (PID ", "its turn came after", "repokit ok: build")
-	b.silent(<-first, "wait")
-	if got, _ := os.ReadFile(log); string(got) != "in-a\nout-a\nin-b\nout-b\n" {
-		t.Errorf("they ran at the same time:\n%s", got)
+	b.silent(<-first, "wait build")
+	if got, _ := os.ReadFile(log); string(got) != "in-a\nout-a\nin-b\nout-b\nmore-a\n" {
+		t.Errorf("they ran at the same time, or the one that waited went last:\n%s", got)
 	}
 
 	// a check that calls repokit does not wait for itself, and CI does not wait

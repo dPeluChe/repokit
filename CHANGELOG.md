@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6 (2026-12-29)
 
 - `repokit janitor` gives the same answer inside a git alias or a hook, where git points its variables at one
   worktree. It could miss staged files in a worktree whose folder is gone.

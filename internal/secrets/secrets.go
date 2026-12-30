@@ -171,19 +171,26 @@ func Text(path, content string) (rule string, err error) {
 // inRepo is the top of the repo of a file, and its name from there: the one a commit scans, and the one
 // that the paths of a config mean.
 func inRepo(path string) (top, name string) {
-	top = gitx.Top(filepath.Dir(path))
-	for dir := filepath.Dir(path); top != "" && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		real, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			continue // a folder that is not there yet
-		}
-		rest, _ := filepath.Rel(dir, path)
-		if name, err := filepath.Rel(top, filepath.Join(real, rest)); err == nil && filepath.IsLocal(name) {
-			return top, filepath.ToSlash(name)
-		}
-		break
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
 	}
-	return top, path
+	name = path
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) { // up to a folder that is there already
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			rest, _ := filepath.Rel(dir, path)
+			name = filepath.Join(real, rest)
+			break
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	if top = gitx.Top(filepath.Dir(name)); top != "" {
+		if rel, err := filepath.Rel(top, name); err == nil {
+			return top, filepath.ToSlash(rel)
+		}
+	}
+	return "", name
 }
 
 func inText(cfg config.Config, path, content string) string {

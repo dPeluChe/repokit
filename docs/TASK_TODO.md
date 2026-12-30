@@ -10,6 +10,7 @@
 
 ## Ideas
 
+- [ ] **`lowered-bar` no ve una regla de ESLint que entra ya apagada** (`"no-unused-vars": "off"` agregada sobre un preset): solo compara un nivel que baja en el mismo hunk. Lo mostró la revisión del skill `preship`, que mientras lo pide a mano. Antes de bloquear, medir cuántas de esas líneas en repos reales son un ajuste legítimo del preset. `added: 2026-12-29`
 - [ ] **Prioridad baja para los checks pesados**: el turno de `heavy` ya evita que coincidan; falta medir si `taskpolicy -c utility` alarga un build que corre solo. Mientras, un proyecto puede ponerlo en su `run`. `added: 2026-12-29`
 - [ ] **`janitor` en muchos repos a la vez**: medido el 23 dic, 2,412 ramas locales en 246 repos. `added: 2026-12-23`
 - [ ] **Windows**: solo no compila `internal/update` (`Setsid`), pero también falta encontrar el `sh` de Git, instalador, reemplazar el `.exe` en uso, que el guard lea PowerShell y CI. Cuando alguien del equipo lo necesite. `added: 2026-12-22`

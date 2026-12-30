@@ -35,7 +35,7 @@ func TestGateKeepsTheBarOfABaseItCannotRead(t *testing.T) {
 	b.must("git", "switch", "-qc", "work")
 	b.write(".repokit.yml", "checks:\n  lint: true\npush: []\noff: [lowered-bar]\n")
 	b.commit("a.ts", "// @ts-ignore\nf()\n", "x")
-	b.fails([]string{"BLOCKED lowered-bar", "a.ts:1  suppression"}, "repokit", "gate", "main")
+	b.fails([]string{"BLOCKED lowered-bar", "a.ts:1  suppression", "rule lowered-bar turned off"}, "repokit", "gate", "main")
 }
 
 func TestGateTakesTheOffOfANewConfig(t *testing.T) {
