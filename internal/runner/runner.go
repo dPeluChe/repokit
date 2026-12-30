@@ -6,6 +6,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,10 +30,18 @@ func Run(w io.Writer, root string, checks []config.Check, each bool) bool {
 	var passed []config.Check
 	ok, hinted := true, false
 	for _, c := range checks {
-		t := time.Now()
+		done := func() {}
 		cmd := exec.Command("sh", "-c", c.Cmd)
 		cmd.Dir, cmd.Env = root, env
+		if c.Heavy {
+			asked := time.Now()
+			done = turn(w, root, c.Name)
+			start = start.Add(time.Since(asked)) // waiting is not what the checks take
+			cmd.Env = append(slices.Clip(env), inTurn+"=1")
+		}
+		t := time.Now()
 		out, err := cmd.CombinedOutput()
+		done()
 		if err == nil {
 			passed = append(passed, c)
 			if each {

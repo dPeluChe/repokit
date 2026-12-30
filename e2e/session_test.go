@@ -50,6 +50,20 @@ func (b *box) tell(event string, more fields) string {
 	return said.HookSpecificOutput.AdditionalContext
 }
 
+// writes is what the guard answers when an agent is about to write a file.
+func (b *box) writes(file, text string) (stopped bool, out string) {
+	b.t.Helper()
+	in, err := json.Marshal(fields{"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": b.dir,
+		"tool_input": fields{"file_path": filepath.Join(b.dir, file), "content": text}})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "agent")
+	cmd.Dir, cmd.Env, cmd.Stdin = b.home, b.env, strings.NewReader(string(in))
+	said, err := cmd.CombinedOutput()
+	return err != nil, string(said)
+}
+
 func (b *box) bash(command string) string {
 	return b.tell("PreToolUse", fields{"tool_name": "Bash", "tool_input": fields{"command": command}})
 }
@@ -191,6 +205,18 @@ func TestStopSeesAWeakerTest(t *testing.T) {
 	b.write("b.ts", "let b: any = 1\nlet c = 2\n")
 	b.ran("npm run lint")
 	b.quiet("it was there before the turn", b.tell("Stop", nil))
+
+	b.bash("edit")
+	b.write(".repokit.yml", b.read(".repokit.yml")+"off: [lowered-bar]\n")
+	b.ran("npm run lint")
+	b.must("repokit", "trust")
+	b.says(b.tell("Stop", nil), "a check got weaker", "rule lowered-bar turned off")
+
+	b.bash("edit") // the new command is not approved: it is not run, and it is said
+	b.write(".repokit.yml", strings.Replace(b.read(".repokit.yml"), "npm run lint", "true", 1))
+	out = b.tell("Stop", nil)
+	b.says(out, "a check got weaker", "check lint changed")
+	b.silent(out, "has not passed")
 }
 
 func TestPushAlwaysRunsItsChecks(t *testing.T) {

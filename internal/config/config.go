@@ -24,12 +24,14 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout"}
 
 type Check struct {
-	Name string
+	Name string `yaml:"-"`
 	Cmd  string `yaml:"run"`
 	When string `yaml:"when,omitempty"`
+	// Heavy checks of this machine run one at a time
+	Heavy bool `yaml:"heavy,omitempty"`
 }
 
 // Allow is an exception to lowered-bar. It always ends.
@@ -68,8 +70,8 @@ func (c *Checks) UnmarshalYAML(n *yaml.Node) error {
 		switch {
 		case v.Kind == yaml.MappingNode:
 			for j := 0; j < len(v.Content); j += 2 {
-				if k := v.Content[j].Value; k != "run" && k != "when" {
-					return fmt.Errorf("check %q takes run and when, not %q", ch.Name, k)
+				if k := v.Content[j].Value; !slices.Contains([]string{"run", "when", "heavy"}, k) {
+					return fmt.Errorf("check %q takes run, when and heavy, not %q", ch.Name, k)
 				}
 			}
 			if err := v.Decode(&ch); err != nil {
@@ -93,10 +95,10 @@ func (c Checks) MarshalYAML() (any, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	for _, ch := range c {
 		v := &yaml.Node{Kind: yaml.ScalarNode, Value: ch.Cmd}
-		if ch.When != "" {
-			v = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
-				{Kind: yaml.ScalarNode, Value: "run"}, {Kind: yaml.ScalarNode, Value: ch.Cmd},
-				{Kind: yaml.ScalarNode, Value: "when"}, {Kind: yaml.ScalarNode, Value: ch.When}}}
+		if ch.When != "" || ch.Heavy {
+			if err := v.Encode(ch); err != nil {
+				return nil, err
+			}
 		}
 		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: ch.Name}, v)
 	}

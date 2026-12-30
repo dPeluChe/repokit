@@ -101,3 +101,14 @@ func TestOlder(t *testing.T) {
 		}
 	}
 }
+
+func TestWritesWhatItReads(t *testing.T) {
+	const text = "checks:\n    lint: npm run lint\n    build:\n        run: npm run build\n        when: src/**\n        heavy: true\npush: [lint]\n"
+	c, err := Parse([]byte(text), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := yaml.Marshal(c); err != nil || !strings.HasPrefix(string(b), text) {
+		t.Errorf("%v\n%s", err, b)
+	}
+}

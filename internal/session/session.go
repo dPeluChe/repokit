@@ -277,11 +277,14 @@ func (s *Session) review(t turn) string {
 		return ""
 	}
 	files, err := now.Since(t.Root, t.Before)
-	if err != nil || config.OnlyDocs(files) || !hooks.Trusted(t.Root, cfg) {
+	if err != nil || config.OnlyDocs(files) {
 		return ""
 	}
 	var say strings.Builder
-	quick, _ := config.Needed(cfg.Quick(), files)
+	var quick []config.Check
+	if hooks.Trusted(t.Root, cfg) { // an agent is not told to run what nobody read, but what got weaker is only text
+		quick, _ = config.Needed(cfg.Quick(), files)
+	}
 	if left := runner.Pending(t.Root, now.Tree, quick); len(left) > 0 {
 		names := config.Names(left)
 		fmt.Fprintf(&say, "repokit: code changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.\n",
@@ -297,7 +300,7 @@ func (s *Session) review(t turn) string {
 
 // weaker is what this turn did to pass a check without fixing the code, each one said once.
 func (s *Session) weaker(t turn, cfg *config.Config, files []string) (fresh []string) {
-	if !cfg.Enabled("lowered-bar") || t.Before.Head == "" {
+	if t.Before.Head == "" || !cfg.Enabled("lowered-bar") && !slices.Contains(files, config.File) {
 		return nil
 	}
 	env, done, err := gitx.WithNewFiles(t.Root)
@@ -309,7 +312,7 @@ func (s *Session) weaker(t turn, cfg *config.Config, files []string) (fresh []st
 	if err != nil {
 		return nil
 	}
-	found := rules.Weaker(t.Root, s.version, cfg, t.Before.Head, diff)
+	found, _ := rules.Weaker(t.Root, s.version, cfg, t.Before.Head, diff)
 	name := s.file(t.Root, "said")
 	b, _ := os.ReadFile(name)
 	said := string(b)

@@ -16,6 +16,8 @@
 | `doc-links` | gate | Note: what this branch broke in a doc: a link that now points at nothing, or a path or command it took away | Yes |
 | `orphans` | gate | Note: a file that nobody uses, new or in use before this branch | Yes |
 | `swallowed-errors` | gate | Note: this branch adds a `catch` or `except` that says nothing. See below | Yes |
+| `stop-by-name` | gate | Note: this branch adds to a script a `pkill`, a `killall`, or a `kill` of whatever has a port: it can stop the work of another session | Yes |
+| `ci-timeout` | gate | Note: a new job in `.github/workflows/` has no `timeout-minutes`, so one that hangs runs for up to 6 hours | Yes |
 | `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
 A note never stops anything. During a merge there are no notes.
@@ -42,7 +44,14 @@ for the ways that happens:
 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
 
-The gate also adds up the tests of the whole branch and notes when there are fewer than before, and in
+A branch cannot turn this rule off for itself: it is still reviewed, and turning it off is one of the
+findings. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
+
+Deleting the config of a linter or a CI workflow does not count: moving to another tool looks the same, and
+no project has lost a check that way yet.
+
+The gate names the lines a branch adds to `.gitleaksignore`, because each one tells the secret scan to look
+away. It also adds up the tests of the whole branch and notes when there are fewer than before, and in
 which files. That does not block: joining tests is a normal refactor. It counts them in JavaScript,
 TypeScript, Python, Go, Rust, Swift, Java, Kotlin, C# and Bats.
 
@@ -109,6 +118,12 @@ or workspace. Temporary folders, caches and what is inside the repo go without a
 follows `cd`, variables, loops, conditions and functions of the same command, and where a command
 may be in two folders it looks at both. A command that nests or repeats too much to read it all
 asks too. If the same command also has something the guard stops, it stops.
+
+It looks behind what launches another command here (`sudo`, `env`, `timeout`, `xargs`, `bash -c` and the like), not
+behind what runs it somewhere else, such as `ssh` or `docker exec`. Nor does it stop `fuser -k` or `kill-port`: in a
+script, the `stop-by-name` note names them.
+It reads the tools that run a command or write a file: `Bash`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`
+in Claude Code, `Bash` and `apply_patch` in Codex. A command sent through another tool, such as an MCP server, is not seen.
 
 It cannot know what another command prints or reads, so an `rm` of any of these passes: a variable
 set somewhere else or with `read` or `printf -v`, the output of `$(...)`, names that reach `xargs`

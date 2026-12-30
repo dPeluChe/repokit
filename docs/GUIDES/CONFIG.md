@@ -11,6 +11,9 @@ checks:                       # name: command, run with sh at the root of the re
   smoke:
     run: node scripts/api-smoke.mjs
     when: "api/**"            # only when a changed file matches
+  build:
+    run: cargo build --release
+    heavy: true               # one at a time on this machine, see below
 commit: []                    # checks to run on each commit; keep it to a second or two
 push: [lint, typecheck]       # the default when those two exist
 limits:
@@ -23,7 +26,7 @@ allow:                        # exceptions to lowered-bar; they always end
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here
 keep: [public/press/**]       # used from outside the repo: `repokit orphans` leaves them alone
-min_version: 0.2.0            # only if this file uses a key that older versions do not know
+min_version: 0.2.6            # only if this file uses a key that older versions do not know
 ```
 
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
@@ -38,6 +41,15 @@ to `.repokit.yml` runs the checks without a `when`, on purpose: it is what prove
 
 The checks run in your folder, not on the commits: with uncommitted files, the push names them, because
 they can break or save a check.
+
+## Heavy checks
+
+Two or more builds at the same time take longer than one after the other: with four, a `cargo` build
+went from 44 to 172 seconds. A check with `heavy: true` waits while another heavy one runs for the same person on
+the machine, in any repo or session, and says which one it waits for. The turn ends when repokit does, also when
+somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
+
+## A root with several projects
 
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
 as `lint-web`, with `when: web/**`. The same for a linter of another language, such as
@@ -56,13 +68,14 @@ copy of it here.
 ## Secrets
 
 The rules are the ones of [gitleaks](https://github.com/gitleaks/gitleaks), which is built in, plus
-Sentry DSNs and Postgres URLs with a password.
+Sentry DSNs, Postgres URLs with a password and `dpat_` tokens.
 
 - **A false positive:** add the line repokit prints to `.gitleaksignore`.
 - **More rules for a repo:** its own `.gitleaks.toml`.
 - **More rules for this machine** (the shape of a private token): `~/.config/repokit/gitleaks.toml`.
 
-Those files add findings. They cannot mute the built-in rules.
+Those files add findings. They cannot mute the built-in rules. The commit, the push and the gate use them,
+and so does the guard when an agent writes a file.
 
 ## In CI
 

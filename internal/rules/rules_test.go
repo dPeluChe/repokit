@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -130,5 +131,16 @@ func TestConfigWeakened(t *testing.T) {
 	}
 	if ConfigWeakened(nil, after) != nil || ConfigWeakened(before, before) != nil || len(ConfigWeakened(before, nil)) != 1 {
 		t.Error("new, same or deleted config")
+	}
+}
+
+func TestNewLines(t *testing.T) {
+	const diff = "+++ b/a.md\n@@ -1,0 +2,2 @@\n+++ b/not-a-file\n+two\n@@ -9 +11 @@\n-old\n+three\n+++ b/b.md\n@@ -1 +0,0 @@\n-gone\n"
+	var got []string
+	for l := range newLines(diff) {
+		got = append(got, fmt.Sprintf("%s:%d %s", l.File, l.Line, l.Text))
+	}
+	if want := "a.md:2 ++ b/not-a-file|a.md:3 two|a.md:11 three"; strings.Join(got, "|") != want {
+		t.Errorf("%q", got)
 	}
 }

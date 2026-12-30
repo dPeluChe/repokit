@@ -9,13 +9,20 @@ import (
 // wrappers only launch the real command; each has the short options that take a value.
 var wrappers = map[string]string{
 	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
-	"timeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
+	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
+	"caffeinate": "tw", "stdbuf": "ioe", "doas": "uCa",
 }
 
 var (
-	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file"}
+	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--input", "--output", "--error"}
 	launchers     = []string{"err", "proxy", "run", "raw", "diff", "benchmark"}
 )
+
+// takesNext: `-t 60` and `-it 60` take the next word, `-t60` and `-oL` have it inside.
+func takesNext(option, values string) bool {
+	at := strings.IndexAny(option, values)
+	return at > 0 && at == len(option)-1 && option[1] != '-'
+}
 
 // unwrap finds the real command in `env A=1 git ...`, `xargs git ...`, `timeout 20 git ...`.
 func unwrap(k call) call {
@@ -34,11 +41,11 @@ func unwrap(k call) call {
 				return call{env: k.env}
 			case a[0] != '-':
 				k.env = append(k.env, a)
-			case len(rest) > 0 && (len(a) == 2 && strings.Contains(values, a[1:]) || slices.Contains(wrapperValues, a)):
+			case len(rest) > 0 && (takesNext(a, values) || slices.Contains(wrapperValues, a)):
 				rest = rest[1:]
 			}
 		}
-		if name == "timeout" && len(rest) > 0 {
+		if (name == "timeout" || name == "gtimeout") && len(rest) > 0 {
 			rest = rest[1:] // the duration
 		}
 		if (name == "trs" || name == "rtk") && len(rest) > 1 && slices.Contains(launchers, rest[0]) {

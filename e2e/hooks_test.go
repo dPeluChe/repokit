@@ -57,8 +57,52 @@ func TestRepoAndMachineSecretRules(t *testing.T) {
 	b.write("a.txt", "zz_123456\n")
 	b.write("b.txt", "yy_123456\n")
 	b.write("c.txt", token+"\n")
+	mcp := "dp" + "at_" + strings.Repeat("0a1b2c3d", 8)
+	b.write("d.txt", mcp+"\n")
 	b.must("git", "add", ".")
-	b.fails([]string{"ours", "mine", "github-pat"}, "git", "commit", "-m", "x")
+	b.fails([]string{"ours", "mine", "github-pat", "dpat"}, "git", "commit", "-m", "x")
+
+	// the same rules when an agent writes the file
+	for text, rule := range map[string]string{"zz_123456": "(ours)", "yy_123456": "(mine)", mcp: "(dpat)"} {
+		stopped, out := b.writes("sub/new.txt", text)
+		if b.says(out, "a possible secret "+rule); !stopped {
+			t.Errorf("%s went in", rule)
+		}
+	}
+	if stopped, out := b.writes("new.txt", "zz_12 dpat_<your-token>"); stopped {
+		t.Errorf("stopped for nothing: %s", out)
+	}
+	// and the paths of the config mean the same: from the top of the repo, wherever the agent stands
+	b.write("base.toml", rule("base", "xx_[0-9]{6}"))
+	b.write(".gitleaks.toml", "[extend]\npath = \"base.toml\"\n[[rules]]\nid = \"ours\"\nregex = 'zz_[0-9]{6}'\npath = '^config/'\n[allowlist]\npaths = ['^fixtures/']\n")
+	for file, want := range map[string]bool{"config/a": true, "new/config/a": false, "fixtures/a": false} {
+		if stopped, out := b.writes(file, "zz_123456"); stopped != want {
+			t.Errorf("zz in %s: stopped is %v\n%s", file, stopped, out)
+		}
+	}
+	if stopped, _ := b.writes("a", "xx_123456"); !stopped {
+		t.Error("the base config was not read")
+	}
+	if stopped, _ := b.writes("fixtures/a", "xx_123456"); stopped {
+		t.Error("the commit takes this file")
+	}
+	b.write(".gitleaks.toml", rule("ours", "zz_[0-9]{6}"))
+	b.write("sub/a", "")
+	below := *b
+	below.dir = filepath.Join(b.dir, "sub")
+	if out, err := below.run("repokit", "feedback", "it said zz_123456"); err == nil {
+		t.Errorf("feedback from a subfolder kept a secret: %s", out)
+	}
+	if err := os.Symlink(filepath.Join(b.dir, "sub"), filepath.Join(b.home, "back")); err != nil {
+		t.Fatal(err)
+	}
+	if stopped, out := b.writes("../back/new", "zz_123456"); !stopped {
+		t.Errorf("a link into the repo missed its rules: %s", out)
+	}
+	b.write(".gitleaks.toml", "[[rules")
+	if stopped, out := b.writes(".gitleaks.toml", rule("ours", "zz_[0-9]{6}")); stopped {
+		t.Errorf("nobody can repair the config: %s", out)
+	}
 }
 
 func TestChecksOnCommitAndPush(t *testing.T) {

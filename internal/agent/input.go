@@ -172,9 +172,11 @@ func (c Call) writes() (ws []write) {
 	case "Edit":
 		ws = append(ws, write{in.FilePath, in.NewString})
 	case "MultiEdit":
+		w := write{path: in.FilePath}
 		for _, ed := range in.Edits {
-			ws = append(ws, write{in.FilePath, ed.NewString})
+			w.text += ed.NewString + "\n"
 		}
+		ws = append(ws, w)
 	case "NotebookEdit":
 		ws = append(ws, write{in.NotebookPath, in.NewSource})
 	case "apply_patch":

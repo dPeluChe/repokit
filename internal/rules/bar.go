@@ -132,11 +132,15 @@ func (b *bar) endHunk() {
 }
 
 func (b *bar) emit(kind, text string) {
+	b.found = append(b.found, Lowered{kind, b.file, short(text), b.line})
+}
+
+func short(text string) string {
 	text = strings.TrimSpace(text)
 	if r := []rune(text); len(r) > 120 {
 		text = string(r[:120]) + "..."
 	}
-	b.found = append(b.found, Lowered{kind, b.file, text, b.line})
+	return text
 }
 
 func (b *bar) removed(s string) {
@@ -226,26 +230,6 @@ func level(s string) (string, int) {
 		return m[1], 1
 	}
 	return m[1], 0
-}
-
-// addedLines are the ranges of new lines of each file in a -U0 diff.
-func addedLines(diff string) map[string][][2]int {
-	out, file := map[string][][2]int{}, ""
-	for l := range strings.SplitSeq(diff, "\n") {
-		if name, ok := strings.CutPrefix(l, "+++ "); ok {
-			file = strings.TrimPrefix(strings.TrimSuffix(name, "\t"), "b/")
-		} else if m := hunk.FindStringSubmatch(l); m != nil {
-			first, _ := strconv.Atoi(m[1])
-			n := 1
-			if m[2] != "" {
-				n, _ = strconv.Atoi(m[2])
-			}
-			if n > 0 {
-				out[file] = append(out[file], [2]int{first, first + n - 1})
-			}
-		}
-	}
-	return out
 }
 
 // testCase is the line that starts a test in each language.
