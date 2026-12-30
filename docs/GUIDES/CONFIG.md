@@ -26,7 +26,7 @@ allow:                        # exceptions to lowered-bar; they always end
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here
 keep: [public/press/**]       # used from outside the repo: `repokit orphans` leaves them alone
-min_version: 0.2.0            # only if this file uses a key that older versions do not know
+min_version: 0.2.6            # only if this file uses a key that older versions do not know
 ```
 
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is

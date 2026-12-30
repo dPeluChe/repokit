@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Run returns git's stdout; the error carries its stderr.
@@ -174,8 +175,18 @@ func NoAttributes(root string) (string, error) {
 	return "--attr-source=" + empty, err
 }
 
+// by repo, because its hash is another one with SHA-256
+var emptyTrees sync.Map
+
 func emptyTree(root string) (string, error) {
-	return Run(root, "hash-object", "-t", "tree", os.DevNull)
+	if known, ok := emptyTrees.Load(root); ok {
+		return known.(string), nil
+	}
+	hash, err := Run(root, "hash-object", "-t", "tree", os.DevNull)
+	if err == nil {
+		emptyTrees.Store(root, hash)
+	}
+	return hash, err
 }
 
 // MergeHeads are the commits being merged, none outside a merge.

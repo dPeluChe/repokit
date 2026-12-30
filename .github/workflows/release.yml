@@ -5,7 +5,10 @@ on:
 permissions:
   contents: write
 jobs:
+  ci: # every machine installs a release within a day
+    uses: ./.github/workflows/ci.yml
   release:
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -13,10 +16,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Git with config hooks (2.54 or newer)
-        run: sudo add-apt-repository -y ppa:git-core/ppa >/dev/null && sudo apt-get install -y -qq git >/dev/null
-      - name: Test # every machine installs this within a day
-        run: go test ./...
       - name: Build
         env:
           CGO_ENABLED: "0"

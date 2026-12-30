@@ -12,20 +12,6 @@ import (
 type fields = map[string]any
 
 // tell sends one event of an agent's session, as Claude Code and Codex do.
-// writes is what the guard answers when an agent is about to write a file.
-func (b *box) writes(file, text string) (stopped bool, out string) {
-	b.t.Helper()
-	in, err := json.Marshal(fields{"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": b.dir,
-		"tool_input": fields{"file_path": filepath.Join(b.dir, file), "content": text}})
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	cmd := exec.Command(filepath.Join(binDir, "repokit"), "agent")
-	cmd.Dir, cmd.Env, cmd.Stdin = b.home, b.env, strings.NewReader(string(in))
-	said, err := cmd.CombinedOutput()
-	return err != nil, string(said)
-}
-
 func (b *box) tell(event string, more fields) string {
 	b.t.Helper()
 	call := fields{"hook_event_name": event, "session_id": "s1", "cwd": b.dir}
@@ -62,6 +48,20 @@ func (b *box) tell(event string, more fields) string {
 		b.t.Errorf("wrong event name: %s", out)
 	}
 	return said.HookSpecificOutput.AdditionalContext
+}
+
+// writes is what the guard answers when an agent is about to write a file.
+func (b *box) writes(file, text string) (stopped bool, out string) {
+	b.t.Helper()
+	in, err := json.Marshal(fields{"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": b.dir,
+		"tool_input": fields{"file_path": filepath.Join(b.dir, file), "content": text}})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "agent")
+	cmd.Dir, cmd.Env, cmd.Stdin = b.home, b.env, strings.NewReader(string(in))
+	said, err := cmd.CombinedOutput()
+	return err != nil, string(said)
 }
 
 func (b *box) bash(command string) string {

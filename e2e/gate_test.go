@@ -53,7 +53,7 @@ func TestGateSaysThatNoCheckRan(t *testing.T) {
 	b.commit("a.ts", "f()\n", "x")
 	b.says(b.must("repokit", "gate"), "PASS  the rules only: no check ran\n")
 	b.commit(".repokit.yml", "checks: {}\n", "x")
-	b.says(b.must("repokit", "gate"), "note checks", ".repokit.yml has no checks", "PASS  the rules only: no check ran\n")
+	b.says(b.must("repokit", "gate"), "PASS  the rules only: no check ran\n")
 	b.commit(".repokit.yml", "checks:\n  web:\n    run: \"true\"\n    when: \"web/**\"\n", "x")
 	b.says(b.must("repokit", "gate"), "skip web", "PASS  the rules only: no check ran\n")
 	b.commit(".repokit.yml", "checks:\n  lint: \"true\"\npush: []\n", "x")
@@ -72,7 +72,7 @@ func TestGateNamesNewIgnoredSecrets(t *testing.T) {
 	b.silent(b.must("repokit", "gate"), "gitleaksignore")
 	b.commit(".gitleaksignore", "old.ts:generic-api-key:1\n\n# a fixture\nnew.ts:generic-api-key:7\n", "x")
 	out := b.must("repokit", "gate")
-	b.says(out, "note secrets", "leave out", "new.ts:generic-api-key:7")
+	b.says(out, "note secrets", "check that none is a real secret", "new.ts:generic-api-key:7")
 	b.silent(out, "old.ts")
 }
 
@@ -83,14 +83,14 @@ func TestGateNotesScriptsThatStopByName(t *testing.T) {
 	b.must("git", "switch", "-qc", "work")
 	b.write("package.json", `{"scripts": {"stop": "pkill -f next", "free": "lsof -ti:3000 | xargs kill -9", "port": "npx kill-port 3000"}}`+"\n")
 	b.write("Makefile", "stop:\n\t@kill $$(lsof -ti tcp:8080)\nown:\n\t@kill $$(cat server.pid)\n")
-	b.write("scripts/dev.sh", "# never pkill here\nnode a.js &\nPID=$!\nkill \"$PID\"\npkill -P $$\necho 'to stop it: sudo pkill -f a'\nif x; then killall node; fi\n")
+	b.write("scripts/dev.sh", "# never pkill here\nnode a.js &\nPID=$!\nkill \"$PID\"\npkill -P $$\necho 'to stop it: sudo pkill -f a'\nif x; then killall node; fi\nps aux | grep node | awk '{print $2}' | xargs kill\nps -p \"$PID\"\n")
 	b.write("docs/a.md", "pkill -f next\n")
 	b.write("src/a.ts", "run('pkill -f next')\n")
 	b.must("git", "add", "-A")
 	b.must("git", "commit", "-m", "x")
 	out := b.must("repokit", "gate")
-	b.says(out, "note stop-by-name", "package.json:1", "Makefile:2", "scripts/dev.sh:7", "save its PID")
-	b.silent(out, "Makefile:4", "dev.sh:1", "dev.sh:4", "dev.sh:5", "dev.sh:6", "a.md:1", "a.ts:1", "old.sh")
+	b.says(out, "note stop-by-name", "package.json:1", "Makefile:2", "scripts/dev.sh:7", "scripts/dev.sh:8", "save the PID")
+	b.silent(out, "Makefile:4", "dev.sh:1", "dev.sh:4", "dev.sh:5", "dev.sh:6", "dev.sh:9", "a.md:1", "a.ts:1", "old.sh")
 }
 
 func TestGateNotesJobsWithoutALimit(t *testing.T) {

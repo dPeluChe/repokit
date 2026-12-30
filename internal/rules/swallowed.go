@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
 // A comment inside says why, so only a block with nothing in it counts. In Python, naming the
@@ -41,29 +39,24 @@ func swallows(file string) *regexp.Regexp {
 // Swallowed lists the errors that the change since fork catches and says nothing about. Moving
 // one to another file is not adding it.
 func Swallowed(root, fork, diff string, files []string) ([]string, error) {
-	files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return swallows(f) == nil || strings.Contains(f, "\n") })
-	if len(files) == 0 {
-		return nil, nil
-	}
-	specs := make([]string, len(files))
-	for i, f := range files {
-		specs[i] = fork + ":" + f
-	}
-	before, err := gitx.Blobs(root, specs)
-	if err != nil {
+	files, before, err := atFork(root, fork, files, func(f string) bool { return swallows(f) != nil })
+	if err != nil || len(files) == 0 {
 		return nil, err
 	}
-	fresh := addedLines(diff)
+	fresh := map[string][]int{}
+	for l := range newLines(diff) {
+		fresh[l.File] = append(fresh[l.File], l.Line)
+	}
 	more := 0
 	var out []string
 	for _, f := range files {
 		b, _ := os.ReadFile(filepath.Join(root, f)) // a deleted file has none
 		now := silent(f, b)
-		more += len(now) - len(silent(f, []byte(before[fork+":"+f])))
+		more += len(now) - len(silent(f, []byte(before[f])))
 		for _, at := range now {
 			first := 1 + strings.Count(string(b[:at[0]]), "\n")
 			last := first + strings.Count(string(b[at[0]:at[1]]), "\n")
-			if slices.ContainsFunc(fresh[f], func(l [2]int) bool { return l[0] <= last && first <= l[1] }) {
+			if slices.ContainsFunc(fresh[f], func(l int) bool { return first <= l && l <= last }) {
 				out = append(out, fmt.Sprintf("%s:%d  %s", f, first, strings.Join(strings.Fields(string(b[at[0]:at[1]])), " ")))
 			}
 		}

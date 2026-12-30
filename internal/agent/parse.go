@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/dPeluChe/repokit/internal/rules"
 )
 
 type call struct {
@@ -23,7 +25,7 @@ type call struct {
 	dirs  []string // where it may run; "" is a folder only the shell knows
 }
 
-var finder = regexp.MustCompile(`\b(pgrep|pidof|lsof|ps)\b`)
+var finder = regexp.MustCompile(`\b(` + rules.Finders + `)\b`)
 
 func source(n syntax.Node, src string) string { return src[n.Pos().Offset():n.End().Offset()] }
 

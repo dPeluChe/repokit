@@ -117,7 +117,7 @@ func gitSub(sub string, args []string) verdict {
 		}
 	case "branch":
 		if has("D") || (is("--delete") || has("d")) && (is("--force") || has("f")) {
-			return stop("git branch -D drops commits nobody merged", "`git branch -d` refuses when there is work to lose, and after a squash. `repokit janitor` tells the merged ones apart, and `repokit janitor --apply` deletes those and writes down how to bring each one back. For a test, `git switch --detach` needs no branch, and `repokit doctor` proves the hooks.")
+			return stop("git branch -D drops commits nobody merged", "`repokit janitor` lists the branches that are already merged, also after a squash. `repokit janitor --apply` deletes all of those and writes down how to bring each one back. For a test, `git switch --detach` needs no branch.")
 		}
 	case "filter-branch", "filter-repo":
 		return stop("git "+sub+" rewrites the history", "A person runs this on purpose.")

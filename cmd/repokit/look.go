@@ -35,7 +35,7 @@ func docs(root string) error {
 		found[b.Kind] = append(found[b.Kind], b.String())
 	}
 	if len(toAgents) > 0 {
-		fmt.Printf("note  %d paths or commands that an agent is told about are not here: an agent takes them to the letter, so fix the ones that are not a warning or a plan\n", len(toAgents))
+		fmt.Printf("note  %d paths or commands in the instructions for agents are not here: an agent follows them to the letter, so fix them, unless the text is a warning or a plan\n", len(toAgents))
 		report.List(os.Stdout, toAgents, maxSome)
 	}
 	for _, kind := range []tree.Kind{tree.Command, tree.Path} {

@@ -64,7 +64,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		return fmt.Errorf("the branch diff did not finish: %w", err)
 	}
 	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
-		h.note("secrets", "this branch tells the scan to leave out what it found here: a reviewer has to see that it is no secret", ignored)
+		h.note("secrets", "this branch adds these lines to .gitleaksignore: check that none is a real secret", ignored)
 	}
 	if !h.bar(cfg, fork, diff) {
 		failed = true
@@ -84,7 +84,7 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 		h.found("swallowed-errors", "handle it, report it, or say in a comment inside why it can be ignored", silent)
 	}
 	if cfg.Enabled("stop-by-name") {
-		h.found("stop-by-name", "a script stops whatever has a name or a port, also what another session started: save its PID and stop that one", rules.StopsByName(diff))
+		h.found("stop-by-name", "this can stop a process of another session: save the PID at the start and stop only that one", rules.StopsByName(diff))
 	}
 	if cfg.Enabled("ci-timeout") {
 		endless, err := rules.Endless(h.Root, fork, files)
@@ -100,8 +100,6 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit prompt` explains how to write it", nil)
-	case !rulesOnly && len(cfg.Checks) == 0:
-		h.note("checks", config.File+" has no checks: only the rules ran", nil)
 	case !rulesOnly:
 		cs, skip := config.Needed(cfg.Checks, files)
 		for _, c := range skip {

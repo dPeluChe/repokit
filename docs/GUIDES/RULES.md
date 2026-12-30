@@ -44,8 +44,8 @@ for the ways that happens:
 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
 
-The rule is on or off as the main branch has it: a branch that turns it off is still reviewed, and turning
-it off is one of the findings. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
+A branch cannot turn this rule off for itself: it is still reviewed, and turning it off is one of the
+findings. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
 
 Deleting the config of a linter or a CI workflow does not count: moving to another tool looks the same, and
 no project has lost a check that way yet.
@@ -119,8 +119,9 @@ follows `cd`, variables, loops, conditions and functions of the same command, an
 may be in two folders it looks at both. A command that nests or repeats too much to read it all
 asks too. If the same command also has something the guard stops, it stops.
 
-It knows the commands that only launch another one: `sudo`, `doas`, `env`, `nohup`, `time`, `nice`, `timeout`,
-`gtimeout`, `xargs`, `caffeinate`, `stdbuf`, `trs` and `rtk`. Behind any other, such as `ssh` or `docker exec`, it does not look.
+It looks behind what launches another command here (`sudo`, `env`, `timeout`, `xargs`, `bash -c` and the like), not
+behind what runs it somewhere else, such as `ssh` or `docker exec`. Nor does it stop `fuser -k` or `kill-port`: in a
+script, the `stop-by-name` note names them.
 It reads the tools that run a command or write a file: `Bash`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`
 in Claude Code, `Bash` and `apply_patch` in Codex. A command sent through another tool, such as an MCP server, is not seen.
 

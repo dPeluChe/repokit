@@ -71,7 +71,7 @@ func TestDocsForAgents(t *testing.T) {
 	b.write("AGENTS.md", "Read `src/b.ts`, `src/.../c.ts` and `src/a.ts`.\n")
 	b.write("docs/GUIDE.md", "Read `src/d.ts`.\n")
 	out = b.must("repokit", "docs")
-	b.says(out, "note  1 paths or commands that an agent is told about", "AGENTS.md:1  src/b.ts", "note  1 paths in the text", "docs/GUIDE.md:1  src/d.ts", "repokit ok")
+	b.says(out, "note  1 paths or commands in the instructions for agents", "AGENTS.md:1  src/b.ts", "note  1 paths in the text", "docs/GUIDE.md:1  src/d.ts", "repokit ok")
 	b.silent(out, "c.ts")
 }
 

@@ -5,7 +5,6 @@ import (
 	"iter"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,13 +16,16 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
+// Finders are the commands that look for a process by its name or its port.
+const Finders = "pgrep|pidof|lsof|fuser|ps"
+
 var (
 	scriptPath = regexp.MustCompile(`(^|/)(package\.json|[^/]*Makefile|[Jj]ustfile|Taskfile\.ya?ml)$|\.(mk|sh|bash|zsh)$|(^|/)(scripts|bin)/[^/.]+$`)
 	workflow   = regexp.MustCompile(`^\.github/workflows/[^/]+\.ya?ml$`)
 
 	// `pkill -P` stops the children of one process and `pkill -F` the one of a PID file: those are its own
 	byName   = regexp.MustCompile(`(^|[;&|({"'` + "`" + `]|\b(then|do|else|sudo|exec|xargs)\s)\s*[@-]*(pkill\s+(-[^PF\s]\S*\s+)*[^-\s]|killall\s|fuser\s+(-\S*k)|(npx|bunx|pnpm dlx)\s+(-y\s+)?kill-port\b|kill-port\s)`)
-	byPort   = regexp.MustCompile(`\b(lsof|pgrep|pidof|fuser)\b.*\|.*\bkill\b|\bkill\b[^;|]*(\$\$?\(|` + "`" + `)\s*(lsof|pgrep|pidof|fuser)\b`)
+	byPort   = regexp.MustCompile(`\b(` + Finders + `)\b.*\|.*\bkill\b|\bkill\b[^;|]*(\$\$?\(|` + "`" + `)\s*(` + Finders + `)\b`)
 	aComment = regexp.MustCompile(`^\s*(#|//)|^\s*[@-]*(echo|printf)\b[^;&|]*$`)
 )
 
@@ -40,29 +42,40 @@ func StopsByName(diff string) (out []string) {
 
 // Endless lists the CI jobs that are new since fork and have no time limit.
 func Endless(root, fork string, files []string) (out []string, err error) {
-	files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !workflow.MatchString(f) })
-	if len(files) == 0 {
-		return nil, nil
-	}
-	var specs []string
-	for _, f := range files {
-		specs = append(specs, fork+":"+f)
-	}
-	before, err := gitx.Blobs(root, specs)
-	if err != nil {
-		return nil, err
-	}
+	files, before, err := atFork(root, fork, files, workflow.MatchString)
 	for _, f := range files {
 		b, _ := os.ReadFile(filepath.Join(root, f)) // a deleted file has no jobs
-		was := jobs(before[fork+":"+f])
-		now := jobs(string(b))
+		was, now := jobs(before[f]), jobs(string(b))
 		for _, name := range slices.Sorted(maps.Keys(now)) {
 			if _, old := was[name]; !old && now[name] {
-				out = append(out, path.Clean(f)+"  "+name)
+				out = append(out, f+"  "+name)
 			}
 		}
 	}
-	return out, nil
+	return out, err
+}
+
+// atFork keeps the files that match and gives the text each one had at the fork. A name with a new
+// line would put the answers of git out of step.
+func atFork(root, fork string, files []string, match func(string) bool) (kept []string, before map[string]string, err error) {
+	var specs []string
+	for _, f := range files {
+		if match(f) && !strings.Contains(f, "\n") {
+			kept, specs = append(kept, f), append(specs, fork+":"+f)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, nil, nil
+	}
+	blobs, err := gitx.Blobs(root, specs)
+	if err != nil {
+		return nil, nil, err
+	}
+	before = map[string]string{}
+	for i, f := range kept {
+		before[f] = blobs[specs[i]]
+	}
+	return kept, before, nil
 }
 
 // jobs are the ones of a workflow, and whether each can run without an end. One that calls another
@@ -87,7 +100,7 @@ func jobs(text string) map[string]bool {
 // NewlyIgnored are the findings that a change tells the secret scan to leave out.
 func NewlyIgnored(diff string) (out []string) {
 	for l := range newLines(diff) {
-		if text := strings.TrimSpace(l.Text); l.File == ".gitleaksignore" && text != "" && !aComment.MatchString(text) {
+		if text := strings.TrimSpace(l.Text); l.File == ".gitleaksignore" && text != "" && !strings.HasPrefix(text, "#") {
 			out = append(out, text)
 		}
 	}
@@ -102,17 +115,21 @@ type newLine struct {
 // newLines are the lines that a -U0 diff adds.
 func newLines(diff string) iter.Seq[newLine] {
 	return func(yield func(newLine) bool) {
-		file, at := "", 0
+		file, at, left := "", 0, 0
 		for l := range strings.SplitSeq(diff, "\n") {
-			if name, ok := strings.CutPrefix(l, "+++ "); ok {
-				file = strings.TrimPrefix(strings.TrimSuffix(name, "\t"), "b/")
-			} else if m := hunk.FindStringSubmatch(l); m != nil {
-				at, _ = strconv.Atoi(m[1])
-			} else if text, ok := strings.CutPrefix(l, "+"); ok {
+			// the count of the hunk tells an added "++ x" from the name of a file
+			if text, ok := strings.CutPrefix(l, "+"); ok && left > 0 {
 				if !yield(newLine{file, text, at}) {
 					return
 				}
-				at++
+				at, left = at+1, left-1
+			} else if name, ok := strings.CutPrefix(l, "+++ "); ok {
+				file = strings.TrimPrefix(strings.TrimSuffix(name, "\t"), "b/")
+			} else if m := hunk.FindStringSubmatch(l); m != nil {
+				at, _ = strconv.Atoi(m[1])
+				if left = 1; m[2] != "" {
+					left, _ = strconv.Atoi(m[2])
+				}
 			}
 		}
 	}

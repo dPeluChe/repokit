@@ -27,7 +27,7 @@ const (
 var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout"}
 
 type Check struct {
-	Name string
+	Name string `yaml:"-"`
 	Cmd  string `yaml:"run"`
 	When string `yaml:"when,omitempty"`
 	// Heavy checks of this machine run one at a time
@@ -93,19 +93,14 @@ func (c *Checks) UnmarshalYAML(n *yaml.Node) error {
 
 func (c Checks) MarshalYAML() (any, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
-	text := func(s string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Value: s} }
 	for _, ch := range c {
-		v := text(ch.Cmd)
+		v := &yaml.Node{Kind: yaml.ScalarNode, Value: ch.Cmd}
 		if ch.When != "" || ch.Heavy {
-			v = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{text("run"), text(ch.Cmd)}}
-			if ch.When != "" {
-				v.Content = append(v.Content, text("when"), text(ch.When))
-			}
-			if ch.Heavy {
-				v.Content = append(v.Content, text("heavy"), text("true"))
+			if err := v.Encode(ch); err != nil {
+				return nil, err
 			}
 		}
-		m.Content = append(m.Content, text(ch.Name), v)
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: ch.Name}, v)
 	}
 	return m, nil
 }
