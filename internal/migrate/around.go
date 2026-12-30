@@ -27,15 +27,21 @@ func (p *plan) agentFiles(name string) []string {
 
 // users are the files that name another one and that some program can read.
 func (p *plan) users(name string) []string {
-	files, _ := gitx.Files(p.root, "grep", "--cached", "-l", "-z", "-F", name, "--", ":!"+name, ":!.gitignore")
-	files = append(files, p.agentFiles(name)...)
+	files := p.agentFiles(name)
+	// in git though not on disk, as in a sparse checkout; on disk, edited or not; and not added yet
+	for _, where := range [][]string{{"--cached"}, {}, {"--untracked"}} {
+		found, _ := gitx.Files(p.root, slices.Concat([]string{"grep"}, where, []string{"-l", "-z", "-F", name})...)
+		files = append(files, found...)
+	}
 	for _, h := range p.hooks {
 		if strings.Contains(detect.Read(filepath.Dir(h), filepath.Base(h)), name) {
 			files = append(files, p.short(h))
 		}
 	}
 	slices.Sort(files)
-	return slices.DeleteFunc(slices.Compact(files), tree.Prose)
+	return slices.DeleteFunc(slices.Compact(files), func(f string) bool {
+		return f == name || f == ".gitignore" || tree.Prose(f)
+	})
 }
 
 // callers names the files with a flowkit command: only a person knows if they run it.

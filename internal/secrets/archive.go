@@ -1,7 +1,6 @@
 package secrets
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -17,9 +16,12 @@ import (
 
 const (
 	maxArchive = 50 << 20
-	maxText    = 64 << 20  // read in all the archives of a scan, about ten seconds
+	maxText    = 64 << 20  // read in all the archives of a scan, some six seconds
 	maxFlow    = 256 << 20 // comes out of them, text or not: a small one can hold any size
 	maxDepth   = 3
+
+	maxPiece = 1 << 20
+	overlap  = 16 << 10 // more than a private key
 )
 
 var archive = regexp.MustCompile(`(?i)\.(zip|tar|tgz|gz|tbz2?|bz2|txz|xz|tzst|zst|7z|rar)$`)
@@ -36,8 +38,9 @@ var (
 )
 
 var (
-	errFull = errors.New("no more room")
-	errKind = errors.New("not opened")
+	errFull   = errors.New("no more room")
+	errKind   = errors.New("not opened")
+	errBroken = errors.New("broken")
 )
 
 // walk reads the archives of a scan, and all of them share its limits.
@@ -45,17 +48,13 @@ type walk struct {
 	scan       func(sources.Fragment)
 	text, flow int
 	file       binary
+	piece      []byte
 	skipped    bool // some file inside was not read
 }
 
 // archive says why it could not read all of one, or nothing.
 func (w *walk) archive(f binary, content []byte) (why string) {
 	w.file, w.skipped = f, false
-	defer func() {
-		if recover() != nil { // the readers are not ours, and a broken file must not stop a commit
-			why = "could not be opened"
-		}
-	}()
 	err := w.read(bytes.NewReader(content), f.path, f.path, 0)
 	switch {
 	case errors.Is(err, errFull):
@@ -72,9 +71,15 @@ func (w *walk) archive(f binary, content []byte) (why string) {
 
 // read goes by the end of the name. The reader of gitleaks goes by any part of it, and does not open an
 // app.browser.zip.
-func (w *walk) read(r io.Reader, name, shown string, depth int) error {
-	ext := strings.ToLower(path.Ext(name))
-	name = name[:len(name)-len(ext)]
+func (w *walk) read(r io.Reader, name, shown string, depth int) (err error) {
+	defer func() {
+		if recover() != nil { // the readers are not ours, and a broken file must not stop a commit
+			err = errBroken
+		}
+	}()
+	ext := path.Ext(name)
+	name = strings.TrimSuffix(name, ext)
+	ext = strings.ToLower(ext)
 	if long := short[ext]; long != "" {
 		name, ext = name+".tar", long
 	}
@@ -126,24 +131,40 @@ func (w *walk) member(m archives.FileInfo, in string, depth int) error {
 	}
 	defer func() { _ = r.Close() }()
 	name := path.Clean("/" + strings.ReplaceAll(m.NameInArchive, `\`, "/"))
-	return w.read(r, name, in+"!"+name, depth)
+	return w.read(&flow{r, &w.flow}, name, in+"!"+name, depth)
 }
 
+// leaf reads a text in pieces, because it can be a big one. Each piece repeats the end of the one before:
+// a secret can be anywhere, also where a piece ends. Scan drops what is found twice.
 func (w *walk) leaf(r io.Reader, shown string) error {
-	in := bufio.NewReaderSize(r, 8000)
-	if first, _ := in.Peek(8000); bytes.Contains(first, []byte{0}) {
-		return nil // no text, as git sees it
+	if w.piece == nil {
+		w.piece = make([]byte, maxPiece)
 	}
-	file := sources.File{Content: in, Path: "text"} // a name that is no archive
-	return file.Fragments(context.Background(), func(part sources.Fragment, err error) error {
-		if w.text -= len(part.Raw); w.text < 0 {
+	for line, kept, first := 1, 0, true; ; first = false {
+		n, err := io.ReadFull(r, w.piece[kept:])
+		text := w.piece[:kept+n]
+		if first && bytes.Contains(text[:min(len(text), 8000)], []byte{0}) {
+			return nil // no text, as git sees it
+		}
+		if w.text -= n; w.text < 0 {
 			return errFull
 		}
-		if part.Raw != "" {
-			w.scan(sources.Fragment{CommitSHA: w.file.commit, FilePath: shown, Raw: part.Raw, StartLine: part.StartLine})
+		if n > 0 {
+			w.scan(sources.Fragment{CommitSHA: w.file.commit, FilePath: shown, Raw: string(text), StartLine: line})
 		}
-		return err
-	})
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		from := len(text) - overlap
+		if start := bytes.LastIndexByte(text[:from], '\n') + 1; start > from/2 { // a line can be longer than a piece
+			from = start
+		}
+		line += bytes.Count(text[:from], []byte("\n"))
+		kept = copy(w.piece, text[from:])
+	}
 }
 
 type flow struct {

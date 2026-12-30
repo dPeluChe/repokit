@@ -348,7 +348,8 @@ func (s *scan) aliased(ref, name string) (out []int) {
 		return nil
 	}
 	for d := path.Dir(s.f); ; d = path.Dir(d) {
-		if s.Has(path.Join(d, "package.json")) || s.Has(path.Join(d, "tsconfig.json")) || d == "." {
+		project := func(name string) bool { return s.Has(path.Join(d, name)) }
+		if d == "." || project("package.json") || project("tsconfig.json") || project("jsconfig.json") {
 			for _, src := range from {
 				out = append(out, s.whole(path.Join(d, src, name))...)
 			}

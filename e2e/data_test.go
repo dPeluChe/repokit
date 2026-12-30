@@ -126,9 +126,12 @@ func TestDataFiles(t *testing.T) {
 	b.silent(b.must("git", "commit", "-m", "x"), "data-files")
 	b.says(b.must("repokit", "orphans"), "data", "old.zip", "export.zip")
 
-	b.must("git", "rm", "-q", "export.zip") // gone from the end of the branch, not from what a push sends
+	b.must("git", "rm", "-q", "export.zip", "backup.sql", "db/migrations/001.sql") // gone from the end of the branch, not from what a push sends
 	b.must("git", "commit", "-m", "x")
-	b.says(b.must("repokit", "gate"), "  export.zip  not here any more, but a commit has it", "  dump.rdb  ")
+	b.says(b.must("repokit", "gate"), "  export.zip  not here any more, but a commit has it", "  dump.rdb  ", "  backup.sql  not here any more")
+
+	b.write("big.zip", strings.Repeat("x", 1<<20+1))
+	b.says(b.must("repokit", "gate"), "note uncommitted  new files over 1 MB are not read until you `git add` them\n  big.zip")
 
 	b.write(".repokit.yml", "off: [data-files]\n")
 	b.silent(b.must("repokit", "gate"), "data-files")

@@ -343,7 +343,7 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	}
 	if cfg.Enabled("data-files") {
 		added, _ := gitx.Files(h.Root, "diff", "--cached", "-M", "--diff-filter=A", "--name-only", "-z") // a note is not worth an error
-		if data := rules.DataFiles(h.Root, added); len(data) > 0 {
+		if data := rules.DataFiles(h.Root, added, nil); len(data) > 0 {
 			h.note("data-files", holdsData, data)
 		}
 	}

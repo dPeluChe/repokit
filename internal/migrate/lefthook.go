@@ -30,6 +30,7 @@ func (p *plan) lefthook(file string) (left string, err error) {
 	}
 	top := doc.Content[0]
 	e := &edit{lines: strings.SplitAfter(strings.TrimRight(string(b), "\n")+"\n", "\n")}
+	said := comments(&doc)
 	e.lines = e.lines[:len(e.lines)-1]
 	own := false
 	for i := 0; i+1 < len(top.Content); {
@@ -66,8 +67,11 @@ func (p *plan) lefthook(file string) (left string, err error) {
 		return "", fmt.Errorf("%s: %w", p.short(file), err)
 	}
 	what := "edit " + p.short(file) + "  drop flowkit, keep the project's own jobs"
-	if len(e.comments) > 0 {
-		what += ". These comments go too:\n        " + strings.Join(e.comments, "\n        ")
+	if e.again {
+		what += ". A list on one line changes, so the whole file is written again, without its blank lines"
+	}
+	if gone := missing(said, left); len(gone) > 0 {
+		what += ". These comments go too:\n        " + strings.Join(gone, "\n        ")
 	}
 	p.add(what, func() error { return os.WriteFile(file, []byte(left), 0o644) })
 	return left, nil
@@ -75,9 +79,9 @@ func (p *plan) lefthook(file string) (left string, err error) {
 
 // edit takes whole lines out of a YAML file: writing it again would lose its blank lines.
 type edit struct {
-	lines    []string // an empty one was taken out
-	comments []string // the ones that went because they explain flowkit
-	found    bool
+	lines []string // an empty one was taken out
+	found bool
+	again bool // written by the encoder
 }
 
 func next(nodes []*yaml.Node, i, end int) int {
@@ -163,7 +167,30 @@ func (e *edit) text(doc *yaml.Node) (string, error) {
 	if !same(b.String()) {
 		return "", errors.New("take flowkit out of it by hand: it cannot be edited without changing the rest")
 	}
+	e.again = true
 	return b.String(), nil
+}
+
+// comments are the lines of every comment of a file. A script inside it has its own, and those are not.
+func comments(n *yaml.Node) (out []string) {
+	for _, text := range []string{n.HeadComment, n.LineComment, n.FootComment} {
+		if text != "" {
+			out = append(out, strings.Split(text, "\n")...)
+		}
+	}
+	for _, c := range n.Content {
+		out = append(out, comments(c)...)
+	}
+	return out
+}
+
+func missing(comments []string, text string) (gone []string) {
+	for _, c := range comments {
+		if c = strings.TrimSpace(c); strings.Trim(c, "# ") != "" && !strings.Contains(text, c) {
+			gone = append(gone, c)
+		}
+	}
+	return gone
 }
 
 // explained takes out the comments about flowkit. A line of a script can look like one: then the file
@@ -178,9 +205,6 @@ func (e *edit) explained(text string, same func(string) bool) string {
 			clear(e.lines[from:to])
 			if without := e.join(); same(without) {
 				text = without
-				for _, l := range block {
-					e.comments = append(e.comments, strings.TrimSpace(l))
-				}
 			} else {
 				copy(e.lines[from:to], block)
 			}

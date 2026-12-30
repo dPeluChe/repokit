@@ -95,7 +95,7 @@ pre-push:
 func TestCleanEditsAListOnOneLine(t *testing.T) {
 	b := sandbox(t)
 	b.commit("lefthook.yml", "extends: [hooks/lefthook-base.yml, mine.yml]\n\npre-commit: {commands: {a: {run: a}}}\n", "x")
-	b.must("repokit", "clean", "--apply")
+	b.says(b.must("repokit", "clean", "--apply"), "the whole file is written again, without its blank lines")
 	got := b.read("lefthook.yml")
 	b.says(got, "mine.yml", "run: a")
 	b.silent(got, "lefthook-base")
@@ -174,6 +174,11 @@ func TestCleanKeepsWhatIsNotFlowkit(t *testing.T) {
 			want: "pre-commit:\n  jobs:\n    - name: lint\n      run: |\n        # flowkit is a word here\n        lint\n",
 			says: "These comments go too:\n        # lock-root comes from dPeluChe/skills\n        # lint stays first: QA agreed",
 		},
+		"a comment inside what goes": {
+			in:   "pre-commit:\n  # QA agreed: lint runs in CI\n  jobs:\n" + lock + "        # no word about it\n\npre-push:\n  jobs:\n    - run: test\n",
+			want: "pre-push:\n  jobs:\n    - run: test\n",
+			says: "# QA agreed: lint runs in CI",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := sandbox(t)
@@ -189,14 +194,14 @@ func TestCleanKeepsWhatIsNotFlowkit(t *testing.T) {
 }
 
 func TestCleanFindsWhoReadsTheList(t *testing.T) {
-	for reader, ignored := range map[string]bool{"lefthook-jobs.yml": false, ".claude/hooks/check.sh": true, ".git/hooks/pre-commit": true} {
+	for reader, loose := range map[string]bool{"lefthook-jobs.yml": false, "scripts/not-added.sh": true, ".claude/hooks/check.sh": true, ".git/hooks/pre-commit": true} {
 		t.Run(reader, func(t *testing.T) {
 			b := sandbox(t)
 			b.commit("lefthook.yml", "extends: [lefthook-jobs.yml]\n\npre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n", "x")
 			b.commit(".gitignore", ".claude/\n", "x")
 			b.commit(".workspace-allowed", "docs/\nREADME.md\n", "x")
 			b.write(reader, "grep -q x .workspace-allowed\n")
-			if !ignored {
+			if !loose {
 				b.must("git", "add", ".")
 			}
 			b.says(b.must("repokit", "clean", "--apply"), "keep one. These still read the old one: "+reader)

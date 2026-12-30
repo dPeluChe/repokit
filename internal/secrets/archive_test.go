@@ -88,7 +88,10 @@ func TestArchive(t *testing.T) {
 		"half.zip":    {content: zipOf(t, 0, inner{"in.gz", "no gz"}, inner{"in.rar", "x"}, a), want: []string{"!/a.txt"}, why: passed},
 		"broken.zip":  {content: "PK\x03\x04", why: "could not be opened"},
 		"cut.tar.gz":  {content: gzOf(t, tarOf(t, a))[:40], why: "could not be opened"},
-		"a.7z":        {content: "7z\xBC\xAF\x27\x1C", why: "is a kind of archive that is not opened"},
+		// what an old Windows wrote: a name that is not UTF-8 is longer in lower case
+		"win.zip":   {content: zipOf(t, 0, inner{"1. Educaci\xa2n y formaci\xa2n", "x"}, inner{".\u023a\u023a", "x"}, a), want: []string{"!/1. Educaci\xa2n y formaci\xa2n", "!/.\u023a\u023a", "!/a.txt"}},
+		"magic.zip": {content: zipOf(t, 0, inner{"countries.csv", "MZ,Mozambique\n"}, inner{"a.ps", "%!PS\n"}), want: []string{"!/countries.csv", "!/a.ps"}},
+		"a.7z":      {content: "7z\xBC\xAF\x27\x1C", why: "is a kind of archive that is not opened"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
@@ -108,6 +111,7 @@ func TestArchiveHasLimits(t *testing.T) {
 		"text.zip":   {zipOf(t, 0, inner{"a", text}), "", full},
 		"text.gz":    {gzOf(t, text), "", full},
 		"zeros.tgz":  {gzOf(t, tarOf(t, inner{"a", zeros})), full, full},
+		"zeros.zip":  {zipOf(t, 0, inner{"a.tar", tarOf(t, inner{"a", zeros})}), full, full},
 		"zipped.tgz": {gzOf(t, tarOf(t, inner{"a.zip", zipOf(t, 0, inner{"a", zeros}) + zeros})), full, full},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -124,7 +128,34 @@ func TestArchiveHasLimits(t *testing.T) {
 // An archive reader that panics must not stop a commit.
 func TestArchiveThatPanics(t *testing.T) {
 	w := walk{text: 1 << 20, flow: 1 << 20, scan: func(sources.Fragment) { panic("no") }}
-	if why := w.archive(binary{path: "a.zip"}, []byte(zipOf(t, 0, inner{"a", "x"}))); why != "could not be opened" {
+	if why := w.archive(binary{path: "a.zip"}, []byte(zipOf(t, 0, inner{"a", "x"}))); why != "has files that could not be read" {
 		t.Error(why)
+	}
+}
+
+// Wherever a text is cut, one of the pieces has the whole secret, with its line.
+func TestPiecesOverlap(t *testing.T) {
+	const secret = "THE-SECRET-IS-LONG-ENOUGH-TO-BE-CUT"
+	for name, row := range map[string]string{"rows": strings.Repeat("x", 99) + "\n", "one line": "x"} {
+		t.Run(name, func(t *testing.T) {
+			filler := strings.Repeat(row, 3*maxPiece/len(row))
+			for _, cut := range []int{33_000, maxPiece, 2*maxPiece - overlap} {
+				for at := cut - 60; at < cut+60; at += 7 {
+					text, line := filler[:at]+secret+filler[at:], 1+strings.Count(filler[:at], "\n")
+					found := false
+					w := walk{text: 1 << 30, flow: 1 << 30, scan: func(f sources.Fragment) {
+						if before, _, ok := strings.Cut(f.Raw, secret); ok {
+							found = true
+							if got := f.StartLine + strings.Count(before, "\n"); got != line {
+								t.Errorf("at %d: line %d, want %d", at, got, line)
+							}
+						}
+					}}
+					if err := w.leaf(strings.NewReader(text), "a"); err != nil || !found {
+						t.Errorf("at %d: lost, %v", at, err)
+					}
+				}
+			}
+		})
 	}
 }

@@ -3,6 +3,8 @@ package hooks
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -144,7 +146,12 @@ func (h Hook) newData(fork string, loose []string) ([]string, error) {
 		return nil, err
 	}
 	fresh := slices.DeleteFunc(slices.Clone(loose), func(f string) bool { return slices.Contains(had, f) })
-	return rules.DataFiles(h.Root, unique(append(added, fresh...))), nil
+	before := func(f string) string {
+		commit, _ := gitx.Run(h.Root, "--literal-pathspecs", "log", "-1", "--format=%H", "--diff-filter=A", fork+"..HEAD", "--", f)
+		text, _ := gitx.Run(h.Root, "cat-file", "blob", commit+":"+f)
+		return text
+	}
+	return rules.DataFiles(h.Root, unique(append(added, fresh...)), before), nil
 }
 
 func (h Hook) ok(rule string) { fmt.Fprintf(h.Out, "ok   %s\n", rule) }
@@ -179,8 +186,17 @@ func (h Hook) uncommitted() ([]string, error) {
 		return nil, err
 	}
 	fresh, err := gitx.NewFiles(h.Root)
-	nested := func(f string) bool { return strings.HasSuffix(f, "/") } // a repo of its own
-	return append(changed, slices.DeleteFunc(fresh, nested)...), err
+	fresh = slices.DeleteFunc(fresh, func(f string) bool { return strings.HasSuffix(f, "/") }) // a repo of its own
+	var big []string
+	for _, f := range fresh {
+		if info, err := os.Lstat(filepath.Join(h.Root, f)); err == nil && info.Size() > gitx.MaxNewFile {
+			big = append(big, f)
+		}
+	}
+	if len(big) > 0 {
+		h.note("uncommitted", "new files over 1 MB are not read until you `git add` them", big)
+	}
+	return append(changed, fresh...), err
 }
 
 // guardLoose is the guard for what is not committed yet.

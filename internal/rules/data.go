@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/tree"
@@ -24,7 +25,8 @@ var (
 const maxSQL = 5 << 20
 
 // DataFiles lists the archives, databases and backups in files: what they hold does not show in a review.
-func DataFiles(root string, files []string) (out []string) {
+// before reads one that is not on disk any more; without it, those go by their name.
+func DataFiles(root string, files []string, before func(string) string) (out []string) {
 	for _, f := range files {
 		sql := sqlFile.MatchString(f)
 		named := secrets.IsArchive(f) || database.MatchString(f) || backup.MatchString(f)
@@ -33,28 +35,32 @@ func DataFiles(root string, files []string) (out []string) {
 		}
 		info, err := os.Lstat(filepath.Join(root, f))
 		switch {
-		case err != nil && named:
+		case err != nil && (named || before != nil && isDump(strings.NewReader(before(f)))):
 			out = append(out, f+"  not here any more, but a commit has it")
-		case err == nil && info.Mode().IsRegular() && (named || isDump(filepath.Join(root, f), info.Size())):
+		case err == nil && info.Mode().IsRegular() && (named || dumpAt(filepath.Join(root, f))):
 			out = append(out, f+"  "+size(info.Size()))
 		}
 	}
 	return out
 }
 
-func isDump(path string, size int64) bool {
+func dumpAt(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
 	defer func() { _ = f.Close() }()
+	return isDump(f)
+}
+
+func isDump(r io.Reader) bool {
 	top := make([]byte, 4<<10)
-	n, _ := io.ReadFull(f, top)
+	n, _ := io.ReadFull(r, top)
 	if top = top[:n]; !dumped.Match(top) {
 		return false
 	}
-	rest, _ := io.ReadAll(io.LimitReader(f, maxSQL))
-	return size > maxSQL || rows.Match(append(top, rest...))
+	rest, _ := io.ReadAll(io.LimitReader(r, maxSQL))
+	return len(rest) == maxSQL || rows.Match(append(top, rest...))
 }
 
 func size(n int64) string {

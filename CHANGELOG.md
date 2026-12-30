@@ -6,6 +6,7 @@
   without a word.
 - New note `data-files`, on commit and in the gate: a new archive, database file or backup, because what it holds does
   not show in a review. The gate also names one that a later commit takes out: a push sends it all the same. `repokit orphans` lists the ones already in git.
+- The gate names the new files over 1 MB that it does not read until they are added to git. It said nothing.
 - `only` looks at how a branch ends. It blocked a file that an early commit changed and a later one removed, and nothing in the branch could fix it.
 - `parallel: [lint, test]` runs those checks at the same time. It needs `min_version: 0.2.7`.
 - `repokit run` prints the time of each check, `repokit <command> --help` prints only that command, and a failure with one

@@ -60,8 +60,8 @@ func TestOrphans(t *testing.T) {
 		},
 		"an alias is not any file with that name": {
 			files: map[string]string{
-				"package.json": "{}", "src/main.tsx": `import "./components/Button"`, "src/components/Button.tsx": `import { A } from "@/types"`,
-				"src/types.ts": "", "src/components/types.ts": "", "kit/package.json": "{}", "kit/src/main.ts": `import "@/types"`, "kit/types.ts": "",
+				"package.json": "{}", "src/main.tsx": `import "./components/Button"; import "../kit/src/main"`, "src/components/Button.tsx": `import { A } from "@/types"`,
+				"src/types.ts": "", "src/components/types.ts": "", "kit/jsconfig.json": "{}", "kit/src/main.ts": `import "@/types"`, "kit/types.ts": "",
 			},
 			want: map[string]Why{"src/components/types.ts": Nobody},
 		},

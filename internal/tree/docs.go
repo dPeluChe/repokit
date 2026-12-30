@@ -69,7 +69,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 			return ""
 		}
 		if folded[strings.ToLower(p)] {
-			return "exists with other capital letters: it breaks on Linux and on GitHub"
+			return otherCase
 		}
 		if _, err := os.Lstat(filepath.Join(t.root, p)); err == nil || strings.HasPrefix(p, "../") {
 			return "" // git ignores it, or it is another repo
@@ -148,6 +148,8 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 	}
 	return out, seen
 }
+
+const otherCase = "exists with other capital letters: it breaks on Linux and on GitHub"
 
 // Had is true when the path or the command of b is in this tree. A link starts at its doc: not for links.
 func (t *Tree) Had(b Broken) bool {

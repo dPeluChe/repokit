@@ -107,7 +107,7 @@ func orphans(root string, all bool) error {
 		if err != nil {
 			return err
 		}
-		if data := rules.DataFiles(root, tracked); len(data) > 0 {
+		if data := rules.DataFiles(root, tracked, nil); len(data) > 0 {
 			group("Archives, databases and backups in git: check that none has data of real people; what git had once stays in its history", len(data), data, all)
 		}
 	}

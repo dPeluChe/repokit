@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-const maxNewFile = 1 << 20
+// MaxNewFile is the size of the biggest file not added yet that a diff shows.
+const MaxNewFile = 1 << 20
 
 // WithNewFiles gives the environment for git commands that also see the files not added
 // yet. It works on a copy of the index and a folder of its own for new objects: neither
@@ -40,7 +41,7 @@ func WithNewFiles(root string) (env []string, done func(), err error) {
 	}
 	var fresh []string
 	for _, f := range files {
-		if info, err := os.Lstat(filepath.Join(root, f)); err == nil && !info.IsDir() && info.Size() <= maxNewFile {
+		if info, err := os.Lstat(filepath.Join(root, f)); err == nil && !info.IsDir() && info.Size() <= MaxNewFile {
 			fresh = append(fresh, f)
 		}
 	}

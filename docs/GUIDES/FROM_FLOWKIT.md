@@ -24,7 +24,8 @@ What `clean` does in a repo:
 - Removes `.gitleaks-baseline.json` when it is empty and only docs name it.
 - Turns a workspace root with a `lock-root` job into `only`. `WORKSPACE_INDEX=1` is no longer
   needed: the files on the list can be committed and the rest cannot. It removes `.workspace-allowed`, unless
-  something else reads it: then it names what does, because the two lists say the same.
+  something else reads it: then it names what does, because the two lists say the same. It does not look in files that git
+  ignores, except the ones of agents and the hooks of git.
 - Adds `!.repokit.yml` to a `.gitignore` that ignores everything except a list.
 - Names the scripts that run a flowkit command or name lefthook: change them in the same PR, because they can fail once
   the hooks are out. Apart, the docs that name a command, also the skills in `.claude/` that git ignores.

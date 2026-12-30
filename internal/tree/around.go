@@ -14,6 +14,9 @@ import (
 // inside it and the workspace it is cloned in. The ones cloned beside it do not count: two projects with a
 // src/index.ts say nothing about each other.
 func (t *Tree) Elsewhere(b Broken) bool {
+	if b.Problem == otherCase {
+		return false // it is a file of this repo
+	}
 	if !t.looked {
 		t.looked, t.others = true, around(t.root)
 	}
