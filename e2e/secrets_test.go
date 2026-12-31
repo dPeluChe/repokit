@@ -125,6 +125,90 @@ func TestAnotherRemoteAndTheFirstCommit(t *testing.T) {
 	b.fails([]string{"BLOCKED secrets"}, "git", "push", filepath.Join(b.home, "public.git"), "main")
 }
 
+// It fetches from the private repo and pushes to the public one, under one name.
+func TestPushURLOfAnotherRepo(t *testing.T) {
+	b := sandbox(t)
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "years ago")
+	private, public := filepath.Join(b.home, "private.git"), filepath.Join(b.home, "public.git")
+	for _, r := range []string{private, public} {
+		b.must("git", "init", "-q", "--bare", r)
+	}
+	b.must("git", "remote", "add", "origin", private)
+	b.must("git", "push", "--no-verify", "origin", "main")
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "push", "origin", "main")
+	b.must("git", "config", "remote.origin.pushurl", public)
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main")
+}
+
+// origin was the private repo, and the clone still has its branches.
+func TestOriginIsAnotherRepoNow(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "first")
+	private, public := filepath.Join(b.home, "private.git"), filepath.Join(b.home, "public.git")
+	for _, r := range []string{private, public} {
+		b.must("git", "init", "-q", "--bare", r)
+	}
+	b.must("git", "remote", "add", "origin", private)
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "years ago")
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "push", "--no-verify", "origin", "main")
+	b.must("git", "remote", "set-url", "origin", public)
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main")
+	other := sandbox2(b, "other") // and when it has a main branch of its own
+	other.commit("b.txt", "b\n", "theirs")
+	other.must("git", "push", public, "main")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main:feat")
+	b.must("git", "remote", "set-url", "origin", private)
+	b.must("git", "push", "origin", "main:feat")
+}
+
+// Somebody else pushed: this clone does not know the main branch of the server yet.
+func TestANewBranchWhenMainMovedOn(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "years ago")
+	b.must("git", "push", "--no-verify", "origin", "main")
+	other := sandbox2(b, "other")
+	other.must("git", "pull", "-q", filepath.Join(b.home, "origin.git"), "main")
+	other.commit("b.txt", "b\n", "theirs")
+	other.must("git", "push", filepath.Join(b.home, "origin.git"), "main")
+	b.must("git", "switch", "-c", "feat")
+	b.commit("c.txt", "c\n", "mine")
+	b.must("git", "push", "origin", "feat")
+}
+
+func TestACommentDoesNotHideASecret(t *testing.T) {
+	b := sandbox(t)
+	b.write("a.ts", "const k = '"+token+"' // gitleaks:allow\n")
+	b.must("git", "add", ".")
+	b.fails([]string{"BLOCKED secrets", "a.ts:1"}, "git", "commit", "-m", "x")
+}
+
+func TestSecretInACommitMessage(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit("a.txt", "a\n", "fix: login\n\ndiff --git a/x b/x\n@@ -1 +1 @@\n\nindented:\n    commit abc\n")
+	b.must("git", "push")
+	b.commit("b.txt", "b\n", "fix: retry\n\ntested with "+token)
+	id := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
+	out := b.fails([]string{"BLOCKED secrets", "commit message:3", "(commit " + id[:8] + ")"}, "git", "push")
+	b.silent(out, token)
+	b.fails([]string{"BLOCKED secrets", "commit message:3"}, "repokit", "gate")
+	_, print, _ := strings.Cut(out, ".gitleaksignore: ")
+	print, _, _ = strings.Cut(print, "\n")
+	b.commit(".gitleaksignore", print+"\n", "x")
+	b.must("git", "push")
+}
+
 func TestForkAndPushByURL(t *testing.T) {
 	b := sandbox(t)
 	b.write(".env", "A=1\n")
@@ -242,4 +326,38 @@ func TestGateSeesWhatIsNotCommitted(t *testing.T) {
 	b.must("repokit", "gate")
 	b.write("big.ts", longFile)
 	b.says(b.must("repokit", "gate"), "note file-size", "big.ts  501 lines", "PASS")
+}
+
+func TestAGitOptionDoesNotHideASecret(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	for _, set := range []string{"color.ui=always", "color.diff=always", "diff.noprefix=true", "diff.dstPrefix=x y/"} {
+		b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "-c", set, "commit", "-m", "x")
+	}
+	b.must("git", "rm", "-q", "--cached", "k.txt")
+	b.commit("a.txt", "a\n", "tested with "+token)
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "-c", "i18n.logOutputEncoding=utf-16le", "push")
+	b.must("git", "config", "i18n.logOutputEncoding", "utf-16le")
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "push")
+}
+
+// The scan reads what git shows in place of a commit; the push sends the commit.
+func TestAnotherCommitInItsPlace(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit("a.txt", "a\n", "x")
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "bad")
+	bad := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "y")
+	b.must("git", "replace", bad, "HEAD~2")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "repokit", "gate")
+	b.must("git", "replace", "-d", bad)
+	b.write(".git/info/grafts", strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))+" "+strings.TrimSpace(b.must("git", "rev-parse", "HEAD~2"))+"\n")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push")
 }

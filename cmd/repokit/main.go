@@ -226,7 +226,7 @@ func hook(h hooks.Hook, args []string) error {
 		}
 		args = append(args, "", "") // the remote's name and URL, which only git gives
 		defer update.InBackground(version)
-		return h.PrePush(args[1], args[2], string(in))
+		return h.PrePush(args[2], string(in))
 	}
 	return fmt.Errorf("unknown hook %q", args[0])
 }

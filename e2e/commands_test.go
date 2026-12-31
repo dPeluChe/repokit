@@ -65,7 +65,7 @@ func TestGate(t *testing.T) {
 	b.says(b.must("git", "status", "--porcelain"), "?? ")
 
 	b.write(".repokit.yml", "checks: {lint: 'true'}\nallow: [{rule: any, files: src/, until: 2999-01-01, why: port}]\n")
-	b.fails([]string{"check test removed", "check api removed", "1 covered by `allow`"}, "repokit", "gate")
+	b.fails([]string{"check test removed", "check api removed", "1 covered by `allow`", "src/new file.ts:1  any"}, "repokit", "gate")
 	b.must("git", "restore", ".repokit.yml")
 	b.must("rm", "src/new file.ts")
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+What two reviews of the whole project found, and four notes:
+
+- Secrets: a `gitleaks:allow` comment on the line no longer hides one. To let a false alarm through, its line goes in `.gitleaksignore`, which the gate shows
+- Secrets: a git option no longer hides one. `git -c color.diff=always commit` changed the text that repokit reads, and the commit went through without a word. Nor does `git replace`, which showed the scan another commit than the one that the push sends
+- Secrets: a push and the gate also read the commit messages. A `postgresql+asyncpg://` address with its password counts too
+- Secrets: a push goes by what the repo it pushes to says that it has. It went by the copy that the clone keeps, so an old secret could go out without a word after `origin` changed from a private repo to a public one, or with a `pushurl`. It asks only for a new branch, or when some of the commits look as if they were there: about half a second
+- `lowered-bar` compares a limit with a vague name, as in `max` or `limit`, only in files that configure checks, and leaves out versions. It blocked an upgrade of `express-rate-limit`, a `mem_limit` and a `max_tokens`
+- `lowered-bar` names a test that gets a name no test has, and an `only` list that is gone. An added line that starts with `++` no longer hides the ones after it. The gate lists what `allow` covers, not only how many
+- Guard: it stops `gh pr close --delete-branch`, an exported `GIT_CONFIG_GLOBAL` before a commit, `--config-env=core.hooksPath=...`, `git config rename-section` on the hooks, and `git restore ./`
+- `janitor`: when no pull request has the commits of a branch, it says how many of their titles are in the main branch, and in which pull requests. It also lists the branches left on GitHub whose pull request is merged, for a person to delete
+- The agent no longer reads the text of a config that does not load: a new clone could talk to it that way. `npm test || true` does not count as a check that passed
+- `status` without a `.repokit.yml` says how to start
+
 ## 0.2.10 (2026-12-31)
 
 What the first day of migrations found:

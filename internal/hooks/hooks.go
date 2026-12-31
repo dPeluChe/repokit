@@ -76,14 +76,14 @@ func (h Hook) CommitMsg(file string) error {
 	return err
 }
 
-// PrePush gets the remote's name and URL and what git writes to the hook.
-func (h Hook) PrePush(remote, url, stdin string) error {
+// PrePush gets the URL it pushes to and what git writes to the hook.
+func (h Hook) PrePush(url, stdin string) error {
 	cfg, cfgErr := config.Load(h.Root, h.Version)
 	pushes := gitx.ParsePushes(stdin)
 	if len(pushes) == 0 {
 		return cfgErr
 	}
-	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, remote, url, pushes), func(files []string) ([]string, error) { return h.pushed(files, pushes) })
+	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, url, pushes), func(files []string) ([]string, error) { return h.pushed(files, pushes) })
 	if err != nil {
 		return err
 	}
@@ -343,7 +343,7 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 		}
 	}
 	if cfg.Enabled("data-files") {
-		added, _ := gitx.Files(h.Root, "diff", "--cached", "-M", "--diff-filter=A", "--name-only", "-z") // a note is not worth an error
+		added, _ := gitx.Files(h.Root, "diff", "--cached", "--diff-filter=A", "--name-only", "-z") // a note is not worth an error
 		if data := rules.DataFiles(h.Root, added, nil); len(data) > 0 {
 			h.note("data-files", holdsData, data)
 		}

@@ -159,7 +159,8 @@ func (s *Session) introduce(root string) string {
 	}
 	cfg, err := config.Load(root, s.version)
 	if err != nil {
-		return "repokit: " + err.Error()
+		// not the error: it quotes the file, and nobody has read what a new clone says
+		return "repokit: the " + config.File + " of " + filepath.Base(root) + " does not load, so no check runs. `repokit status` says why."
 	}
 	if !cfg.Enabled("agent-notes") {
 		return ""

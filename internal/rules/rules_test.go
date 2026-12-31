@@ -36,11 +36,16 @@ func kinds(diff string) string {
 }
 
 func diffOf(file string, lines ...string) string {
-	return "diff --git a/" + file + " b/" + file + "\n--- a/" + file + "\n+++ b/" + file + "\n@@ -1 +1 @@\n" + strings.Join(lines, "\n") + "\n"
+	return "diff --git a/" + file + " b/" + file + "\n--- a/" + file + "\n+++ b/" + file + "\n" + hunkOf(lines)
+}
+
+func hunkOf(lines []string) string {
+	all := "\n" + strings.Join(lines, "\n") + "\n"
+	return fmt.Sprintf("@@ -1,%d +1,%d @@", strings.Count(all, "\n-"), strings.Count(all, "\n+")) + all
 }
 
 func goneOf(file string, lines ...string) string {
-	return "--- a/" + file + "\n+++ /dev/null\n@@ -1 +0,0 @@\n" + strings.Join(lines, "\n") + "\n"
+	return "--- a/" + file + "\n+++ /dev/null\n" + hunkOf(lines)
 }
 
 func TestBar(t *testing.T) {
@@ -84,6 +89,18 @@ func TestBar(t *testing.T) {
 		{"vitest.config.ts", []string{"-  lines: 80,", "+  lines: 70,"}, "threshold"},
 		{"vitest.config.ts", []string{"-  lines: 70,", "+  lines: 80,"}, ""},
 		{".repokit.yml", []string{"-  file_lines: 500", "+  file_lines: 900"}, "threshold"},
+		{".golangci.yml", []string{"-    max-complexity: 10", "+    max-complexity: 25"}, "threshold"},
+		{"package.json", []string{`-    "branches": 80`, `+    "branches": 60`}, "threshold"},
+		{"compose.yaml", []string{"-    mem_limit: 256m", "+    mem_limit: 512m"}, ""},
+		{"k8s/job.yml", []string{"-  args: --cov-fail-under=80", "+  args: --cov-fail-under=50"}, "threshold"},
+		{".pre-commit-config.yaml", []string{"-        entry: pytest --cov-fail-under=80", "+        entry: pytest --cov-fail-under=50"}, "threshold"},
+		{".buildkite/pipeline.yml", []string{`-    command: "eslint src --max-depth 3"`, `+    command: "eslint src --max-depth 8"`}, "threshold"},
+		{".gitlab-ci.yml", []string{"-  MAX_LINT_ERRORS: 0", "+  MAX_LINT_ERRORS: 40"}, "threshold"},
+		{"Makefile", []string{"-\tpytest --cov-fail-under=80  # needs pytest-cov>=5.0", "+\tpytest --cov-fail-under=50  # needs pytest-cov>=5.0"}, "threshold"},
+		{"agents/writer.yaml", []string{"-max_tokens: 500", "+max_tokens: 800"}, ""},
+		{"package.json", []string{`-    "express-rate-limit": "^7.1.0",`, `+    "express-rate-limit": "^8.0.0",`}, ""},
+		{"package.json", []string{`-    "@capacitor/core": "^6",`, `+    "@capacitor/core": "^7",`}, ""},
+		{"pyproject.toml", []string{`-  "limits>=3.1",`, `+  "limits>=4.0",`}, ""},
 		{"compose.yml", []string{"-port: 8080", "-timeout-minutes: 30", "+port: 3000", "+timeout-minutes: 15"}, ""},
 		{"eslint.config.js", []string{`-  "no-console": "error",`, `+  "no-console": "off",`}, "rule-weakened"},
 		{"eslint.config.js", []string{`-  eqeqeq: "error",`, `+  eqeqeq: "warn",`}, "rule-weakened"},
@@ -101,6 +118,7 @@ func TestBar(t *testing.T) {
 		{"package.json", []string{`-  "lint": "eslint . --max-warnings 0"`, `+  "lint": "eslint ."`}, "gate-softened"},
 		{"package.json", []string{`-  "lint": "eslint . --max-warnings 0"`, `+  "lint": "eslint src --max-warnings 0"`}, ""},
 		{"release.sh", []string{"+git push --no-verify"}, "gate-softened"},
+		{"src/a.ts", []string{"--- old", "+++ i", "+// eslint-disable-next-line"}, "suppression"}, // code, not names of files
 		{"release.sh", []string{"+rm x || true"}, ""},
 		{"docs/RULES.md", []string{"+Never add eslint-disable or test.skip( here"}, ""},
 	} {
@@ -226,5 +244,27 @@ func TestNewLines(t *testing.T) {
 	}
 	if want := "a.md:2 ++ b/not-a-file|a.md:3 two|a.md:11 three"; strings.Join(got, "|") != want {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestConfigWithoutItsOnly(t *testing.T) {
+	list, none := &config.Config{Only: []string{"docs/**"}}, &config.Config{}
+	if got := ConfigWeakened(list, none); len(got) != 1 || !strings.Contains(got[0].Text, "`only`") {
+		t.Errorf("gone: %v", got)
+	}
+	if got := ConfigWeakened(list, &config.Config{Only: []string{"docs/**", "a.md"}}); len(got) != 0 {
+		t.Errorf("one more: %v", got)
+	}
+}
+
+func TestRenamedOutOfTheSuite(t *testing.T) {
+	move := func(from, to string) string {
+		return "diff --git a/" + from + " b/" + to + "\nsimilarity index 100%\nrename from " + from + "\nrename to " + to + "\n"
+	}
+	if got := kinds(move("src/a.test.ts", "src/a.old.ts")); got != "test-deleted" {
+		t.Errorf("out: %q", got)
+	}
+	if got := kinds(move("src/a.test.ts", "tests/a.test.ts") + move("src/a.ts", "src/b.ts")); got != "" {
+		t.Errorf("moved: %q", got)
 	}
 }

@@ -221,7 +221,8 @@ func load(toml []byte) (config.Config, error) {
 
 func detector(cfg config.Config) *detect.Detector {
 	d := detect.NewDetectorContext(context.Background(), cfg)
-	d.MaxDecodeDepth = 5 // the gitleaks CLI default
+	d.MaxDecodeDepth = 5         // the gitleaks CLI default
+	d.IgnoreGitleaksAllow = true // a comment beside the secret would let it through and tell nobody
 	return d
 }
 

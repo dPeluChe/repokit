@@ -90,6 +90,8 @@ const (
 	maxExact = 16    // turns of a loop to follow one by one
 )
 
+const otherGlobal = "GIT_CONFIG_GLOBAL" // it leaves the hooks out
+
 func (c call) name() string {
 	if len(c.args) == 0 {
 		return ""
@@ -103,6 +105,9 @@ func (p *parser) add(k call) {
 	}
 	k.dirs = p.dirs
 	k.off = p.off || slices.Contains(k.env, Off)
+	if v := p.vars[otherGlobal]; len(v) > 0 { // set by an earlier command
+		k.env = append(k.env, otherGlobal+"="+v[0])
+	}
 	p.calls = append(p.calls, k)
 	p.builtin(k)
 }
@@ -117,6 +122,11 @@ func (p *parser) parse(src string) {
 	if err != nil { // zsh-only syntax: split it by hand rather than let it through
 		for _, words := range split(src) {
 			k := fromFields(words)
+			for _, w := range words {
+				if value, ok := strings.CutPrefix(w, otherGlobal+"="); ok {
+					p.vars[otherGlobal] = []string{value}
+				}
+			}
 			for _, w := range k.args {
 				if strings.ContainsAny(w, "$`~") {
 					w = unknown

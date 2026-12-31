@@ -102,7 +102,7 @@ func status(root string) error {
 		return err
 	}
 	if cfg == nil {
-		fmt.Printf("checks   none: this repo has no %s, only the rules run\n", config.File)
+		fmt.Printf("checks   none: this repo has no %s, only the rules run. Start with: `repokit prompt`\n", config.File)
 		return nil
 	}
 	fmt.Printf("commit   %s\npush     %s\n", list(cfg.Commit), list(cfg.Push))

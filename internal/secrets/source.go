@@ -28,9 +28,13 @@ type Diff struct {
 	Unread    func(file, why string) // told about an archive that was not read to the end; can be nil
 }
 
-// Commits scans what each commit added; for a merge, only what the person resolving it wrote.
+// Message is the File of a finding in the text of a commit.
+const Message = "commit message"
+
+// Commits scans what each commit added and says; for a merge, only what the person resolving it wrote.
+// The message goes one space in, so no line of it looks like one of git.
 func Commits(c gitx.Commits) Diff {
-	return Diff{Args: append([]string{"log", "--format=commit %H", "--remerge-diff"}, c.Args...), Stdin: c.Stdin}
+	return Diff{Args: append([]string{"log", "--format=commit %H%n%w(0,1,1)%B", "--remerge-diff"}, c.Args...), Stdin: c.Stdin}
 }
 
 // source replaces the git reader of gitleaks, which stops at the first warning git prints or
@@ -165,7 +169,6 @@ func blob(in *bufio.Reader, zipped bool) (text []byte, whole bool, err error) {
 }
 
 var (
-	hunk    = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 	index   = regexp.MustCompile(`^index [0-9a-f]+\.\.([0-9a-f]+)`)
 	differs = regexp.MustCompile(`^Binary files .* and ("?b/.*) differ\n$`) // a deleted one ends in /dev/null
 )
@@ -177,15 +180,29 @@ type binary struct{ commit, blob, path string }
 func parse(r io.Reader, yield func(sources.Fragment)) (binaries []binary, err error) {
 	in := bufio.NewReader(r)
 	var commit, file, id string
+	var message strings.Builder
+	said := func() {
+		if strings.TrimSpace(message.String()) != "" {
+			yield(sources.Fragment{CommitSHA: commit, FilePath: Message, Raw: message.String(), StartLine: 1})
+		}
+		message.Reset()
+	}
+	defer said()
 	for {
 		line, err := in.ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
 		switch {
+		case strings.HasPrefix(line, " "):
+			message.WriteString(line[1:])
+		case line == "\n":
+			message.WriteString(line)
 		case strings.HasPrefix(line, "commit "):
+			said()
 			commit = strings.TrimSpace(line[len("commit "):])
 		case strings.HasPrefix(line, "diff --git "):
+			said()
 			file, id = "", ""
 		case strings.HasPrefix(line, "index "):
 			if m := index.FindStringSubmatch(line); m != nil {
@@ -202,12 +219,11 @@ func parse(r io.Reader, yield func(sources.Fragment)) (binaries []binary, err er
 				return nil, err
 			}
 		case strings.HasPrefix(line, "@@"):
-			m := hunk.FindStringSubmatch(line)
-			if m == nil || file == "" {
+			gone, fresh, start, ok := gitx.Hunk(line)
+			if !ok || file == "" {
 				return nil, fmt.Errorf("cannot read this diff line: %.80q", line)
 			}
-			start, _ := strconv.Atoi(m[2])
-			added, err := body(in, count(m[1]), count(m[3]))
+			added, err := body(in, gone, fresh)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", file, err)
 			}
@@ -219,14 +235,6 @@ func parse(r io.Reader, yield func(sources.Fragment)) (binaries []binary, err er
 			return binaries, nil
 		}
 	}
-}
-
-func count(s string) int {
-	if s == "" {
-		return 1
-	}
-	n, _ := strconv.Atoi(s)
-	return n
 }
 
 func body(in *bufio.Reader, removed, added int) (string, error) {

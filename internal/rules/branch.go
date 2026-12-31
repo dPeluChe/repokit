@@ -45,15 +45,15 @@ func Weaker(root, version string, cfg *config.Config, fork, diff string) (found 
 }
 
 // Judge splits findings into the ones that block, the reasoned ones a reviewer should
-// read, and how many a dated exception covers.
-func Judge(cfg *config.Config, found []Lowered) (strict, reasoned []string, allowed int) {
+// read, and the ones that a dated exception covers.
+func Judge(cfg *config.Config, found []Lowered) (strict, reasoned, allowed []string) {
 	today := time.Now().Format(time.DateOnly)
 	for _, f := range found {
 		switch {
 		case f.Kind == Reasoned:
 			reasoned = append(reasoned, f.String())
 		case cfg.Allowed(f.Kind, f.File, today):
-			allowed++
+			allowed = append(allowed, f.String())
 		default:
 			strict = append(strict, f.String())
 		}
@@ -97,6 +97,9 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 	}
 	for _, r := range missing(after.Off, before.Off) {
 		add("rule " + r + " turned off")
+	}
+	if len(before.Only) > 0 && len(after.Only) == 0 {
+		add("the `only` list is gone, so any file can go in")
 	}
 	return out // a raised limit is already a threshold finding
 }

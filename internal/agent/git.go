@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"path"
 	"slices"
 	"strings"
 )
@@ -70,7 +71,7 @@ func globalOptions(args []string) ([]string, verdict) {
 			args = args[1:]
 		case a == "-C" || a == "--git-dir" || a == "--work-tree" || a == "--namespace":
 			args = args[1:]
-		case strings.HasPrefix(a, "-c") && hookSetting(a[2:]):
+		case strings.HasPrefix(a, "-c") && hookSetting(a[2:]), hookSetting(strings.TrimPrefix(a, "--config-env=")):
 			return nil, stop("git "+a+" turns the hooks off", keepHooks)
 		}
 		if len(args) > 0 {
@@ -105,7 +106,7 @@ func gitSub(sub string, args []string) verdict {
 		case slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, "+") }):
 			return stop("git push +branch forces it", "Use --force-with-lease if the remote branch really needs a rewrite.")
 		case is("--delete") || has("d") || slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, ":") && r != ":" }):
-			return stop("git push deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
+			return stop("git push deletes a remote branch", ownersBranch)
 		}
 	case "reset":
 		if is("--hard") {
@@ -130,7 +131,7 @@ func gitSub(sub string, args []string) verdict {
 			return stop("git "+sub+" --force throws away local changes", "Commit or stash them first.")
 		}
 		unstageOnly := sub == "restore" && (is("--staged") || has("S")) && !is("--worktree") && !has("W")
-		if !unstageOnly && slices.ContainsFunc(rest, func(r string) bool { return r == "." || r == ":/" }) {
+		if !unstageOnly && slices.ContainsFunc(rest, func(r string) bool { return r == ":/" || r != "" && path.Clean(r) == "." }) {
 			return stop("git "+sub+" . throws away every local change", "Name the files: `git restore <file>`.")
 		}
 	case "worktree":
@@ -146,10 +147,12 @@ func gitSub(sub string, args []string) verdict {
 }
 
 func gitConfig(long, rest []string) verdict {
-	removes := slices.ContainsFunc(long, func(l string) bool { return strings.HasPrefix(l, "--unset") || l == "--remove-section" })
+	removes := slices.ContainsFunc(long, func(l string) bool {
+		return strings.HasPrefix(l, "--unset") || l == "--remove-section" || l == "--rename-section"
+	})
 	if len(rest) > 0 {
 		switch rest[0] {
-		case "unset", "remove-section":
+		case "unset", "remove-section", "rename-section":
 			removes, rest = true, rest[1:]
 		case "get", "list":
 			return verdict{}
