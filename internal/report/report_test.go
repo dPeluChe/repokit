@@ -22,6 +22,7 @@ func TestParseRealOutput(t *testing.T) {
 		"gotest":   {31, 31, "orders_test.go:6 connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused"},
 		"mypy":     {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
 		"oxlint":   {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
+		"pytest":   {3, 2, "tests/test_cart.py:16 test_total: AssertionError: assert 5 == 6"},
 		"ruff":     {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
 		"ruffc":    {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
 		"sh":       {3, 0, "sh/a.sh:3 SC2086 (info): Double quote to prevent globbing and word splitting."},

@@ -2,6 +2,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -99,7 +100,7 @@ func one(w io.Writer, root string, env []string, c config.Check) outcome {
 	o := outcome{Check: c}
 	done := func() {}
 	cmd := exec.Command("sh", "-c", c.Cmd)
-	cmd.Dir, cmd.Env = root, env
+	cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, 2*time.Second // for what it leaves running
 	if c.Heavy {
 		asked := time.Now()
 		done = turn(w, root, c.Name)
@@ -108,6 +109,9 @@ func one(w io.Writer, root string, env []string, c config.Check) outcome {
 	}
 	t := time.Now()
 	out, err := cmd.CombinedOutput()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the check itself ended well
+	}
 	o.took = time.Since(t)
 	done()
 	o.out, o.err, o.code = string(out), err, cmd.ProcessState.ExitCode()

@@ -1,8 +1,10 @@
 package migrate
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,7 +83,15 @@ func stash(file, backup string, committed bool) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(backup, strings.TrimPrefix(filepath.Base(file), ".")), b, 0o600); err != nil {
+	name := filepath.Join(backup, strings.TrimPrefix(filepath.Base(file), "."))
+	to := name
+	for n := 1; ; n++ { // the copy of an earlier run stays
+		if old, err := os.ReadFile(to); err != nil || bytes.Equal(old, b) {
+			break
+		}
+		to = fmt.Sprintf("%s.%d", name, n)
+	}
+	if err := os.WriteFile(to, b, 0o600); err != nil {
 		return err
 	}
 	return os.Remove(file)

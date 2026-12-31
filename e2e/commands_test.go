@@ -266,6 +266,10 @@ func TestCleanLosesNothing(t *testing.T) {
 		t.Fatal("still there")
 	}
 	c.says(c.read(".git/repokit/flowkit/lefthook.yml"), "# my edit")
+	c.write("lefthook.yml", wired+"# another edit\n") // somebody ran flowkit again
+	c.must("repokit", "clean", "--apply")
+	c.says(c.read(".git/repokit/flowkit/lefthook.yml"), "# my edit")
+	c.says(c.read(".git/repokit/flowkit/lefthook.yml.1"), "# another edit")
 }
 
 func TestCleanBaseline(t *testing.T) {

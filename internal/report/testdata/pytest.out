@@ -1,0 +1,52 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /repo
+collected 3 items
+
+tests/test_cart.py FF.                                                   [100%]
+
+=================================== FAILURES ===================================
+__________________________________ test_total __________________________________
+
+items = [{'price': 2}, {'price': 3}]
+
+    def test_total(items):
+>       assert total(items) == 6
+E       AssertionError: assert 5 == 6
+E        +  where 5 = total([{'price': 2}, {'price': 3}])
+
+tests/test_cart.py:16: AssertionError
+_________________________________ test_missing _________________________________
+
+items = [{'price': 2}, {'price': 3}, {'name': 'x'}]
+
+    def test_missing(items):
+        items.append({"name": "x"})
+>       assert total(items) == 5
+               ^^^^^^^^^^^^
+
+tests/test_cart.py:21: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_cart.py:7: in total
+    return sum(i["price"] for i in items)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0x1089b9990>
+
+>   return sum(i["price"] for i in items)
+               ^^^^^^^^^^
+E   KeyError: 'price'
+
+tests/test_cart.py:7: KeyError
+=============================== warnings summary ===============================
+tests/test_cart.py::test_total
+tests/test_cart.py::test_missing
+  /repo/tests/test_cart.py:6: DeprecationWarning: total() is deprecated
+    warnings.warn("total() is deprecated", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::test_total - AssertionError: assert 5 == 6
+FAILED tests/test_cart.py::test_missing - KeyError: 'price'
+=================== 2 failed, 1 passed, 2 warnings in 0.02s ====================
