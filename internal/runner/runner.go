@@ -37,8 +37,9 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 		return true
 	}
 	w = &shared{w: w}
+	defer folder(w, root, share, checks[0].Name, "`repokit doctor --lint` has broken files in this folder")()
 	before, snapErr := gitx.Tree(root)
-	env := append(gitx.CleanEnv(root), "NO_COLOR=1")
+	env := append(gitx.CleanEnv(root), "NO_COLOR=1", inFolder+"=1")
 	start := time.Now()
 	var passed []outcome
 	ok, hinted := true, false

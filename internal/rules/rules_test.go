@@ -89,6 +89,12 @@ func TestBar(t *testing.T) {
 		{"eslint.config.js", []string{`-  eqeqeq: "error",`, `+  eqeqeq: "warn",`}, "rule-weakened"},
 		{"eslint.config.js", []string{`-  "no-console": ["error", { allow: ["warn"] }],`, `+  "no-console": ["off", { allow: ["warn"] }],`}, "rule-weakened"},
 		{"eslint.config.js", []string{`-  "no-console": "warn",`, `+  "no-console": "error",`}, ""},
+		{"eslint.config.js", []string{`-module.exports=[{rules:{'no-undef':'error'}}]`, `+module.exports=[{rules:{'no-undef':'off'}}]`}, "rule-weakened"},
+		{"eslint.config.js", []string{`-  rules: { a: "error", "b/c": ["warn", { x: 1 }] },`, `+  rules: { a: "error", "b/c": ["off", { x: 1 }] },`}, "rule-weakened"},
+		{"eslint.config.js", []string{`-  rules: { a: "warn", b: "off" },`, `+  rules: { a: "error", b: "off", c: "off" },`}, ""},
+		{"eslint.config.js", []string{`-  [{ rules: { a: "off" } }, { files: x, rules: { a: "error" } }]`, `+  [{ rules: { a: "off" } }, { files: y, rules: { a: "error" } }]`}, ""},
+		{"eslint.config.js", []string{`-  a: "error",`, `-  a: "off",`, `+  a: "off",`, `+  a: "off",`}, "rule-weakened"},
+		{"vite.config.ts", []string{"-  test: { workers: 2 },", "+  test: { workers: 1 },"}, ""},
 		{"tsconfig.json", []string{`+  "strict": false,`}, "loosened"},
 		{".github/workflows/ci.yml", []string{"+        continue-on-error: true"}, "gate-softened"},
 		{"package.json", []string{`-  "lint": "eslint . --max-warnings 0"`, `+  "lint": "eslint ."`}, "gate-softened"},
@@ -174,6 +180,33 @@ func TestConfigWeakened(t *testing.T) {
 	want := []string{"check test changed, it was: b", "check build removed", "lint no longer runs on commit", "test no longer runs on push", "rule docs turned off"}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
+	}
+	for _, c := range []struct{ before, after, want string }{
+		{"Packages/X/**", "{Packages/X/**,Makefile}", ""},
+		{"{a/**,b.ts}", "{b.ts,c,a/**}", ""},
+		{"src/ui/*.ts", "src/**", ""},
+		{"src/ui/", "./src/", ""},
+		{"src/a.ts", "{src/}", "check x may run for fewer files, its `when` was: src/a.ts"}, // inside braces it takes nothing
+		{"src/**", "**", ""},
+		{"src/**", "", ""},
+		{"", "**", ""},
+		{"", "src/**", "check x may run for fewer files, its `when` was: every file"},
+		{"{a,b}", "a", "check x may run for fewer files, its `when` was: {a,b}"},
+		{"src2/**", "src/**", "check x may run for fewer files, its `when` was: src2/**"},
+		{"srcs/**", "src**", "check x may run for fewer files, its `when` was: srcs/**"},
+		{"**/*.md", "", "check x may run for fewer files, its `when` was: **/*.md"}, // a push of only docs skips it now
+		{"{a,b}/**", "a/**", "check x may run for fewer files, its `when` was: {a,b}/**"},
+	} {
+		one := func(when string) *config.Config {
+			return &config.Config{Checks: config.Checks{{Name: "x", Cmd: "make", When: when}}}
+		}
+		text := ""
+		for _, l := range ConfigWeakened(one(c.before), one(c.after)) {
+			text += l.Text
+		}
+		if text != c.want {
+			t.Errorf("%q to %q: %q", c.before, c.after, text)
+		}
 	}
 	if ConfigWeakened(nil, after) != nil || ConfigWeakened(before, before) != nil || len(ConfigWeakened(before, nil)) != 1 {
 		t.Error("new, same or deleted config")

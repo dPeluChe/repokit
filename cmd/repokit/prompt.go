@@ -111,6 +111,9 @@ func prompt(root string) error {
 	if len(known.Only) > 0 && len(known.Checks) == 0 {
 		fmt.Println("\nThis root only holds other repos, so it needs no checks: skip steps 2 and 3")
 	}
+	if len(known.Checks) > 0 && !slices.ContainsFunc(known.Checks, config.Check.IsLint) {
+		fmt.Println("\nNo linter found. Look in the README, CI and scripts/. If there is none, skip step 3 and tell the person: adding one is another job")
+	}
 	if others := unlisted(root, known); len(others) > 0 {
 		fmt.Printf("\nOther projects in folders, without a check: %s\n", list(others))
 		fmt.Println("Add theirs as `cd <folder> && <command>`, with `when: <folder>/**`")

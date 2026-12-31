@@ -36,8 +36,10 @@ either, and `docs/` is everything below it.
 `keep` is new in 0.2.0: write `min_version: 0.2.0` with it, so an older repokit asks for the update
 and does not report an unknown key.
 
-A push with only `.md` files runs no checks. To skip one when nothing it looks at changed, give
-it a `when` with everything that can break it: `when: "{src/**,package*.json,tsconfig*.json}"`. A change
+A push with only `.md` files runs no checks, except the ones that ask for docs in their `when`: `**`, a `docs/` folder,
+or a name with `.md`, as in `"{src/**,README.md}"`. `web/**` alone does not: it is about the code in it.
+
+To skip a check when nothing it looks at changed, give it a `when` with everything that can break it: `when: "{src/**,package*.json,tsconfig*.json}"`. A change
 to `.repokit.yml` runs the checks without a `when`, on purpose: it is what proves that its commands work.
 
 The checks run in your folder, not on the commits: with uncommitted files, the push names them, because
@@ -63,6 +65,9 @@ somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. Th
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
 as `lint-web`, with `when: web/**`. The same for a linter of another language, such as
 `lint-scripts` for shellcheck: `repokit doctor --lint` only tries `lint` and the checks that start with `lint-`.
+
+It puts its broken files in your folder, next to the real ones, because a copy would have no `node_modules`. The checks
+of repokit wait until it ends; a build or a lint that you start by hand at the same time can fail because of them.
 
 ## A lint that already fails
 

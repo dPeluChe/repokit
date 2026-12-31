@@ -50,6 +50,14 @@ func TestPrompt(t *testing.T) {
 	d.must("repokit", "clean", "--apply")
 }
 
+func TestPromptWithoutALinter(t *testing.T) {
+	b := sandbox(t)
+	b.commit("package.json", `{"scripts": {"dev": "vite", "build": "vite build", "preview": "vite preview"}}`, "x")
+	b.says(b.must("repokit", "prompt"), "Found here, from node", "build: npm run build", "push: []", "No linter found")
+	b.write("package.json", `{"scripts": {"lint": "eslint .", "build": "vite build"}}`)
+	b.silent(b.must("repokit", "prompt"), "No linter found", "npm run build")
+}
+
 func TestPushSaysThereIsNoConfigOnceADay(t *testing.T) {
 	b := sandbox(t)
 	b.remote()

@@ -65,6 +65,9 @@ named. It compares text, so a line rewritten on the way counts, and `t.Fatal(err
 is the same line in any test. A test file that goes away whole is always named, also when its tests moved: the
 rule cannot tell every way to declare a test, such as `test.each`.
 
+A check in `.repokit.yml` can take more files in its `when`: that is no finding when it is plain, as from `src/ui/**` to
+`src/**`, or one more name inside `{a,b}`. Any other change of it is for a person to read.
+
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
 
 A branch cannot turn this rule off for itself: it is still reviewed, and turning it off is one of the

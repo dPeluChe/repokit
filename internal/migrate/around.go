@@ -25,6 +25,25 @@ func (p *plan) agentFiles(name string) []string {
 	return files
 }
 
+// elsewhere are the agent files of the main clone that name flowkit and that this worktree does not have,
+// because git ignores them.
+func (p *plan) elsewhere() (lines []string) {
+	git, err := gitx.CommonDir(p.root)
+	root := filepath.Dir(git)
+	if err != nil || filepath.Base(git) != ".git" || root == p.root {
+		return nil
+	}
+	main := plan{root: root}
+	for _, f := range main.agentFiles("flowkit") {
+		calls := call.FindAllString(detect.Read(root, f), -1)
+		if len(calls) > 0 && !detect.Exists(p.root, f) && !tree.Past(f) {
+			slices.Sort(calls)
+			lines = append(lines, filepath.Join(root, f)+" ("+strings.Join(slices.Compact(calls), ", ")+")")
+		}
+	}
+	return lines
+}
+
 // users are the files that name another one and that some program can read.
 func (p *plan) users(name string) []string {
 	files := p.agentFiles(name)
@@ -74,7 +93,12 @@ func (p *plan) callers() (scripts []string) {
 	if len(say) > 0 {
 		p.notes = append(p.notes, "these docs still name a flowkit command: "+some(say))
 	}
-	if len(run)+len(say) == 0 {
+	away := p.elsewhere()
+	if len(away) > 0 {
+		p.notes = append(p.notes, "git ignores these, so they are only in the main clone, and they still name a flowkit command: "+some(away)+". The PR cannot change them: tell the person")
+		gate = gate || slices.ContainsFunc(away, func(l string) bool { return strings.Contains(l, "flowkit gate") })
+	}
+	if len(run)+len(say)+len(away) == 0 {
 		return nil
 	}
 	note := "https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in place of each command"

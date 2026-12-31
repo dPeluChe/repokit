@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
 	"github.com/dPeluChe/repokit/internal/report"
+	"github.com/dPeluChe/repokit/internal/runner"
 	"github.com/dPeluChe/repokit/internal/tree"
 )
 
@@ -177,7 +179,7 @@ const rename = ". If another check lints them, name it `lint-<something>`"
 
 // Lint plants a broken file next to the real ones of each kind and runs the repo's own lint:
 // a kind it does not complain about is a kind nobody is checking.
-func Lint(out io.Writer, root, version string) (err error) {
+func Lint(out io.Writer, root, version string) error {
 	cfg, err := config.Load(root, version)
 	if err != nil {
 		return err
@@ -185,7 +187,7 @@ func Lint(out io.Writer, root, version string) (err error) {
 	var lints, whens []string
 	if cfg != nil {
 		for _, c := range cfg.Checks {
-			if c.Name != "lint" && !strings.HasPrefix(c.Name, "lint-") {
+			if !c.IsLint() {
 				continue
 			}
 			lints = append(lints, c.Cmd)
@@ -212,12 +214,29 @@ func Lint(out io.Writer, root, version string) (err error) {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // Ctrl-C must not leave probes behind
 	defer cancel()
+	inFolder, free := runner.Alone(out, root)
+	defer free()
+	fmt.Fprintln(out, "broken files go into this folder until this ends: a build or a lint started by hand now can fail because of them")
+	probes := func() ([]string, error) { return gitx.Files(root, "ls-files", "-o", "-z", "--", "*"+probeName+"*") } // ignored ones too
+	mine, err := probes()
+	if err != nil {
+		return err
+	}
+	// a lint that compiles leaves its own copy of a probe, and the next lint would read it
 	var planted []string
-	defer func() {
-		for _, p := range planted {
-			err = errors.Join(err, os.Remove(p))
+	sweep := func() error {
+		now, err := probes()
+		if err != nil {
+			now = planted
 		}
-	}()
+		for _, f := range now {
+			if !slices.Contains(mine, f) {
+				err = errors.Join(err, os.Remove(filepath.Join(root, f)))
+			}
+		}
+		planted = nil
+		return err
+	}
 	name := func(i int) string { return fmt.Sprintf("%s_%d%s", probeName, i, found[i].ext) } // a log may leave the folder out
 	put := func(dir, name, text string) error {
 		p := filepath.Join(root, dir, name)
@@ -228,44 +247,65 @@ func Lint(out io.Writer, root, version string) (err error) {
 		if err != nil {
 			return err
 		}
-		planted = append(planted, p)
+		planted = append(planted, filepath.Join(dir, name))
 		_, err = f.WriteString(text)
 		return errors.Join(err, f.Close())
 	}
-	for i, k := range found {
-		if err := put(k.dir, name(i), broken(k.ext)); err != nil {
-			return err
-		}
-		if text := sloppy(k.ext); text != "" {
-			if err := put(k.dir, "rules_"+name(i), text); err != nil {
-				return err
-			}
-		}
-	}
-	index, done, err := gitx.WithNewFiles(root) // a lint may ask git for its files
-	if err != nil {
-		return err
-	}
-	defer done()
-	env := append(append(gitx.CleanEnv(root), index...), "NO_COLOR=1")
 	var log []byte
 	other := map[string][]string{} // the lints that failed for a reason of their own
-	for _, lint := range lints {
-		cmd := exec.CommandContext(ctx, "sh", "-c", lint)
-		cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
-		// it has to fail and to name the file: a command that passes may only be listing it
-		if b, err := cmd.CombinedOutput(); err != nil {
-			log = append(append(log, b...), '\n')
-			if !strings.Contains(string(b), probeName) {
-				other[lint] = report.Tail(string(b))
+	try := func(kinds ...int) (err error) {
+		defer func() { err = errors.Join(err, sweep()) }()
+		for _, i := range kinds {
+			k := found[i]
+			if err := put(k.dir, name(i), broken(k.ext)); err != nil {
+				return err
+			}
+			if text := sloppy(k.ext); text != "" {
+				if err := put(k.dir, "rules_"+name(i), text); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if ctx.Err() != nil {
-		return errors.New("stopped")
+		index, done, err := gitx.WithNewFiles(root) // a lint may ask git for its files
+		if err != nil {
+			return err
+		}
+		defer done()
+		env := append(append(gitx.CleanEnv(root), index...), "NO_COLOR=1", inFolder)
+		for _, lint := range lints {
+			cmd := exec.CommandContext(ctx, "sh", "-c", lint)
+			cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
+			// it has to fail and to name the file: a command that passes may only be listing it
+			if b, err := cmd.CombinedOutput(); err != nil {
+				log = append(append(log, b...), '\n')
+				if !strings.Contains(string(b), probeName) {
+					other[lint] = report.Tail(string(b))
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return errors.New("stopped")
+		}
+		return nil
 	}
 	named := func(file string) bool {
 		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).Match(log)
+	}
+	every := make([]int, len(found))
+	for i := range every {
+		every[i] = i
+	}
+	if err := try(every...); err != nil {
+		return err
+	}
+	if bytes.Contains(log, []byte(probeName)) { // `tsc && eslint` stops at the first: the others get a try alone
+		for _, i := range every {
+			if !named(name(i)) {
+				if err := try(i); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	r := &proof{out: out}
 	for i, k := range found {

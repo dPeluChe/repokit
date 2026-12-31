@@ -60,7 +60,7 @@ func (h Hook) PreCommit() error {
 	if cfg == nil {
 		return nil
 	}
-	return h.checks(cfg, cfg.Commit, files, nil)
+	return h.checks(cfg, cfg.Named(cfg.Commit), files, nil)
 }
 
 func (h Hook) CommitMsg(file string) error {
@@ -96,11 +96,15 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if cfg == nil || len(cfg.Push) == 0 {
 		return nil
 	}
+	cs := cfg.Named(cfg.Push)
 	if config.OnlyDocs(files) {
-		h.say("only .md files in this push: checks skipped")
-		return nil
+		cs, _ = config.Needed(slices.DeleteFunc(cs, func(c config.Check) bool { return !c.ReadsDocs() }), files)
+		if len(cs) == 0 {
+			h.say("only .md files in this push: checks skipped")
+			return nil
+		}
 	}
-	return h.checks(cfg, cfg.Push, files, pushes)
+	return h.checks(cfg, cs, files, pushes)
 }
 
 // sayWhatIsRead: the checks read the folder, so what is not in the push can break or save them.
@@ -337,7 +341,7 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 		if diff, err := rules.StagedDiff(h.Root); err == nil {
 			found, _ := rules.Weaker(h.Root, h.Version, cfg, "HEAD", diff)
 			if strict, _, _ := rules.Judge(cfg, found); len(strict) > 0 {
-				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` will not pass", strict)
+				h.note("lowered-bar", "this commit makes a check weaker; `repokit gate` blocks it too, unless that check is new in this branch", strict)
 			}
 		}
 	}
@@ -429,12 +433,7 @@ func (h Hook) firstToday(name string) bool {
 
 // checks has no pushes on a commit. Commands nobody approved never run: a commit goes on, because
 // nothing leaves the machine yet.
-func (h Hook) checks(cfg *config.Config, names, files []string, pushes []gitx.Push) error {
-	var cs []config.Check
-	for _, n := range names {
-		c, _ := cfg.Find(n)
-		cs = append(cs, c)
-	}
+func (h Hook) checks(cfg *config.Config, cs []config.Check, files []string, pushes []gitx.Push) error {
 	if cs, _ = config.Needed(cs, files); len(cs) == 0 {
 		return nil
 	}

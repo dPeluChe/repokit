@@ -239,3 +239,17 @@ func TestOnlyAndTheIndex(t *testing.T) {
 	b.write(".gitignore", "app.ts\n")
 	b.must("repokit", "gate") // the next commit takes it out
 }
+
+// Skills are often out of git, so only the main clone has them.
+func TestCleanInAWorktree(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".gitignore", ".claude/\n", "x")
+	b.commit("lefthook.yml", wired, "x")
+	b.write(".claude/skills/ship/SKILL.md", "Run `flowkit gate` first\n")
+	b.says(b.must("repokit", "clean"), "these docs still name a flowkit command: .claude/skills/ship/SKILL.md (flowkit gate)")
+	b.silent(b.must("repokit", "clean"), "only in the main clone")
+	main := b.dir
+	b.dir = filepath.Join(b.home, "wt")
+	b.must("git", "-C", main, "worktree", "add", "-q", b.dir)
+	b.says(b.must("repokit", "clean"), "only in the main clone", filepath.Join(main, ".claude/skills/ship/SKILL.md")+" (flowkit gate)", "Change `flowkit gate` first")
+}
