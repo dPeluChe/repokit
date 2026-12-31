@@ -24,9 +24,12 @@ func TestDoctorLintTakesOutWhatTheLintCompiled(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".gitignore", "*.js\n", "x")
 	b.commit("src/a.ts", "let a = 1\n", "x")
-	b.commit(".repokit.yml", "checks: {lint: \"for f in src/*.ts; do cp $f ${f%.ts}.js; done; ! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
+	b.commit(".repokit.yml", "checks: {lint: \"for f in src/*.ts; do cp $f ${f%.ts}.js; done; echo > repokit_lint_probe_log.txt; ! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
 	b.write("old/repokit_lint_probe_9.js", "of another run\n")
 	b.says(b.must("repokit", "doctor", "--lint"), "ok    .ts", "a build or a lint started by hand")
+	if !b.has("repokit_lint_probe_log.txt") {
+		t.Error("it took out a file that is no probe")
+	}
 	files, _ := filepath.Glob(filepath.Join(b.dir, "*", "*"))
 	var got []string
 	for _, f := range files {

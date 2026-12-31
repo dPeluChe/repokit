@@ -28,6 +28,9 @@ import (
 
 const probeName = "repokit_lint_probe"
 
+// probeFile is a planted file or what a compiler makes of it, such as repokit_lint_probe_0.d.ts.
+var probeFile = regexp.MustCompile(`(^|/)(rules_)?` + probeName + `_\d+[.-][^/]*$`)
+
 // language is what one linter takes: its files, the ones no lint is expected to read, the
 // helpers it may leave out, and the part of the code, one in `main`, from which it has to see it.
 type language struct {
@@ -235,7 +238,7 @@ func Lint(out io.Writer, root, version string) error {
 			now = planted
 		}
 		for _, f := range now {
-			if !slices.Contains(mine, f) {
+			if probeFile.MatchString(f) && !slices.Contains(mine, f) {
 				err = errors.Join(err, os.Remove(filepath.Join(root, f)))
 			}
 		}

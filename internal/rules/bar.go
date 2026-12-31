@@ -291,11 +291,7 @@ var levelOf = map[string]int{"error": 2, "2": 2, "warn": 1, "1": 1}
 
 // levels are the lint rules that a line sets.
 func levels(s string) (out []ruleLevel) {
-	found := lintRule.FindAllStringSubmatch(s, -1)
-	if len(found) == 0 {
-		found = lintNumber.FindAllStringSubmatch(s, 1)
-	}
-	for _, m := range found {
+	for _, m := range append(lintRule.FindAllStringSubmatch(s, -1), lintNumber.FindAllStringSubmatch(s, 1)...) {
 		out = append(out, ruleLevel{m[1], levelOf[m[2]]})
 	}
 	return out

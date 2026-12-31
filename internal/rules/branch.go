@@ -110,12 +110,12 @@ func wider(now, before config.Check) bool {
 	return !slices.ContainsFunc(either(before.When), func(b string) bool {
 		return !slices.ContainsFunc(either(now.When), func(n string) bool {
 			folder, all := strings.CutSuffix(n, "**")
-			return n == b || all && (folder == "" || strings.HasSuffix(folder, "/")) && strings.HasPrefix(b, folder)
+			return n == b || n == "**" || all && strings.HasSuffix(folder, "/") && strings.HasPrefix(b, folder) && !strings.ContainsAny(b, `[\`)
 		})
 	})
 }
 
-// either splits `{a,b}`. One inside another stays whole.
+// either splits `{a,b}`. One with another inside, a class or an escape stays whole: its commas may not split.
 func either(when string) []string {
 	if when == "" {
 		return []string{"**"}
@@ -123,7 +123,7 @@ func either(when string) []string {
 	when = config.Glob(when)
 	inside, opens := strings.CutPrefix(when, "{")
 	inside, closes := strings.CutSuffix(inside, "}")
-	if !opens || !closes || strings.ContainsAny(inside, "{}") {
+	if !opens || !closes || strings.ContainsAny(inside, `{}[]\`) {
 		return []string{when}
 	}
 	return strings.Split(inside, ",")

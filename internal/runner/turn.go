@@ -16,6 +16,9 @@ const inTurn = "REPOKIT_IN_TURN"
 // longest is the most a check waits: one that started repokit with a clean environment would wait for itself.
 const longest = 30 * time.Minute
 
+// longestInFolder is shorter: it is about one lint, and waiting for no reason stops a push.
+const longestInFolder = 5 * time.Minute
+
 const poll = 200 * time.Millisecond
 
 // turn waits until no other heavy check runs for this person on this machine. Two builds at a time
@@ -35,7 +38,7 @@ func turn(w io.Writer, root, name string) (done func()) {
 	}
 	file := filepath.Join(dir, "turn")
 	who, _ := os.ReadFile(file)
-	f := hold(w, file, lock, name, "another heavy check is running: "+string(who))
+	f := hold(w, file, lock, longest, name, "another heavy check is running: "+string(who))
 	if f == nil {
 		return nothing
 	}
@@ -48,7 +51,7 @@ func turn(w io.Writer, root, name string) (done func()) {
 }
 
 // hold is nil when there is no lock to take, or when the other one has not ended after the longest wait.
-func hold(w io.Writer, file string, take func(*os.File) bool, name, why string) *os.File {
+func hold(w io.Writer, file string, take func(*os.File) bool, most time.Duration, name, why string) *os.File {
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil
@@ -59,7 +62,7 @@ func hold(w io.Writer, file string, take func(*os.File) bool, name, why string) 
 	start := time.Now()
 	fmt.Fprintf(w, "wait %s  %s\n", name, why)
 	for !take(f) {
-		if time.Since(start) > longest {
+		if time.Since(start) > most {
 			_ = f.Close()
 			fmt.Fprintf(w, "wait %s  it runs now: the other one has not ended in %s\n", name, seconds(time.Since(start)))
 			return nil
@@ -91,7 +94,7 @@ func folder(w io.Writer, root string, take func(*os.File) bool, name, why string
 	if err != nil {
 		return nothing
 	}
-	f := hold(w, file, take, name, why)
+	f := hold(w, file, take, longestInFolder, name, why)
 	if f == nil {
 		return nothing
 	}

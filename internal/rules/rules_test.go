@@ -94,6 +94,7 @@ func TestBar(t *testing.T) {
 		{"eslint.config.js", []string{`-  rules: { a: "warn", b: "off" },`, `+  rules: { a: "error", b: "off", c: "off" },`}, ""},
 		{"eslint.config.js", []string{`-  [{ rules: { a: "off" } }, { files: x, rules: { a: "error" } }]`, `+  [{ rules: { a: "off" } }, { files: y, rules: { a: "error" } }]`}, ""},
 		{"eslint.config.js", []string{`-  a: "error",`, `-  a: "off",`, `+  a: "off",`, `+  a: "off",`}, "rule-weakened"},
+		{"eslint.config.js", []string{`-  rules: { eqeqeq: 2, "no-console": "error" },`, `+  rules: { eqeqeq: 0, "no-console": "error" },`}, "rule-weakened"},
 		{"vite.config.ts", []string{"-  test: { workers: 2 },", "+  test: { workers: 1 },"}, ""},
 		{"tsconfig.json", []string{`+  "strict": false,`}, "loosened"},
 		{".github/workflows/ci.yml", []string{"+        continue-on-error: true"}, "gate-softened"},
@@ -194,7 +195,9 @@ func TestConfigWeakened(t *testing.T) {
 		{"{a,b}", "a", "check x may run for fewer files, its `when` was: {a,b}"},
 		{"src2/**", "src/**", "check x may run for fewer files, its `when` was: src2/**"},
 		{"srcs/**", "src**", "check x may run for fewer files, its `when` was: srcs/**"},
-		{"**/*.md", "", "check x may run for fewer files, its `when` was: **/*.md"}, // a push of only docs skips it now
+		{"**/*.md", "", "check x may run for fewer files, its `when` was: **/*.md"},                   // a push of only docs skips it now
+		{`{a\,b}`, `{a\,x\\,b}`, `check x may run for fewer files, its ` + "`when` was: " + `{a\,b}`}, // an escaped comma does not split
+		{"{[a,b],c}", "{[a,x,b],c}", "check x may run for fewer files, its `when` was: {[a,b],c}"},
 		{"{a,b}/**", "a/**", "check x may run for fewer files, its `when` was: {a,b}/**"},
 	} {
 		one := func(when string) *config.Config {

@@ -67,7 +67,7 @@ as `lint-web`, with `when: web/**`. The same for a linter of another language, s
 `lint-scripts` for shellcheck: `repokit doctor --lint` only tries `lint` and the checks that start with `lint-`.
 
 It puts its broken files in your folder, next to the real ones, because a copy would have no `node_modules`. The checks
-of repokit wait until it ends; a build or a lint that you start by hand at the same time can fail because of them.
+of repokit wait until it ends, five minutes at most; a build or a lint that you start by hand at the same time can fail because of them.
 
 ## A lint that already fails
 
