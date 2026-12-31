@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.10 (2026-12-31)
 
 What the first day of migrations found:
 
