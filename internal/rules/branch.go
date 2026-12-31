@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,9 +75,14 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 	for _, c := range before.Checks {
 		now, ok := after.Find(c.Name)
 		now.Heavy = c.Heavy // waiting for a turn checks the same
+		if wider(now, c) {
+			now.When = c.When
+		}
 		switch {
 		case !ok:
 			add("check " + c.Name + " removed")
+		case now.Cmd == c.Cmd && now != c:
+			add("check " + c.Name + " may run for fewer files, its `when` was: " + cmp.Or(c.When, "every file"))
 		case now != c:
 			add("check " + c.Name + " changed, it was: " + c.Cmd)
 		}
@@ -92,6 +99,34 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 		add("rule " + r + " turned off")
 	}
 	return out // a raised limit is already a threshold finding
+}
+
+// wider is true when it is plain that now runs for every file that before did. Two globs that need more thought
+// are for a person.
+func wider(now, before config.Check) bool {
+	if before.ReadsDocs() && !now.ReadsDocs() {
+		return false
+	}
+	return !slices.ContainsFunc(either(before.When), func(b string) bool {
+		return !slices.ContainsFunc(either(now.When), func(n string) bool {
+			folder, all := strings.CutSuffix(n, "**")
+			return n == b || n == "**" || all && strings.HasSuffix(folder, "/") && strings.HasPrefix(b, folder) && !strings.ContainsAny(folder, `{}[]\`)
+		})
+	})
+}
+
+// either splits `{a,b}`. One with another inside, a class or an escape stays whole: its commas may not split.
+func either(when string) []string {
+	if when == "" {
+		return []string{"**"}
+	}
+	when = config.Glob(when)
+	inside, opens := strings.CutPrefix(when, "{")
+	inside, closes := strings.CutSuffix(inside, "}")
+	if !opens || !closes || strings.ContainsAny(inside, `{}[]\`) {
+		return []string{when}
+	}
+	return strings.Split(inside, ",")
 }
 
 func missing(from, in []string) (out []string) {

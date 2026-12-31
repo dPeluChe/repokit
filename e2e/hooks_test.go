@@ -261,3 +261,25 @@ func TestMergeBringsOthersWorkQuietly(t *testing.T) {
 	b.must("git", "merge", "--no-commit", "main")
 	b.silent(b.must("git", "commit", "-m", "merge"), "note")
 }
+
+func TestPushOfOnlyDocs(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit(".repokit.yml", "checks:\n  lint: echo all >> .git/ran\n  words: {run: echo words >> .git/ran, when: '{src/**,docs/**}'}\n  web: {run: echo web >> .git/ran, when: 'web/**'}\npush: [lint, words, web]\n", "x")
+	b.must("repokit", "trust")
+	b.must("git", "push")
+	b.must("rm", "-f", ".git/ran")
+	b.commit("web/README.md", "x\n", "x")
+	b.says(b.must("git", "push"), "only .md files in this push: checks skipped")
+	b.commit("docs/a.md", "x\n", "x")
+	b.says(b.must("git", "push"), "repokit ok: words")
+	b.commit("src/a.ts", "x\n", "x")
+	b.write("docs/b.md", "x\n")
+	b.write("web/b.md", "x\n")
+	b.silent(b.must("git", "push"), "web/b.md")
+	b.commit("src/a.ts", "y\n", "x")
+	b.says(b.must("git", "push"), "the checks read it too and can pass or fail because of it: docs/b.md")
+	if got := b.read(".git/ran"); got != "words\nall\nwords\nall\nwords\n" {
+		t.Errorf("ran %q", got)
+	}
+}

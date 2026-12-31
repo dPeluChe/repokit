@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -208,6 +209,15 @@ func (c *Config) Quick() (out []Check) {
 	return out
 }
 
+// Named are the checks with these names.
+func (c *Config) Named(names []string) (out []Check) {
+	for _, n := range names {
+		ch, _ := c.Find(n)
+		out = append(out, ch)
+	}
+	return out
+}
+
 // Needed splits the checks by whether these files call for them.
 func Needed(checks []Check, files []string) (run, skip []Check) {
 	for _, c := range checks {
@@ -220,7 +230,25 @@ func Needed(checks []Check, files []string) (run, skip []Check) {
 	return run, skip
 }
 
-// OnlyDocs is a change that no check needs to look at.
+// docWhen is a `when` that asks for docs on purpose. `web/**` is about the code in it, also when its README changes.
+var docWhen = regexp.MustCompile(`^\*\*(/\*)?$|[.{,]md\b|(^|[/{,])docs([/,}]|$)`)
+
+// IsLint goes by the name: nothing else says what a command is for.
+func (c Check) IsLint() bool { return c.Name == "lint" || strings.HasPrefix(c.Name, "lint-") }
+
+// ReadsDocs is true for a check that also has to run when only docs changed.
+func (c Check) ReadsDocs() bool { return docWhen.MatchString(c.When) }
+
+// Due are the checks that a change asks for. One of only docs asks for the ones that read them.
+func Due(checks []Check, files []string) []Check {
+	if OnlyDocs(files) {
+		checks = slices.DeleteFunc(slices.Clone(checks), func(c Check) bool { return !c.ReadsDocs() })
+	}
+	run, _ := Needed(checks, files)
+	return run
+}
+
+// OnlyDocs is a change that no check needs to look at, unless it asks for docs.
 func OnlyDocs(files []string) bool {
 	return !slices.ContainsFunc(files, func(f string) bool { return filepath.Ext(f) != ".md" })
 }
@@ -261,11 +289,16 @@ func (c *Config) Kept() []string {
 
 // Match is a glob where ** crosses folders; "docs/" is everything under docs.
 func Match(pattern, file string) bool {
+	ok, _ := doublestar.Match(Glob(pattern), file)
+	return ok
+}
+
+// Glob is the pattern as it is matched.
+func Glob(pattern string) string {
 	if strings.HasSuffix(pattern, "/") {
 		pattern += "**"
 	}
-	ok, _ := doublestar.Match(strings.TrimPrefix(pattern, "./"), file)
-	return ok
+	return strings.TrimPrefix(pattern, "./")
 }
 
 // older compares versions; a dev build is never old.

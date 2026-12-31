@@ -88,6 +88,14 @@ func CommonDir(dir string) (string, error) {
 	return Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
+// MainClone is the folder a worktree was made from, or root itself.
+func MainClone(root string) string {
+	if common, err := CommonDir(root); err == nil && filepath.Base(common) == ".git" {
+		return filepath.Dir(common)
+	}
+	return root
+}
+
 // Staged lists the files in the index that the next commit writes; a T is a link that became a file.
 func Staged(root string) ([]string, error) {
 	return Files(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z")

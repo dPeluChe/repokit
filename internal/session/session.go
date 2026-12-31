@@ -277,18 +277,21 @@ func (s *Session) review(t turn) string {
 		return ""
 	}
 	files, err := now.Since(t.Root, t.Before)
-	if err != nil || config.OnlyDocs(files) {
+	quick, what := config.Due(cfg.Quick(), files), "code"
+	if config.OnlyDocs(files) {
+		what = "docs"
+	}
+	if err != nil || what == "docs" && len(quick) == 0 {
 		return ""
 	}
 	var say strings.Builder
-	var quick []config.Check
-	if hooks.Trusted(t.Root, cfg) { // an agent is not told to run what nobody read, but what got weaker is only text
-		quick, _ = config.Needed(cfg.Quick(), files)
+	if !hooks.Trusted(t.Root, cfg) { // an agent is not told to run what nobody read, but what got weaker is only text
+		quick = nil
 	}
 	if left := runner.Pending(t.Root, now.Tree, quick); len(left) > 0 {
 		names := config.Names(left)
-		fmt.Fprintf(&say, "repokit: code changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.\n",
-			t.Root, strings.Join(names, ", "), strings.Join(names, " "))
+		fmt.Fprintf(&say, "repokit: %s changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.\n",
+			what, t.Root, strings.Join(names, ", "), strings.Join(names, " "))
 	}
 	if weaker := s.weaker(t, cfg, files); len(weaker) > 0 {
 		fmt.Fprintf(&say, "repokit: a check got weaker in %s since this turn started:\n", t.Root)

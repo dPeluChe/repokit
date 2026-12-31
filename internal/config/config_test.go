@@ -112,3 +112,15 @@ func TestWritesWhatItReads(t *testing.T) {
 		t.Errorf("%v\n%s", err, b)
 	}
 }
+
+func TestReadsDocs(t *testing.T) {
+	for when, want := range map[string]bool{
+		"": false, "src/**": false, "web/**": false, "{App,Kit}/**": false, "**/*.mdc": false, "mydocs/**": false, "**/*.mdx": false,
+		"**": true, "**/*": true, "**/*.md": true, "{cmd/**,README.md}": true, "docs/": true, "{src/**,docs/**}": true, "web/docs/**": true,
+		"**/*.{md,mdx}": true, "*.{ts,md}": true, "{docs,guides}/**": true,
+	} {
+		if (Check{When: when}).ReadsDocs() != want {
+			t.Errorf("%q: %v", when, !want)
+		}
+	}
+}

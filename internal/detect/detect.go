@@ -49,7 +49,19 @@ func Checks(root string) (checks []config.Check, source string) {
 			from = append(from, dir+" ("+stack+")")
 		}
 	}
+	if len(checks) == 0 {
+		return build(root)
+	}
 	return checks, strings.Join(from, ", ")
+}
+
+// build is the only proof a site without lint, types or tests has.
+func build(root string) ([]config.Check, string) {
+	if pkg := readPackage(root); pkg != nil && pkg.Scripts["build"] != "" {
+		run, _ := manager(root)
+		return []config.Check{{Name: "build", Cmd: run + " build"}}, "node"
+	}
+	return nil, ""
 }
 
 var (
@@ -120,13 +132,27 @@ func stacks(root string) (checks []config.Check, source string) {
 	return checks, strings.Join(from, ", ")
 }
 
-func node(root string) (cs []config.Check) {
-	var pkg struct {
-		Scripts         map[string]string
-		Dependencies    map[string]string
-		DevDependencies map[string]string
-	}
+type manifestNode struct {
+	Scripts         map[string]string
+	Dependencies    map[string]string
+	DevDependencies map[string]string
+}
+
+func readPackage(root string) *manifestNode {
+	var pkg manifestNode
 	if json.Unmarshal([]byte(Read(root, "package.json")), &pkg) != nil {
+		return nil
+	}
+	return &pkg
+}
+
+// noFiles is a tsconfig that only points to others: plain tsc checks nothing with it. One that also has code
+// of its own fails with `-b --noEmit` (TS6310), and there plain tsc does see the code.
+var noFiles = regexp.MustCompile(`"(files|include)"\s*:\s*\[\s*\]`)
+
+func node(root string) (cs []config.Check) {
+	pkg := readPackage(root)
+	if pkg == nil {
 		return nil
 	}
 	run, exec := manager(root)
@@ -144,12 +170,13 @@ func node(root string) (cs []config.Check) {
 	if _, dep := pkg.Dependencies["@astrojs/check"]; dep {
 		astro = true
 	}
+	tsconfig := Read(root, "tsconfig.json")
 	switch {
 	case typecheck != "":
 	case astro:
 		typecheck = exec + " astro check"
-	case strings.Contains(Read(root, "tsconfig.json"), `"references"`):
-		typecheck = exec + " tsc -b --noEmit" // plain tsc checks no file in a solution tsconfig
+	case strings.Contains(tsconfig, `"references"`) && noFiles.MatchString(tsconfig):
+		typecheck = exec + " tsc -b --noEmit"
 	case Exists(root, "tsconfig.json"):
 		typecheck = exec + " tsc --noEmit"
 	}

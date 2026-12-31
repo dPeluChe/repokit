@@ -30,10 +30,7 @@ func (t *Tree) Elsewhere(b Broken) bool {
 }
 
 func around(root string) []string {
-	clone := root
-	if common, err := gitx.CommonDir(root); err == nil && filepath.Base(common) == ".git" {
-		clone = filepath.Dir(common) // a worktree can be anywhere: its clone is in the workspace
-	}
+	clone := gitx.MainClone(root) // a worktree can be anywhere: its clone is in the workspace
 	out := slices.DeleteFunc(gitx.Below(clone, 2), func(d string) bool {
 		link, _ := os.ReadFile(filepath.Join(d, ".git")) // a folder, except in a worktree or a submodule
 		return d == clone || strings.Contains(string(link), "/worktrees/")

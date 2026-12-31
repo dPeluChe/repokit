@@ -28,6 +28,9 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 32 | `only` blocked files that the branch deletes, because an earlier commit had edited them | 0.2.7 looks at how the branch ends. The first cause given, deleted files, was not the real one |
 | 37 | A service that was off gave 102 equal errors, and the cause was hard to see | 0.2.7 says once a message that comes more than three times, with how many |
 | 42 | `lowered-bar` blocked the split of a long test file, which is what `file-size` asks for | 0.2.8 pairs what left one file with what is new in another, also for `any`, suppressions and skipped tests. After taking files out with `git commit --amend` it can still name them on commit, as a note: git does not tell a hook that it is an amend. 0.2.8 also said nothing of a deleted test file whose assertions were in another one, and lost the cases of a `test.each`: 0.2.9 names it again |
+| 48 | A check that reads the docs never ran on a push of only `.md` files, whatever its `when` said | 0.2.10 runs it when the `when` names docs or is `**`. Not for `web/**`: real configs use it for the code of a folder, and a README there would start its lint |
+| 50 | A lint rule turned off was not seen in a config written in one line | 0.2.10 reads every rule of a line. One per line was seen since the start |
+| 51 | One more file in the `when` of a check was reported as a weaker check | 0.2.10 leaves out what is plainly wider, and says when it is the `when` that changed. The note on commit no longer promises that the gate will fail: it compares with the main branch |
 
 ## docs
 
@@ -63,6 +66,9 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 27 | A root ended with two lists of allowed paths | 0.2.7 removes the old one, or says who still reads it |
 | 31 | lefthook says to unset `core.hooksPath`, which turns the hooks off for the whole machine | The text is lefthook's. Since 0.2.7 `clean` and the guard say not to follow it |
 | 33 | In a workspace root the commands were not carried over, and the gate ran nothing | 0.2.7 carries them |
+| 43 | It proposed `tsc -b --noEmit` for a `tsconfig.json` with `references` and code of its own: it always fails there | 0.2.10 keeps it for the ones that only point to others. Of 39 real ones with `references`, 14 were of the first kind |
+| 44 | A `package.json` with only a build was "no known project" | 0.2.10 proposes the build, and says that there is no linter |
+| 46 | In a worktree, `clean` did not see a skill that git ignores, and its `flowkit gate` kept passing with nothing run | 0.2.10 looks in the main clone too, and says that the pull request cannot change it |
 
 ## Guard and janitor
 
@@ -83,3 +89,6 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 11 | Every note carried the last block, also when it had nothing to do with it | 0.2.3 attaches it to one note, and not after that command passed |
 | 15 | `doctor --lint` said that `.sh` had no lint, with a shellcheck check called `scripts` | It only tries `lint` and the checks that start with `lint-`. 0.2.4 says so |
 | 22 | `repokit <command> --help` printed the help of everything | 0.2.7 prints that command only |
+| 45 | A lint that ran at the same time as `doctor --lint` failed on its broken files | 0.2.10 makes the checks of repokit wait, and says it when it starts. A copy of the folder would have no `node_modules` |
+| 47 | `doctor --lint` said that `.js` had no lint, and the lint had stopped before, at the broken `.ts` | 0.2.10 tries alone each kind that the first try did not name |
+| 49 | A lint that compiles left its copy of the broken files, ignored by git, and the next lint failed on them | 0.2.10 takes out every file with that name that was not there before |

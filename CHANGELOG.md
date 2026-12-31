@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+What the first day of migrations found:
+
+- A push of only `.md` files runs the checks that ask for docs in their `when`: `**`, `docs/**`, or one that names `.md` files. A check that reads the docs never ran on those pushes
+- `init` and `prompt`: a `tsconfig.json` with `references` and code of its own gets `tsc --noEmit`. `tsc -b --noEmit` always failed there. A `package.json` with only a build gets that as its check, and `prompt` says when it found no linter
+- `doctor --lint` tries alone what the first try did not reach, because `tsc && eslint` stops at the first error; takes out what the lint compiled from its files; and `repokit run`, the gate and the push wait until it ends, because its broken files made them fail
+- `lowered-bar`: a `when` that now takes more files is not a weaker check, and one that may take fewer says so. It also sees a lint rule turned off when the config has several in one line
+- `clean` in a worktree names the skills and agent files that git ignores and only the main clone has, when they still call flowkit
+
 ## 0.2.9 (2026-12-30)
 
 - `lowered-bar` names again every test file that a branch deletes. In 0.2.8, one with a `test.each` could go away without a word if its assertions were new in another test file. And with fewer copies than losses, it names the file that lost most, whatever the names of the files
