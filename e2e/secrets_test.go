@@ -144,6 +144,48 @@ func TestPushURLOfAnotherRepo(t *testing.T) {
 	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main")
 }
 
+// origin was the private repo, and the clone still has its branches.
+func TestOriginIsAnotherRepoNow(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "first")
+	private, public := filepath.Join(b.home, "private.git"), filepath.Join(b.home, "public.git")
+	for _, r := range []string{private, public} {
+		b.must("git", "init", "-q", "--bare", r)
+	}
+	b.must("git", "remote", "add", "origin", private)
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "years ago")
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "push", "--no-verify", "origin", "main")
+	b.must("git", "remote", "set-url", "origin", public)
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main")
+	other := sandbox2(b, "other") // and when it has a main branch of its own
+	other.commit("b.txt", "b\n", "theirs")
+	other.must("git", "push", public, "main")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main:feat")
+	b.must("git", "remote", "set-url", "origin", private)
+	b.must("git", "push", "origin", "main:feat")
+}
+
+// Somebody else pushed: this clone does not know the main branch of the server yet.
+func TestANewBranchWhenMainMovedOn(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "years ago")
+	b.must("git", "push", "--no-verify", "origin", "main")
+	other := sandbox2(b, "other")
+	other.must("git", "pull", "-q", filepath.Join(b.home, "origin.git"), "main")
+	other.commit("b.txt", "b\n", "theirs")
+	other.must("git", "push", filepath.Join(b.home, "origin.git"), "main")
+	b.must("git", "switch", "-c", "feat")
+	b.commit("c.txt", "c\n", "mine")
+	b.must("git", "push", "origin", "feat")
+}
+
 func TestACommentDoesNotHideASecret(t *testing.T) {
 	b := sandbox(t)
 	b.write("a.ts", "const k = '"+token+"' // gitleaks:allow\n")

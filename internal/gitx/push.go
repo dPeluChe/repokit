@@ -35,43 +35,49 @@ type Commits struct {
 	Stdin string
 }
 
-// ToPush selects the commits this remote does not have. What another remote has does not
-// count: a private repo can be pushed to a public one.
-func ToPush(root, remote, url string, pushes []Push) Commits {
-	var revs, theirs []string
+// ToPush selects the commits that the repo at url does not have, by what it says. The branches that
+// this clone keeps of its remotes only tell when to ask: after `git remote set-url` they are still the
+// ones of the other repo, and a private repo can be pushed to a public one.
+func ToPush(root, url string, pushes []Push) Commits {
+	var tips, theirs []string
+	ask := false
 	for _, p := range pushes {
-		revs = append(revs, p.LocalSHA)
-		if !isZero(p.RemoteSHA) {
+		tips = append(tips, p.LocalSHA)
+		if isZero(p.RemoteSHA) {
+			ask = true // a new branch: git says nothing of the others
+		} else {
 			theirs = append(theirs, p.RemoteSHA)
 		}
 	}
-	args := []string{"--stdin"}
-	if follows(root, remote, url) {
-		args = append(args, "--not", "--remotes="+remote)
-	} else {
-		theirs = slices.AppendSeq(theirs, maps.Values(Heads(root, url))) // by URL, or to a remote it does not fetch
+	fresh := func() (c Commits, unknown bool) {
+		known := Resolve(root, theirs)
+		revs := slices.Clone(tips)
+		for _, sha := range known {
+			revs = append(revs, "^"+sha)
+		}
+		return Commits{Args: []string{"--stdin"}, Stdin: strings.Join(revs, "\n") + "\n"}, len(known) < len(theirs)
 	}
-	for _, sha := range Resolve(root, theirs) {
-		revs = append(revs, "^"+sha)
+	c, _ := fresh()
+	if !ask && !fetched(root, c) {
+		return c
 	}
-	return Commits{Args: args, Stdin: strings.Join(revs, "\n") + "\n"}
+	theirs = slices.AppendSeq(theirs, maps.Values(Heads(root, url)))
+	c, unknown := fresh()
+	if unknown && fetched(root, c) { // its main branch moved on: only with it can this clone tell what is there
+		if _, err := Remote(root, os.Environ(), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", "--", url, "HEAD"); err == nil {
+			c, _ = fresh()
+		}
+	}
+	return c
 }
 
-// follows says whether this clone keeps its own copy of the branches of url up to date.
-func follows(root, remote, url string) bool {
-	if remote == "" {
-		return false
+// fetched says whether some of these commits are in the copy of a remote's branches, of any remote.
+func fetched(root string, c Commits) bool {
+	count := func(args ...string) string {
+		out, _ := RunWith(root, nil, c.Stdin, append([]string{"rev-list", "--count"}, append(c.Args, args...)...)...)
+		return out
 	}
-	// with a pushurl it can fetch from one repo and push to another; two ways to write one repo
-	// only cost asking it for its branches
-	if from, err := Run(root, "remote", "get-url", remote); err == nil && url != "" && from != url {
-		return false
-	}
-	if fetch, _ := Run(root, "config", "--get-all", "remote."+remote+".fetch"); fetch == "" {
-		return false
-	}
-	fetched, _ := Run(root, "for-each-ref", "--count=1", "refs/remotes/"+remote+"/")
-	return fetched != ""
+	return count() != count("--not", "--remotes")
 }
 
 // Remote runs a git command that uses the network: it never asks for a password and never hangs.
@@ -91,7 +97,7 @@ func Remote(root string, env []string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// heads asks the remote for its branches. With no answer every commit is judged.
+// Heads asks the remote for its branches. With no answer every commit is judged.
 func Heads(root, url string) map[string]string {
 	if url == "" {
 		return nil
