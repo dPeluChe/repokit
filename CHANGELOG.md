@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.9 (2026-12-30)
 
 - `lowered-bar` names again every test file that a branch deletes. In 0.2.8, one with a `test.each` could go away without a word if its assertions were new in another test file. And with fewer copies than losses, it names the file that lost most, whatever the names of the files
 
