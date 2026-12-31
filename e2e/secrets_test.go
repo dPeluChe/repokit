@@ -300,3 +300,22 @@ func TestAGitOptionDoesNotHideASecret(t *testing.T) {
 	b.must("git", "config", "i18n.logOutputEncoding", "utf-16le")
 	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "push")
 }
+
+// The scan reads what git shows in place of a commit; the push sends the commit.
+func TestAnotherCommitInItsPlace(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit("a.txt", "a\n", "x")
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "bad")
+	bad := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "y")
+	b.must("git", "replace", bad, "HEAD~2")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "repokit", "gate")
+	b.must("git", "replace", "-d", bad)
+	b.write(".git/info/grafts", strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))+" "+strings.TrimSpace(b.must("git", "rev-parse", "HEAD~2"))+"\n")
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push")
+}

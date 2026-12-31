@@ -55,7 +55,9 @@ func Plain() error {
 	for _, kv := range plain {
 		set += fmt.Sprintf(" '%s'='%s'", kv[0], kv[1])
 	}
-	return os.Setenv("GIT_CONFIG_PARAMETERS", strings.TrimSpace(set))
+	return errors.Join(os.Setenv("GIT_CONFIG_PARAMETERS", strings.TrimSpace(set)),
+		// a push sends the real commits, not what `git replace` or a graft shows in their place
+		os.Setenv("GIT_NO_REPLACE_OBJECTS", "1"), os.Setenv("GIT_GRAFT_FILE", os.DevNull))
 }
 
 // Files runs a git command that takes -z and returns its paths.

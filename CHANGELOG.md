@@ -5,7 +5,7 @@
 What two reviews of the whole project found, and four notes:
 
 - Secrets: a `gitleaks:allow` comment on the line no longer hides one. To let a false alarm through, its line goes in `.gitleaksignore`, which the gate shows
-- Secrets: a git option no longer hides one. `git -c color.diff=always commit` changed the text that repokit reads, and the commit went through without a word
+- Secrets: a git option no longer hides one. `git -c color.diff=always commit` changed the text that repokit reads, and the commit went through without a word. Nor does `git replace`, which showed the scan another commit than the one that the push sends
 - Secrets: a push and the gate also read the commit messages. A `postgresql+asyncpg://` address with its password counts too
 - Secrets: with a `pushurl`, a push asks that repo what it already has. It went by the repo it fetches from, so an old secret could go out without a word
 - `lowered-bar` compares a limit with a vague name, as in `max` or `limit`, only in files that configure checks, and leaves out versions. It blocked an upgrade of `express-rate-limit`, a `mem_limit` and a `max_tokens`

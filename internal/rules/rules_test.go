@@ -94,6 +94,7 @@ func TestBar(t *testing.T) {
 		{"compose.yaml", []string{"-    mem_limit: 256m", "+    mem_limit: 512m"}, ""},
 		{"k8s/job.yml", []string{"-  args: --cov-fail-under=80", "+  args: --cov-fail-under=50"}, "threshold"},
 		{".pre-commit-config.yaml", []string{"-        entry: pytest --cov-fail-under=80", "+        entry: pytest --cov-fail-under=50"}, "threshold"},
+		{".buildkite/pipeline.yml", []string{`-    command: "eslint src --max-depth 3"`, `+    command: "eslint src --max-depth 8"`}, "threshold"},
 		{".gitlab-ci.yml", []string{"-  MAX_LINT_ERRORS: 0", "+  MAX_LINT_ERRORS: 40"}, "threshold"},
 		{"Makefile", []string{"-\tpytest --cov-fail-under=80  # needs pytest-cov>=5.0", "+\tpytest --cov-fail-under=50  # needs pytest-cov>=5.0"}, "threshold"},
 		{"agents/writer.yaml", []string{"-max_tokens: 500", "+max_tokens: 800"}, ""},

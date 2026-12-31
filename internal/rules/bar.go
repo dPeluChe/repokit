@@ -35,7 +35,7 @@ const checkFile = `eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|c
 var (
 	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|(^|/)\w*Tests?/|Tests?\.(swift|kt|java|cs)$`)
 	// where a vague name, as in max or limit, is about code: any other .yml has max_tokens or mem_limit
-	limitPath = regexp.MustCompile(checkFile + `|pre-commit|gitlab-ci|circleci|pipelines|lefthook|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
+	limitPath = regexp.MustCompile(checkFile + `|pre-commit|gitlab-ci|circleci|buildkite|-pipelines|lefthook|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
 	docPath   = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
 	gatePath  = regexp.MustCompile(checkFile + `|\.ya?ml$|\.toml$`)
 	shPath    = regexp.MustCompile(`\.(sh|bash)$`)

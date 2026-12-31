@@ -35,6 +35,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | A commit message had the output of a command pasted in it, with a token, and the repo was public | 0.2.11 reads the messages of what a push sends |
 | Review | A dependency with "limit" in its name, `mem_limit` and `max_tokens` were a lowered threshold. In six months of real repos, all 28 of these were false alarms | 0.2.11 compares a vague name only in the files that configure checks |
 | Review | `git -c color.diff=always commit` hid a secret: what `-c` sets wins over the format that repokit asks git for | 0.2.11 sets its format after what `-c` gives |
+| Review | With `git replace`, the scan read a clean commit and the push sent the one with the token | 0.2.11 reads the real commits, with no replacements and no grafts |
 
 ## docs
 
