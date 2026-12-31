@@ -1,9 +1,12 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,22 +17,24 @@ func TestParseRealOutput(t *testing.T) {
 		findings, errors int
 		first            string
 	}{
-		"biome":    {3, 0, "src/a.ts:1 lint/correctness/noUnusedVariables: This variable n is unused."},
-		"clippy":   {3, 3, "src/main.rs:2 error: unused variable: `x`"},
-		"eslint":   {4, 3, "ts/src/pago.js:1 'total' is assigned a value but never used  no-unused-vars"},
-		"golangci": {2, 2, "main.go:9 Error return value of `os.Open` is not checked (errcheck)"},
-		"govet":    {1, 1, "main.go:10 fmt.Printf format %d has arg \"s\" of wrong type string"},
-		"gotest":   {31, 31, "orders_test.go:6 connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused"},
-		"mypy":     {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
-		"oxlint":   {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
-		"pytest":   {3, 2, "tests/test_cart.py:16 test_total: AssertionError: assert 5 == 6"},
-		"ruff":     {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
-		"ruffc":    {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
-		"sh":       {3, 0, "sh/a.sh:3 SC2086 (info): Double quote to prevent globbing and word splitting."},
-		"shgcc":    {3, 0, "sh/a.sh:3 note: Double quote to prevent globbing and word splitting. [SC2086]"},
-		"swiftc":   {2, 1, "sw/a.swift:2 error: cannot convert return expression of type 'String' to return type 'Int'"},
-		"tsc":      {2, 2, "src/a.ts:1 error TS2322: Type 'string' is not assignable to type 'number'."},
-		"tscp":     {2, 2, "src/a.ts:1 error TS2322: Type 'string' is not assignable to type 'number'."},
+		"biome":       {3, 0, "src/a.ts:1 lint/correctness/noUnusedVariables: This variable n is unused."},
+		"clippy":      {3, 3, "src/main.rs:2 error: unused variable: `x`"},
+		"eslint":      {4, 3, "ts/src/pago.js:1 'total' is assigned a value but never used  no-unused-vars"},
+		"golangci":    {2, 2, "main.go:9 Error return value of `os.Open` is not checked (errcheck)"},
+		"govet":       {1, 1, "main.go:10 fmt.Printf format %d has arg \"s\" of wrong type string"},
+		"gotest":      {31, 31, "orders_test.go:6 connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused"},
+		"mypy":        {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
+		"oxlint":      {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
+		"pytest":      {3, 2, "tests/test_cart.py:16 test_total: AssertionError: assert 5 == 6"},
+		"pytestlong":  {18, 17, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
+		"pytestshort": {18, 17, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
+		"ruff":        {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
+		"ruffc":       {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
+		"sh":          {3, 0, "sh/a.sh:3 SC2086 (info): Double quote to prevent globbing and word splitting."},
+		"shgcc":       {3, 0, "sh/a.sh:3 note: Double quote to prevent globbing and word splitting. [SC2086]"},
+		"swiftc":      {2, 1, "sw/a.swift:2 error: cannot convert return expression of type 'String' to return type 'Int'"},
+		"tsc":         {2, 2, "src/a.ts:1 error TS2322: Type 'string' is not assignable to type 'number'."},
+		"tscp":        {2, 2, "src/a.ts:1 error TS2322: Type 'string' is not assignable to type 'number'."},
 	} {
 		b, err := os.ReadFile(filepath.Join("testdata", name+".out"))
 		if err != nil {
@@ -46,6 +51,31 @@ func TestParseRealOutput(t *testing.T) {
 		}
 		if len(fs) != want.findings || errs != want.errors || first != want.first {
 			t.Errorf("%q: {%d, %d, %q},", name, len(fs), errs, first)
+		}
+	}
+}
+
+// pytest lists at the end what failed: each one has to be there with its own reason.
+func TestEveryPytestFailureHasItsName(t *testing.T) {
+	summary := regexp.MustCompile(`(?m)^(?:FAILED|ERROR) ([^:\s]+)(?:::(.+?))?(?: - (.{1,20}).*)?$`)
+	for _, name := range []string{"pytest", "pytestlong", "pytestshort"} {
+		b, err := os.ReadFile(filepath.Join("testdata", name+".out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := parse("/repo", string(b))
+		all := summary.FindAllStringSubmatch(string(b), -1)
+		if len(all) == 0 {
+			t.Errorf("%s: no summary", name)
+		}
+		for _, m := range all {
+			test, why := cmp.Or(strings.ReplaceAll(m[2], "::", "."), m[1])+": ", strings.TrimLeft(m[3], " ")
+			if !slices.ContainsFunc(fs, func(f finding) bool {
+				_, reason, ok := strings.Cut(f.Msg, test)
+				return ok && !f.Warning && (strings.HasPrefix(reason, why) || strings.HasPrefix(why, "File "))
+			}) {
+				t.Errorf("%s: nothing says %s%s", name, test, why)
+			}
 		}
 	}
 }

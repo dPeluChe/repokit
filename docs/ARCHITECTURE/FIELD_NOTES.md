@@ -37,7 +37,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | `git -c color.diff=always commit` hid a secret: what `-c` sets wins over the format that repokit asks git for | 0.2.11 sets its format after what `-c` gives |
 | Review | With `git replace`, the scan read a clean commit and the push sent the one with the token | 0.2.11 reads the real commits, with no replacements and no grafts |
 | Review | `origin` went from a private repo to a public one, and the push trusted the branches of the first: an old token went out | 0.2.11 asks the repo it pushes to |
-| Review | A `pytest` failure lost its reason: the agent read `AssertionError` and nothing more | 0.2.11 gives the test and the first line of the error |
+| Review | A `pytest` failure lost its reason: the agent read `AssertionError` and nothing more. One in the short format, which import and syntax errors always have, was not read at all | 0.2.11 gives the test and the first line of the error. A test compares what it reads with the list that `pytest` gives at the end |
 | Review | A check that left a server running held the push until somebody stopped it | 0.2.11 waits two seconds for its output and goes on |
 
 ## docs

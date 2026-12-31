@@ -14,7 +14,7 @@ What two reviews of the whole project found, and four notes:
 - `janitor`: when no pull request has the commits of a branch, it says how many of their titles are in the main branch, and in which pull requests. It also lists the branches left on GitHub whose pull request is merged, for a person to delete
 - The agent no longer reads the text of a config that does not load: a new clone could talk to it that way. `npm test || true` does not count as a check that passed
 - `status` without a `.repokit.yml` says how to start
-- A `pytest` failure says which test and why: `test_total: AssertionError: assert 5 == 6`. It gave only the type of the error, and counted warnings as errors
+- A `pytest` failure says which test and why: `test_total: AssertionError: assert 5 == 6`. It gave only the type of the error, and counted warnings as errors. With `--tb=short`, and for a test file that does not import, it gave nothing
 - A check that leaves something running in the background no longer holds the commit or the push until that ends
 - `clean`, when it runs again, keeps the copy that the first run made of a file
 - Built with Go 1.26 and newer versions of three libraries that read archives. The ones before had known flaws that a broken archive could reach

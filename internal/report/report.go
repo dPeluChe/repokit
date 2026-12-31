@@ -40,12 +40,6 @@ var (
 	inFile = regexp.MustCompile(`^In (.+) line (\d+):$`)
 	caret  = regexp.MustCompile(`^\s*\^-+\^?\s+(SC\d+ \(\w+\): .+)$`)
 
-	// ____ test_total ____, "E   assert 5 == 6", "file:7: in total" and "==== warnings summary ====" (pytest)
-	pyTest  = regexp.MustCompile(`^_{3,} (.+?) _{3,}$`)
-	pyWhy   = regexp.MustCompile(`^E\s{2,}(\S.*)$`)
-	pyFrame = regexp.MustCompile(`^in \S+$`)
-	pyPart  = regexp.MustCompile(`^=+ .+ =+$`)
-
 	mark     = regexp.MustCompile(`^\s*([!×✖x⚠])\s+(.+)$`)
 	soft     = regexp.MustCompile(`(?i)^(?:SC\d+ \()?(warning|warn|note|info|style)\b|^\w+Warning:`)
 	multiGap = regexp.MustCompile(`\s{2,}`)
@@ -55,7 +49,8 @@ var (
 func parse(root, out string) []finding {
 	var fs []finding
 	seen := map[finding]bool{}
-	var path, inPath, inLine, header, test, why string
+	var path, inPath, inLine, header string
+	var py pytest
 	headerSoft, pending := false, -1
 	add := func(file, line, col, msg string, warning bool) {
 		f := finding{relative(root, file), line, col, clip(multiGap.ReplaceAllString(strings.TrimSpace(msg), "  ")), warning}
@@ -66,7 +61,11 @@ func parse(root, out string) []finding {
 	}
 	for _, line := range strings.Split(strip(out), "\n") {
 		line = strings.TrimRight(line, " \r")
-		if m := banner.FindStringSubmatch(line); m != nil {
+		if f, own := py.read(line); own {
+			if f != nil {
+				add(f.File, f.Line, "", f.Msg, false)
+			}
+		} else if m := banner.FindStringSubmatch(line); m != nil {
 			add(m[1], m[2], m[3], m[4], false)
 			pending = len(fs) - 1
 		} else if m := arrow.FindStringSubmatch(line); m != nil {
@@ -76,18 +75,7 @@ func parse(root, out string) []finding {
 			}
 		} else if m := paren.FindStringSubmatch(line); m != nil {
 			add(m[1], m[2], m[3], m[4], soft.MatchString(m[4]))
-		} else if m := pyTest.FindStringSubmatch(line); m != nil {
-			test, why = m[1], ""
-		} else if pyPart.MatchString(line) {
-			test, why = "", ""
-		} else if m := pyWhy.FindStringSubmatch(line); m != nil && test != "" {
-			why = cmp.Or(why, m[1])
 		} else if m := colon.FindStringSubmatch(line); m != nil {
-			if why != "" {
-				m[4], why = test+": "+why, ""
-			} else if test != "" && pyFrame.MatchString(m[4]) {
-				continue
-			}
 			add(m[1], m[2], m[3], m[4], soft.MatchString(m[4]))
 		} else if m := underPath.FindStringSubmatch(line); m != nil && path != "" {
 			add(path, m[1], m[2], m[4], strings.EqualFold(m[3], "warning"))
