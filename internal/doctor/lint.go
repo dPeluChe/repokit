@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,9 +28,6 @@ import (
 )
 
 const probeName = "repokit_lint_probe"
-
-// probeFile is a planted file or what a compiler makes of it: repokit_lint_probe_0.d.ts, repokit_lint_probe_0/index.js.
-var probeFile = regexp.MustCompile(`(^|/)(rules_)?` + probeName + `_\d+(\D|$)`)
 
 // language is what one linter takes: its files, the ones no lint is expected to read, the
 // helpers it may leave out, and the part of the code, one in `main`, from which it has to see it.
@@ -214,7 +212,9 @@ func Lint(out io.Writer, root, version string) error {
 		file string
 	}
 	var found []probe
+	var ids []string
 	for i, k := range plants(files, whens) {
+		ids = append(ids, strconv.Itoa(i))
 		found = append(found, probe{k, fmt.Sprintf("%s_%d%s", probeName, i, k.ext)}) // a log may leave the folder out
 	}
 	if len(found) == 0 {
@@ -230,7 +230,8 @@ func Lint(out io.Writer, root, version string) error {
 	if err != nil {
 		return err
 	}
-	// a lint that compiles leaves its own copy of a probe, and the next lint would read it
+	// a lint that compiles leaves its own copy of a probe, and the next lint would read it: probe_0.d.ts, probe_0/index.js
+	ours := regexp.MustCompile(`(^|/)(rules_)?` + probeName + `_(` + strings.Join(ids, "|") + `)(\D|$)`)
 	var planted []string
 	sweep := func() error {
 		now, err := probes()
@@ -238,9 +239,9 @@ func Lint(out io.Writer, root, version string) error {
 			now = planted
 		}
 		for _, f := range now {
-			if probeFile.MatchString(f) && !slices.Contains(mine, f) {
+			if ours.MatchString(f) && !slices.Contains(mine, f) {
 				err = errors.Join(err, os.Remove(filepath.Join(root, f)))
-				if dir := filepath.Dir(f); probeFile.MatchString(filepath.Base(dir)) {
+				if dir := filepath.Dir(f); ours.MatchString(filepath.Base(dir)) {
 					_ = os.Remove(filepath.Join(root, dir)) // only an empty one goes
 				}
 			}

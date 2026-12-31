@@ -23,10 +23,10 @@ func TestDoctorLintTakesOutWhatTheLintCompiled(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".gitignore", "*.js\n", "x")
 	b.commit("src/a.ts", "let a = 1\n", "x")
-	b.commit(".repokit.yml", "checks: {lint: \"for f in src/*.ts; do cp $f ${f%.ts}.js; n=$(basename $f .ts); mkdir -p out/$n; cp $f out/$n/index.js; cp $f out/${n}_min.js; done; echo > repokit_lint_probe_log.txt; ! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
+	b.commit(".repokit.yml", "checks: {lint: \"for f in src/*.ts; do cp $f ${f%.ts}.js; n=$(basename $f .ts); mkdir -p out/$n; cp $f out/$n/index.js; cp $f out/${n}_min.js; done; echo > repokit_lint_probe_log.txt; echo > repokit_lint_probe_99-notes.txt; ! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
 	b.write("old/repokit_lint_probe_9.js", "of another run\n")
 	b.says(b.must("repokit", "doctor", "--lint"), "ok    .ts", "a build or a lint started by hand")
-	want := "old/repokit_lint_probe_9.js\nout/a/index.js\nout/a_min.js\nrepokit_lint_probe_log.txt\nsrc/a.js\n"
+	want := "old/repokit_lint_probe_9.js\nout/a/index.js\nout/a_min.js\nrepokit_lint_probe_99-notes.txt\nrepokit_lint_probe_log.txt\nsrc/a.js\n"
 	if got := b.must("git", "ls-files", "-o"); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
