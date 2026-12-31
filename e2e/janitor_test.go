@@ -120,6 +120,32 @@ func TestJanitorKnowsABranchInsideAnother(t *testing.T) {
 	b.says(b.read(".git/repokit/deleted-branches.txt"), "git branch 'fix/base' "+base)
 }
 
+// The work of one branch went in through two other pull requests: only the titles say so.
+func TestJanitorClues(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "x")
+	b.remote()
+	b.must("git", "switch", "-q", "-c", "feat/split")
+	for _, title := range []string{"feat: one", "feat: two", "fix: three", "never sent"} {
+		b.commit(strings.ReplaceAll(title, ": ", "-")+".txt", title+"\n", title)
+	}
+	b.must("git", "switch", "-q", "main")
+	b.commit("p1.txt", "1\n", "feat: the first part (#21)\n\n* feat: one\n\n* feat: two\n")
+	b.commit("p2.txt", "2\n", "fix: three (#22)")
+	b.must("git", "push", "-q", "origin", "main")
+	b.branch("fix/alone")
+
+	landed, again, open := b.branch("fix/landed"), b.branch("fix/again"), b.branch("fix/open")
+	b.must("git", "push", "-q", "origin", "fix/landed", "fix/again", "fix/open", "fix/alone", "fix/landed:prod")
+	b.gh(pr(1, "MERGED", "fix/landed", landed, "main"), pr(2, "MERGED", "fix/again", "2222222222222222222222222222222222222222", "main"), pr(3, "OPEN", "fix/open", open, "main"))
+	out := b.must("repokit", "janitor", "--apply")
+	b.says(out, "feat/split  commits in no PR and not in main: 4. Their titles that are in main: 3 of 4 (#21, #22),",
+		"fix/alone  commits in no PR and not in main: 1, last commit",
+		"a person runs or approves these (1)", "git push origin --delete 'fix/landed'  # PR #1 merged", "Deleted branches: 1.")
+	b.silent(out, "--delete 'fix/again'", "--delete 'fix/open'", "--delete 'prod'")
+	b.says(b.must("git", "ls-remote", "--heads", "origin"), again, "refs/heads/fix/landed")
+}
+
 func TestJanitorWithoutGitHub(t *testing.T) {
 	b := sandbox(t)
 	b.commit("a.txt", "a\n", "x")

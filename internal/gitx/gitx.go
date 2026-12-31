@@ -45,6 +45,7 @@ var plain = [][2]string{
 	{"color.ui", "false"}, {"color.diff", "false"}, {"core.quotePath", "false"},
 	{"diff.noprefix", "false"}, {"diff.mnemonicPrefix", "false"}, {"diff.srcPrefix", "a/"}, {"diff.dstPrefix", "b/"},
 	{"diff.submodule", "short"}, {"diff.relative", "false"}, {"log.showSignature", "false"}, {"log.showRoot", "true"},
+	{"diff.renames", "true"},
 }
 
 // Plain makes every git this process starts print its default format.

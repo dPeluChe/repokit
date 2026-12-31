@@ -55,6 +55,9 @@ var mentions = regexp.MustCompile(`^\s*(echo|printf|git|gh|grep|rg|cat|#)\b`)
 // Quoted text is only text, unless a shell gets it to run.
 var shellArg = regexp.MustCompile(`\b(sh|bash|zsh) -\w*c ['"]$`)
 
+// What comes after hides how it ended: `npm test || true`.
+var hidden = regexp.MustCompile(`^(?:[^;&]|>&|&>)*\|\|`)
+
 // Ran says whether a shell command includes the check: `pnpm lint` is `npm run lint`.
 func Ran(command string, c config.Check) bool {
 	plain := func(s string) string {
@@ -62,7 +65,7 @@ func Ran(command string, c config.Check) bool {
 		return packageRunner.ReplaceAllString(strings.Join(strings.Fields(s), " "), "pm ")
 	}
 	before, rest, ok := strings.Cut(plain(command), plain(c.Cmd))
-	if !ok || rest != "" && !strings.ContainsAny(rest[:1], " ;&|)\"'") {
+	if !ok || rest != "" && !strings.ContainsAny(rest[:1], " ;&|)\"'") || hidden.MatchString(rest) {
 		return false
 	}
 	if strings.HasSuffix(before, "'") || strings.HasSuffix(before, `"`) {

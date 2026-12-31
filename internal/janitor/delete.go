@@ -13,7 +13,7 @@ import (
 // Delete removes these branches. How to bring each one back is written before the first one goes.
 func Delete(root string, items []Item) (undo string, failed []string, err error) {
 	var lines strings.Builder
-	fmt.Fprintf(&lines, "# %s\n", time.Now().Format(time.DateTime))
+	fmt.Fprintf(&lines, "# %s. After a while git throws the commits away; then: git fetch origin pull/<PR>/head:<branch>\n", time.Now().Format(time.DateTime))
 	for _, i := range items {
 		fmt.Fprintf(&lines, "git branch %s %s  # %s\n", gitx.Quote(i.Branch), i.SHA, i.Why)
 	}

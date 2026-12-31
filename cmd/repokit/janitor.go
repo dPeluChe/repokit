@@ -24,7 +24,7 @@ func clearBranches(root string, all, apply bool) error {
 	if r.Note != "" {
 		fmt.Println("note  " + r.Note)
 	}
-	if len(r.Items) == 0 {
+	if len(r.Items)+len(r.Remote) == 0 {
 		fmt.Println("ok    nothing to clean")
 		return nil
 	}
@@ -43,6 +43,9 @@ func clearBranches(root string, all, apply bool) error {
 	if folders := r.Commands(); len(folders) > 0 {
 		fmt.Println("\nThese worktrees can go, with the files that git ignores in them. If one has a branch, it shows up in the next run:")
 		report.List(os.Stdout, folders, len(folders))
+	}
+	if len(r.Remote) > 0 {
+		group("Left on GitHub, and their PR is merged. repokit never deletes them: a person runs or approves these", len(r.Remote), r.Remote, all)
 	}
 	some := r.Deletable()
 	if len(some) == 0 {

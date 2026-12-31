@@ -31,6 +31,9 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 48 | A check that reads the docs never ran on a push of only `.md` files, whatever its `when` said | 0.2.10 runs it when the `when` names docs or is `**`. Not for `web/**`: real configs use it for the code of a folder, and a README there would start its lint |
 | 50 | A lint rule turned off was not seen in a config written in one line | 0.2.10 reads every rule of a line. One per line was seen since the start |
 | 51 | One more file in the `when` of a check was reported as a weaker check | 0.2.10 leaves out what is plainly wider, and says when it is the `when` that changed. The note on commit no longer promises that the gate will fail: it compares with the main branch |
+| Review | A `gitleaks:allow` comment, which nobody had to approve, hid a token from commit, push and gate | 0.2.11 ignores that comment |
+| Review | A commit message had the output of a command pasted in it, with a token, and the repo was public | 0.2.11 reads the messages of what a push sends |
+| Review | A dependency with "limit" in its name, `mem_limit` and `max_tokens` were a lowered threshold. In six months of real repos, all 28 of these were false alarms | 0.2.11 compares limits only in the files that configure checks |
 
 ## docs
 
@@ -77,6 +80,9 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 10 | `git branch -D` is blocked also for a branch the agent has just made | On purpose: the guard cannot know that nobody needs it. The message says that `git switch --detach` needs no branch, and `repokit doctor` proves that a failing check stops a push |
 | 38 | `janitor` said that a branch had commits nowhere else, and they had gone in with the pull request of a branch built on it | 0.2.7 looks at the commits of the merged pull request. They have to be in the clone |
 | 39 | `kill -0`, which only asks if a process is there, was blocked | 0.2.8 lets it pass with one target. A second option or target still blocks |
+| 52 | `gh pr close --delete-branch` passed, and it deletes a branch that nobody merged | 0.2.11 stops it, as `git push --delete` |
+| 53 | A branch whose work went in through several other pull requests looked as if nothing had landed | 0.2.11 says how many of its titles are in the main branch. It stays in Decide: a title proves nothing |
+| 54 | Nothing looked at the merged branches left on GitHub | 0.2.11 lists them with the command. `--apply` still deletes only in the clone |
 
 ## doctor, update, help and feedback
 
@@ -92,3 +98,4 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 45 | A lint that ran at the same time as `doctor --lint` failed on its broken files | 0.2.10 makes the checks of repokit wait, and says it when it starts. A copy of the folder would have no `node_modules` |
 | 47 | `doctor --lint` said that `.js` had no lint, and the lint had stopped before, at the broken `.ts` | 0.2.10 tries alone each kind that the first try did not name |
 | 49 | A lint that compiles left its copy of the broken files, ignored by git, and the next lint failed on them | 0.2.10 takes out every file with that name that was not there before |
+| 55 | `status` in a repo with no `.repokit.yml` did not say how to start | 0.2.11 names `repokit prompt` |

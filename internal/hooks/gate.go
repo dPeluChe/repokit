@@ -137,7 +137,7 @@ func (h Hook) here(files []string) ([]string, error) { return gitx.Here(h.Root, 
 
 // newData looks at each commit, not at the end: what a later one takes out stays in the history.
 func (h Hook) newData(fork string, loose []string) ([]string, error) {
-	added, err := gitx.Files(h.Root, "log", "-M", "--diff-filter=A", "--name-only", "--format=", "-z", fork+"..HEAD")
+	added, err := gitx.Files(h.Root, "log", "--diff-filter=A", "--name-only", "--format=", "-z", fork+"..HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +165,8 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	if len(reasoned) > 0 {
 		h.note("lowered-bar", "suppressions with a reason, for the reviewer", reasoned)
 	}
-	if allowed > 0 {
-		h.note("lowered-bar", fmt.Sprintf("%d covered by `allow` in %s", allowed, config.File), nil)
+	if len(allowed) > 0 {
+		h.note("lowered-bar", fmt.Sprintf("%d covered by `allow` in %s, for the reviewer", len(allowed), config.File), allowed)
 	}
 	if gone, where := rules.FewerTests(diff); gone > 0 {
 		h.note("lowered-bar", fmt.Sprintf("%d fewer tests than before this branch: check that what they covered is still covered", gone), where)

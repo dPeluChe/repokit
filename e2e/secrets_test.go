@@ -125,6 +125,48 @@ func TestAnotherRemoteAndTheFirstCommit(t *testing.T) {
 	b.fails([]string{"BLOCKED secrets"}, "git", "push", filepath.Join(b.home, "public.git"), "main")
 }
 
+// It fetches from the private repo and pushes to the public one, under one name.
+func TestPushURLOfAnotherRepo(t *testing.T) {
+	b := sandbox(t)
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "--no-verify", "-m", "years ago")
+	private, public := filepath.Join(b.home, "private.git"), filepath.Join(b.home, "public.git")
+	for _, r := range []string{private, public} {
+		b.must("git", "init", "-q", "--bare", r)
+	}
+	b.must("git", "remote", "add", "origin", private)
+	b.must("git", "push", "--no-verify", "origin", "main")
+	b.must("git", "rm", "-q", "k.txt")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "push", "origin", "main")
+	b.must("git", "config", "remote.origin.pushurl", public)
+	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push", "origin", "main")
+}
+
+func TestACommentDoesNotHideASecret(t *testing.T) {
+	b := sandbox(t)
+	b.write("a.ts", "const k = '"+token+"' // gitleaks:allow\n")
+	b.must("git", "add", ".")
+	b.fails([]string{"BLOCKED secrets", "a.ts:1"}, "git", "commit", "-m", "x")
+}
+
+func TestSecretInACommitMessage(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.commit("a.txt", "a\n", "fix: login\n\ndiff --git a/x b/x\n@@ -1 +1 @@\n\nindented:\n    commit abc\n")
+	b.must("git", "push")
+	b.commit("b.txt", "b\n", "fix: retry\n\ntested with "+token)
+	id := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
+	out := b.fails([]string{"BLOCKED secrets", "commit message:3", "(commit " + id[:8] + ")"}, "git", "push")
+	b.silent(out, token)
+	b.fails([]string{"BLOCKED secrets", "commit message:3"}, "repokit", "gate")
+	_, print, _ := strings.Cut(out, ".gitleaksignore: ")
+	print, _, _ = strings.Cut(print, "\n")
+	b.commit(".gitleaksignore", print+"\n", "x")
+	b.must("git", "push")
+}
+
 func TestForkAndPushByURL(t *testing.T) {
 	b := sandbox(t)
 	b.write(".env", "A=1\n")

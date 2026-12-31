@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -127,21 +126,12 @@ type newLine struct {
 // newLines are the lines that a -U0 diff adds.
 func newLines(diff string) iter.Seq[newLine] {
 	return func(yield func(newLine) bool) {
-		file, at, left := "", 0, 0
-		for l := range strings.SplitSeq(diff, "\n") {
-			// the count of the hunk tells an added "++ x" from the name of a file
-			if text, ok := strings.CutPrefix(l, "+"); ok && left > 0 {
-				if !yield(newLine{file, text, at}) {
-					return
-				}
-				at, left = at+1, left-1
-			} else if name, ok := strings.CutPrefix(l, "+++ "); ok {
-				file = strings.TrimPrefix(strings.TrimSuffix(name, "\t"), "b/")
-			} else if m := hunk.FindStringSubmatch(l); m != nil {
-				at, _ = strconv.Atoi(m[1])
-				if left = 1; m[2] != "" {
-					left, _ = strconv.Atoi(m[2])
-				}
+		file := ""
+		for l := range diffLines(diff) {
+			if l.Sign == 0 && strings.HasPrefix(l.Text, "+++ ") {
+				file = headName(l.Text)
+			} else if l.Sign == '+' && !yield(newLine{file, l.Text, l.Line}) {
+				return
 			}
 		}
 	}

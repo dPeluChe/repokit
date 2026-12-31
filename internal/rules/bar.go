@@ -29,12 +29,17 @@ func (l Lowered) String() string {
 // Reasoned suppressions are listed for the reviewer and never block.
 const Reasoned = "suppression-reasoned"
 
+// checkFile is the config of a check, by its name.
+const checkFile = `eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|codecov|coveragerc|package\.json|Makefile`
+
 var (
 	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|(^|/)\w*Tests?/|Tests?\.(swift|kt|java|cs)$`)
-	docPath  = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
-	gatePath = regexp.MustCompile(`eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|codecov|coveragerc|package\.json|Makefile|\.ya?ml$|\.toml$`)
-	shPath   = regexp.MustCompile(`\.(sh|bash)$`)
-	tsPath   = regexp.MustCompile(`\.tsx?$`)
+	// the ones whose limits are about code: any other .yml has max_tokens or mem_limit
+	limitPath = regexp.MustCompile(checkFile + `|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
+	docPath   = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
+	gatePath  = regexp.MustCompile(checkFile + `|\.ya?ml$|\.toml$`)
+	shPath    = regexp.MustCompile(`\.(sh|bash)$`)
+	tsPath    = regexp.MustCompile(`\.tsx?$`)
 
 	suppress = regexp.MustCompile(`eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|# *noqa|# *type: *ignore|#!?\[allow\(|// *nolint|@SuppressWarnings|pylint: *disable|rubocop: *disable|swiftlint:disable|biome-ignore|istanbul ignore|c8 ignore|pragma: no cover|shellcheck disable=`)
 	reason   = regexp.MustCompile(` -- \S|reason:\s*\S|biome-ignore [^:]+: \S|// *nolint:\S+ // *\S|disable=[A-Z0-9,]+\s+#\s*\S|noqa: *[A-Z]+[0-9]+[A-Z0-9, ]*(\s{2,}|\s+[#-]+\s*)\S|#!?\[allow\(.*\)\]\s*//\s*\S`)
@@ -52,12 +57,12 @@ var (
 	zeroWarn  = regexp.MustCompile(`--max-warnings[= ]*0`)
 
 	number     = regexp.MustCompile(`[0-9]+(\.[0-9]+)?`)
+	version    = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]|[<>~=!]= ?[0-9]|["'@][~^<>=v]+ ?[0-9]`) // of a dependency: express-rate-limit is no limit
 	keyNoise   = regexp.MustCompile(`[\s"':=,{\[-]+`)
 	lowerIsBar = regexp.MustCompile(`(?i)max|limit|budget|cap|complexity|depth|warnings|file_lines`)
 	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
 	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off)["']?\s*(?:[,\]}]|$)`)
 	lintNumber = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?([012])["']?\s*([,\]].*)?$`) // { workers: 2 } is no rule
-	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))?`)
 )
 
 const lostAssertions = 3 // fewer is a refactor
@@ -66,26 +71,29 @@ const lostAssertions = 3 // fewer is a refactor
 func Bar(diff string) []Lowered {
 	b := bar{was: map[string]int{}, asserts: newTally()}
 	b.endHunk()
-	old := ""
-	for l := range strings.SplitSeq(diff, "\n") {
+	old, from := "", ""
+	for l := range diffLines(diff) {
 		switch {
-		case strings.HasPrefix(l, "--- "):
-			old = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(l, "--- "), "a/"), "\t")
-		case strings.HasPrefix(l, "+++ "):
+		case l.Sign == '@':
 			b.endHunk()
-			b.open(strings.TrimSuffix(strings.TrimPrefix(l, "+++ "), "\t"), old)
-		case strings.HasPrefix(l, "@@"):
+			b.line, b.top = l.Line, l.Line
+		case l.Sign != 0 && b.file == "": // a doc
+		case l.Sign == '-':
+			b.removed(l.Text)
+		case l.Sign == '+':
+			b.line = l.Line
+			b.added(l.Text)
+		case strings.HasPrefix(l.Text, "--- "):
+			old = headName(l.Text)
+		case strings.HasPrefix(l.Text, "+++ "):
 			b.endHunk()
-			if m := hunk.FindStringSubmatch(l); m != nil {
-				b.line, _ = strconv.Atoi(m[1])
-				b.top = b.line
+			b.open(headName(l.Text), old)
+		case strings.HasPrefix(l.Text, "rename from "):
+			from = strings.TrimPrefix(l.Text, "rename from ")
+		case strings.HasPrefix(l.Text, "rename to "):
+			if to := strings.TrimPrefix(l.Text, "rename to "); testPath.MatchString(from) && !testPath.MatchString(to) {
+				b.found = append(b.found, Lowered{"test-deleted", from, "renamed to " + to + ", which does not look like a test", 0})
 			}
-		case b.file == "":
-		case strings.HasPrefix(l, "-"):
-			b.removed(l[1:])
-		case strings.HasPrefix(l, "+"):
-			b.added(l[1:])
-			b.line++
 		}
 	}
 	b.endHunk()
@@ -109,6 +117,7 @@ type bar struct {
 	file              string
 	line, top         int
 	gate, test, doc   bool
+	limits            bool // its numbers are the limits of a check
 	numbers           map[string]float64
 	levels            []ruleLevel // of the removed lines
 	warnGone, warnNew bool
@@ -117,12 +126,13 @@ type bar struct {
 }
 
 func (b *bar) open(file, old string) {
-	gone := file == "/dev/null"
-	b.file = strings.TrimPrefix(file, "b/")
+	gone := file == ""
+	b.file = file
 	if gone {
 		b.file = old
 	}
 	b.gate, b.test, b.doc = gatePath.MatchString(b.file), testPath.MatchString(b.file), docPath.MatchString(b.file)
+	b.limits = limitPath.MatchString(b.file)
 	if gone && b.test { // also when its tests moved: no list of ways to declare a test is complete
 		b.asserts.gone[old] = true
 		b.found = append(b.found, Lowered{"test-deleted", old, "the whole test file is gone", 0})
@@ -155,8 +165,10 @@ func short(text string) string {
 
 func (b *bar) removed(s string) {
 	if b.gate {
-		if k, v, _ := threshold(s); k != "" {
-			b.numbers[k] = v
+		if b.limits {
+			if k, v, _ := threshold(s); k != "" {
+				b.numbers[k] = v
+			}
 		}
 		b.levels = append(b.levels, levels(s)...)
 		b.warnGone = b.warnGone || zeroWarn.MatchString(s)
@@ -268,7 +280,7 @@ func (t tally) sum() map[string]int {
 // Only named thresholds compare: a port or a timeout going down is not a lower bar.
 func threshold(s string) (key string, value float64, higherIsStricter bool) {
 	at := number.FindStringIndex(s)
-	if at == nil {
+	if at == nil || version.MatchString(s) {
 		return "", 0, false
 	}
 	key = strings.TrimSpace(keyNoise.ReplaceAllString(s[:at[0]], " "))
@@ -357,20 +369,19 @@ func testStart(file string) *regexp.Regexp {
 func FewerTests(diff string) (gone int, where []string) {
 	starts, file := newTally(), ""
 	var start *regexp.Regexp
-	for l := range strings.SplitSeq(diff, "\n") {
+	for l := range diffLines(diff) {
 		switch {
-		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
-			if name := strings.TrimSuffix(l[4:], "\t"); name != "/dev/null" {
-				file = name[min(2, len(name)):] // a/ or b/
-				start = testStart(file)
-			} else if l[0] == '+' {
+		case l.Sign == 0 && (strings.HasPrefix(l.Text, "--- ") || strings.HasPrefix(l.Text, "+++ ")):
+			if name := headName(l.Text); name != "" {
+				file, start = name, testStart(name)
+			} else if l.Text[0] == '+' {
 				starts.gone[file] = true
 			}
-		case l == "" || start == nil || !start.MatchString(l[1:]):
-		case l[0] == '-':
-			starts.add(file, l[1:], 1)
-		case l[0] == '+':
-			starts.add(file, l[1:], -1)
+		case start == nil || !start.MatchString(l.Text):
+		case l.Sign == '-':
+			starts.add(file, l.Text, 1)
+		case l.Sign == '+':
+			starts.add(file, l.Text, -1)
 		}
 	}
 	for f, n := range starts.perFile() {

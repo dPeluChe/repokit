@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -45,6 +46,7 @@ type Report struct {
 	Items           []Item
 	Branches, Trees int
 	Note            string
+	Remote          []string // the commands that delete what is left on GitHub, for the person
 }
 
 const (
@@ -60,6 +62,7 @@ type clone struct {
 	prs, heads       map[string][]pull // by branch and by last commit; nil when GitHub did not answer
 	bases            map[string]int
 	landed           []pull // merged into main, with their commits here
+	titles           func() map[string]string
 }
 
 // Read changes nothing, not even the index of a worktree.
@@ -75,6 +78,7 @@ func Read(root string) (r Report, err error) {
 		return r, errors.New("no main or master branch to compare with")
 	}
 	c.main = strings.TrimPrefix(c.base, "origin/")
+	c.titles = sync.OnceValue(c.readTitles)
 	r.Base = c.base
 	trees, err := worktrees(root)
 	if err != nil {
@@ -113,6 +117,7 @@ func Read(root string) (r Report, err error) {
 		}
 		r.Items = append(r.Items, item)
 	}
+	r.Remote = c.remote()
 	return r, nil
 }
 
@@ -199,7 +204,7 @@ func (c clone) judge(i Item) Item {
 	if c.prs == nil {
 		return i.as(Decide, "commits that are not in %s: %s, and its PR is unknown", c.main, i.ahead)
 	}
-	return i.as(Decide, "commits in no PR and not in %s: %s", c.main, i.ahead)
+	return i.as(Decide, "commits in no PR and not in %s: %s%s", c.main, i.ahead, c.landedElsewhere(i.SHA))
 }
 
 func (c clone) within(sha, of string) bool {

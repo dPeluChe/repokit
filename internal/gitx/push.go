@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -44,10 +47,10 @@ func ToPush(root, remote, url string, pushes []Push) Commits {
 		}
 	}
 	args := []string{"--stdin"}
-	if follows(root, remote) {
+	if follows(root, remote, url) {
 		args = append(args, "--not", "--remotes="+remote)
 	} else {
-		theirs = append(theirs, heads(root, url)...) // by URL, or to a remote it does not fetch
+		theirs = slices.AppendSeq(theirs, maps.Values(Heads(root, url))) // by URL, or to a remote it does not fetch
 	}
 	for _, sha := range Resolve(root, theirs) {
 		revs = append(revs, "^"+sha)
@@ -55,9 +58,13 @@ func ToPush(root, remote, url string, pushes []Push) Commits {
 	return Commits{Args: args, Stdin: strings.Join(revs, "\n") + "\n"}
 }
 
-// follows says whether this clone keeps its own copy of the remote's branches up to date.
-func follows(root, remote string) bool {
+// follows says whether this clone keeps its own copy of the branches of url up to date.
+func follows(root, remote, url string) bool {
 	if remote == "" {
+		return false
+	}
+	// with a pushurl it fetches from one repo and pushes to another
+	if from, err := Run(root, "remote", "get-url", remote); err == nil && url != "" && address(from) != address(url) {
 		return false
 	}
 	if fetch, _ := Run(root, "config", "--get-all", "remote."+remote+".fetch"); fetch == "" {
@@ -65,6 +72,14 @@ func follows(root, remote string) bool {
 	}
 	fetched, _ := Run(root, "for-each-ref", "--count=1", "refs/remotes/"+remote+"/")
 	return fetched != ""
+}
+
+var scheme = regexp.MustCompile(`^(?:[a-z+]+://)?(?:[^@/]+@)?`)
+
+// address is the same for git@host:a/b.git and https://host/a/b.
+func address(url string) string {
+	url = scheme.ReplaceAllString(strings.TrimSpace(url), "")
+	return strings.TrimSuffix(strings.TrimSuffix(strings.Replace(url, ":", "/", 1), "/"), ".git")
 }
 
 // Remote runs a git command that uses the network: it never asks for a password and never hangs.
@@ -85,7 +100,7 @@ func Remote(root string, env []string, args ...string) (string, error) {
 }
 
 // heads asks the remote for its branches. With no answer every commit is judged.
-func heads(root, url string) (shas []string) {
+func Heads(root, url string) map[string]string {
 	if url == "" {
 		return nil
 	}
@@ -93,12 +108,13 @@ func heads(root, url string) (shas []string) {
 	if err != nil {
 		return nil
 	}
+	at := map[string]string{}
 	for l := range strings.SplitSeq(out, "\n") {
-		if sha, _, ok := strings.Cut(l, "\t"); ok {
-			shas = append(shas, sha)
+		if sha, name, ok := strings.Cut(l, "\trefs/heads/"); ok {
+			at[name] = sha
 		}
 	}
-	return shas
+	return at
 }
 
 // Resolve gives the commits behind these objects; what this clone does not have is left out.

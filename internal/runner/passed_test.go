@@ -13,6 +13,8 @@ func TestRan(t *testing.T) {
 	}{
 		{"npm run lint", "npm run lint", true},
 		{"cd web && pnpm lint 2>&1 | tail -5", "npm run lint", true},
+		{"npm run lint 2>&1 || true", "npm run lint", false},
+		{"npm run lint && (npm test || true)", "npm run lint", true},
 		{"trs  bun run --silent lint", "bun run lint", true},
 		{"npm run lint:fix", "npm run lint", false},
 		{"git commit -m 'lint'", "npm run lint", false},

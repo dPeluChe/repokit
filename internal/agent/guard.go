@@ -61,7 +61,7 @@ func judge(c call, p Place) verdict {
 	switch args := c.args[1:]; c.name() {
 	case "git":
 		v, writes := git(args)
-		if writes && slices.ContainsFunc(c.env, func(e string) bool { return strings.HasPrefix(e, "GIT_CONFIG_GLOBAL=") }) {
+		if writes && slices.ContainsFunc(c.env, func(e string) bool { return strings.HasPrefix(e, otherGlobal+"=") }) {
 			return stop("another global git config leaves the hooks out", keepHooks)
 		}
 		return v
@@ -88,6 +88,8 @@ func judge(c call, p Place) verdict {
 }
 
 const (
+	ownersBranch = "The owner decides that: ask, or let the PR merge do it. `repokit janitor` lists the ones whose PR is merged."
+
 	keepHooks = "Let the hooks run and fix what they report. If a hook is wrong, say so; do not go around it."
 	stopByPID = "Other sessions work on this machine: stop only the exact PID of a process you started."
 )
@@ -149,15 +151,19 @@ func gh(args []string) verdict {
 	switch sub := args[0] + " " + args[1]; {
 	case sub == "repo delete":
 		return stop("gh repo delete", "A person deletes a repo, on purpose.")
+	case sub == "pr close" && slices.ContainsFunc(args[2:], func(a string) bool {
+		return a == "--delete-branch" || a == "--delete-branch=true" || strings.HasPrefix(a, "-d")
+	}):
+		return stop("gh pr close --delete-branch deletes a branch that nobody merged", "Close it without that option. "+ownersBranch)
 	case sub == "pr merge" && slices.ContainsFunc(args, func(a string) bool { return a == "--admin" || a == "--admin=true" }):
 		return stop("gh pr merge --admin skips the checks and reviews of the branch", "Wait for them: `gh pr checks --watch`.")
 	case sub == "api graphql" && slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "deleteRef") }):
-		return stop("gh api deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
+		return stop("gh api deletes a remote branch", ownersBranch)
 	case args[0] == "api" && strings.EqualFold(option(args, "-X", "--method"), "DELETE"):
 		for _, a := range args {
 			a = strings.Trim(a, "/")
 			if strings.Contains(a, "/git/refs/heads/") {
-				return stop("gh api deletes a remote branch", "The owner decides that: ask, or let the PR merge do it.")
+				return stop("gh api deletes a remote branch", ownersBranch)
 			}
 			if strings.HasPrefix(a, "repos/") && strings.Count(a, "/") == 2 {
 				return stop("gh api deletes a whole repo", "A person deletes a repo, on purpose.")

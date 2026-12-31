@@ -25,7 +25,7 @@ A note never stops anything. During a merge there are no notes.
 
 A push looks at every commit that remote does not have, so a secret that was committed and deleted
 later is still found: it would stay in the history. In a merge, only what you wrote to resolve it
-counts, not what the other branch brought. For a remote this clone never fetched, such as a new
+counts, not what the other branch brought. A push and the gate also read the commit messages, not those of tags. For a remote this clone never fetched, such as a new
 fork, repokit asks it which branches it has.
 
 ## Archives and backups
@@ -33,7 +33,8 @@ fork, repokit asks it which branches it has.
 The secret scan opens `.zip`, `.tar`, `.gz`, `.bz2`, `.xz` and `.zst`, also an archive inside another one, and
 names what it finds as `export.zip!/users/a.txt`. A note says when it could not read all of one: it is broken, has a
 password, is a `.7z` or a `.rar`, is over 50 MB, or holds too much (64 MB of text in all the archives of a commit).
-With Git LFS it only sees the pointer, and says nothing.
+With Git LFS it only sees the pointer, and says nothing. It reads no other binary file and no text in UTF-16, and
+gives no note either: a `.pdf`, a `.docx` or a `.jar` goes by.
 
 A secret is not the only thing a backup can hold, and no rule can tell the data of real people from sample data.
 So `data-files` names each new archive, database file (`.sqlite`, `.db`, `.rdb`, `.dump`), `.sql` that
@@ -53,11 +54,11 @@ for the ways that happens:
 |---|---|
 | `suppression` | `eslint-disable`, `@ts-ignore`, `# noqa`, `//nolint`, `#[allow(...)]` with no reason. With a reason on the same line it is listed for the reviewer and does not block |
 | `any` | `any` in TypeScript |
-| `test-skipped`, `test-deleted`, `assertions-lost` | `.skip`, a deleted test file, three or more assertions fewer in one |
-| `threshold` | Coverage down, a limit up |
+| `test-skipped`, `test-deleted`, `assertions-lost` | `.skip`, a test file deleted or renamed so that nothing runs it, three or more assertions fewer in one |
+| `threshold` | Coverage down, a limit up, in a file that configures checks: not in a `compose.yml`, nor the version of a dependency |
 | `rule-weakened`, `loosened` | A lint rule from `error` to `warn` or `off`; `strict: false` |
 | `gate-softened` | `continue-on-error: true`, `npm test \|\| true`, `--max-warnings 0` removed, hooks skipped in a script |
-| `config` | A check removed, changed or no longer run, or a rule turned off, in `.repokit.yml` itself |
+| `config` | A check removed, changed or no longer run, a rule turned off or an `only` list gone, in `.repokit.yml` itself |
 
 What only moves to another file, as when a long one is split, does not count: a line that leaves one file has to be
 new in another, once for each time. When there are fewer copies than losses, the file that lost most is the one
@@ -71,7 +72,7 @@ A check in `.repokit.yml` can take more files in its `when`: that is no finding 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
 
 A branch cannot turn this rule off for itself: it is still reviewed, and turning it off is one of the
-findings. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
+findings. The gate lists what an `allow` covers, so the reviewer sees what the branch let through. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
 
 Deleting the config of a linter or a CI workflow does not count: moving to another tool looks the same, and
 no project has lost a check that way yet.
@@ -123,7 +124,8 @@ the gate leave out what it says, and GitHub folds it in a PR.
   it, and any way in which the turn made a check weaker. The agent reads it and goes on, once per turn.
 
 It never runs a check by itself. A check counts when it passed on the same content, with `repokit run` or
-with the project's own command. Changes to `.md` files that no check [asks for](CONFIG.md), commits that came from a
+with the project's own command. Before a pipe or a `;`, as in `npm test | tail`, what counts is how the whole command
+ended, so a failure can pass for a pass until the push or the gate runs it. Changes to `.md` files that no check [asks for](CONFIG.md), commits that came from a
 remote and turns that wait for a subagent say nothing. What it needs to compare stays in the cache folder of the machine for a week.
 
 ## The agent guard
@@ -133,9 +135,9 @@ shell does, so a word inside a commit message or a heredoc does not count. It st
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
   `core.hooksPath` or the `hook.*` settings, a commit or push with another `GIT_CONFIG_GLOBAL`,
-  `repokit uninstall`, `gh pr merge --admin`.
+  also exported before it, `repokit uninstall`, `gh pr merge --admin`.
 - **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch (with
-  `gh api` too), `gh repo delete`,
+  `gh api` or `gh pr close --delete-branch` too), `gh repo delete`,
   `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, forced checkout,
   `stash drop`, `worktree remove --force`, `update-ref -d`, history rewrites.
 - **Reaching what is not yours:** `pkill`, `killall`, `kill` with a list found by name or port,
