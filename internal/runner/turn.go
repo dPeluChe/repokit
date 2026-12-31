@@ -33,15 +33,10 @@ func turn(w io.Writer, root, name string) (done func()) {
 	if os.MkdirAll(dir, 0o700) != nil {
 		return nothing
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "turn"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nothing
-	}
-	who := func() string {
-		b, _ := os.ReadFile(f.Name())
-		return "another heavy check is running: " + string(b)
-	}
-	if !wait(w, f, lock, name, who) {
+	file := filepath.Join(dir, "turn")
+	who, _ := os.ReadFile(file)
+	f := hold(w, file, lock, name, "another heavy check is running: "+string(who))
+	if f == nil {
 		return nothing
 	}
 	_ = f.Truncate(0)
@@ -52,32 +47,39 @@ func turn(w io.Writer, root, name string) (done func()) {
 	}
 }
 
-// wait is false when the other one has not ended after the longest wait: then nobody holds f.
-func wait(w io.Writer, f *os.File, take func(*os.File) bool, name string, why func() string) bool {
+// hold is nil when there is no lock to take, or when the other one has not ended after the longest wait.
+func hold(w io.Writer, file string, take func(*os.File) bool, name, why string) *os.File {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil
+	}
 	if take(f) {
-		return true
+		return f
 	}
 	start := time.Now()
-	fmt.Fprintf(w, "wait %s  %s\n", name, why())
+	fmt.Fprintf(w, "wait %s  %s\n", name, why)
 	for !take(f) {
 		if time.Since(start) > longest {
 			_ = f.Close()
 			fmt.Fprintf(w, "wait %s  it runs now: the other one has not ended in %s\n", name, seconds(time.Since(start)))
-			return false
+			return nil
 		}
 		time.Sleep(poll)
 	}
 	fmt.Fprintf(w, "wait %s  its turn came after %s\n", name, seconds(time.Since(start)))
-	return true
+	return f
 }
 
 // inFolder tells a repokit that a check starts that the one above it already has the folder.
 const inFolder = "REPOKIT_IN_FOLDER"
 
+// Env is for the commands of a check.
+func Env(root string) []string { return append(gitx.CleanEnv(root), "NO_COLOR=1", inFolder+"=1") }
+
 // Alone waits until no check of repokit reads this folder, and holds the next ones: `doctor --lint` is about
-// to put broken files in it. env is for the commands it runs meanwhile.
-func Alone(w io.Writer, root string) (env string, done func()) {
-	return inFolder + "=1", folder(w, root, lock, "doctor", "a check is reading this folder")
+// to put broken files in it.
+func Alone(w io.Writer, root string) (done func()) {
+	return folder(w, root, lock, "doctor", "a check is reading this folder")
 }
 
 func folder(w io.Writer, root string, take func(*os.File) bool, name, why string) (done func()) {
@@ -85,12 +87,12 @@ func folder(w io.Writer, root string, take func(*os.File) bool, name, why string
 	if os.Getenv(inFolder) != "" {
 		return nothing
 	}
-	p, err := gitx.Path(root, "repokit/folder")
-	if err != nil || os.MkdirAll(filepath.Dir(p), 0o755) != nil {
+	file, err := gitx.Save(root, "repokit/folder", nil)
+	if err != nil {
 		return nothing
 	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil || !wait(w, f, take, name, func() string { return why }) {
+	f := hold(w, file, take, name, why)
+	if f == nil {
 		return nothing
 	}
 	return func() { _ = f.Close() }

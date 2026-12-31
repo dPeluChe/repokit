@@ -25,20 +25,26 @@ func (p *plan) agentFiles(name string) []string {
 	return files
 }
 
+// commands is a file and the flowkit commands it names, or empty.
+func commands(root, f string) string {
+	calls := call.FindAllString(detect.Read(root, f), -1)
+	if len(calls) == 0 || tree.Past(f) {
+		return ""
+	}
+	slices.Sort(calls)
+	return f + " (" + strings.Join(slices.Compact(calls), ", ") + ")"
+}
+
 // elsewhere are the agent files of the main clone that name flowkit and that this worktree does not have,
 // because git ignores them.
 func (p *plan) elsewhere() (lines []string) {
-	git, err := gitx.CommonDir(p.root)
-	root := filepath.Dir(git)
-	if err != nil || filepath.Base(git) != ".git" || root == p.root {
+	main := plan{root: gitx.MainClone(p.root)}
+	if main.root == p.root {
 		return nil
 	}
-	main := plan{root: root}
 	for _, f := range main.agentFiles("flowkit") {
-		calls := call.FindAllString(detect.Read(root, f), -1)
-		if len(calls) > 0 && !detect.Exists(p.root, f) && !tree.Past(f) {
-			slices.Sort(calls)
-			lines = append(lines, filepath.Join(root, f)+" ("+strings.Join(slices.Compact(calls), ", ")+")")
+		if line := commands(main.root, f); line != "" && !detect.Exists(p.root, f) {
+			lines = append(lines, filepath.Join(main.root, line))
 		}
 	}
 	return lines
@@ -69,21 +75,12 @@ func (p *plan) callers() (scripts []string) {
 	files = append(files, p.agentFiles("flowkit")...)
 	slices.Sort(files)
 	var run, say []string
-	gate := false
 	for _, f := range slices.Compact(files) {
-		if tree.Past(f) {
-			continue
-		}
-		calls := call.FindAllString(detect.Read(p.root, f), -1)
-		if slices.Sort(calls); len(calls) == 0 {
-			continue
-		}
-		calls = slices.Compact(calls)
-		gate = gate || slices.Contains(calls, "flowkit gate")
-		line := f + " (" + strings.Join(calls, ", ") + ")"
-		if tree.Prose(f) {
+		switch line := commands(p.root, f); {
+		case line == "":
+		case tree.Prose(f):
 			say = append(say, line)
-		} else {
+		default:
 			run, scripts = append(run, line), append(scripts, f)
 		}
 	}
@@ -96,13 +93,13 @@ func (p *plan) callers() (scripts []string) {
 	away := p.elsewhere()
 	if len(away) > 0 {
 		p.notes = append(p.notes, "git ignores these, so they are only in the main clone, and they still name a flowkit command: "+some(away)+". The PR cannot change them: tell the person")
-		gate = gate || slices.ContainsFunc(away, func(l string) bool { return strings.Contains(l, "flowkit gate") })
 	}
-	if len(run)+len(say)+len(away) == 0 {
+	named := slices.Concat(run, say, away)
+	if len(named) == 0 {
 		return nil
 	}
 	note := "https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/FROM_FLOWKIT.md says what to use in place of each command"
-	if gate {
+	if slices.ContainsFunc(named, func(l string) bool { return strings.Contains(l, "flowkit gate") }) {
 		note += ". Change `flowkit gate` first: without the commands of the preship config it passes and runs none of them"
 	}
 	p.notes = append(p.notes, note)

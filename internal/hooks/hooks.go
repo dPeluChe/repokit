@@ -60,7 +60,8 @@ func (h Hook) PreCommit() error {
 	if cfg == nil {
 		return nil
 	}
-	return h.checks(cfg, cfg.Named(cfg.Commit), files, nil)
+	cs, _ := config.Needed(cfg.Named(cfg.Commit), files)
+	return h.checks(cfg, cs, nil)
 }
 
 func (h Hook) CommitMsg(file string) error {
@@ -96,25 +97,21 @@ func (h Hook) PrePush(remote, url, stdin string) error {
 	if cfg == nil || len(cfg.Push) == 0 {
 		return nil
 	}
-	cs := cfg.Named(cfg.Push)
-	if config.OnlyDocs(files) {
-		cs, _ = config.Needed(slices.DeleteFunc(cs, func(c config.Check) bool { return !c.ReadsDocs() }), files)
-		if len(cs) == 0 {
-			h.say("only .md files in this push: checks skipped")
-			return nil
-		}
+	cs := config.Due(cfg.Named(cfg.Push), files)
+	if len(cs) == 0 && config.OnlyDocs(files) {
+		h.say("only .md files in this push: checks skipped")
 	}
-	return h.checks(cfg, cs, files, pushes)
+	return h.checks(cfg, cs, pushes)
 }
 
 // sayWhatIsRead: the checks read the folder, so what is not in the push can break or save them.
-func (h Hook) sayWhatIsRead(pushes []gitx.Push) {
+func (h Hook) sayWhatIsRead(cs []config.Check, pushes []gitx.Push) {
 	head, _ := gitx.Run(h.Root, "rev-parse", "--verify", "--quiet", "HEAD")
 	if !slices.Contains(h.tips(pushes), head) {
 		h.say("pushing %s, which is not checked out: the checks run on the files you have now", pushes[0].LocalRef)
 	}
 	loose, err := h.uncommitted()
-	loose = slices.DeleteFunc(loose, func(f string) bool { return config.OnlyDocs([]string{f}) })
+	loose = slices.DeleteFunc(loose, func(f string) bool { return len(config.Due(cs, []string{f})) == 0 && config.OnlyDocs([]string{f}) })
 	if err != nil || len(loose) == 0 {
 		return
 	}
@@ -433,8 +430,8 @@ func (h Hook) firstToday(name string) bool {
 
 // checks has no pushes on a commit. Commands nobody approved never run: a commit goes on, because
 // nothing leaves the machine yet.
-func (h Hook) checks(cfg *config.Config, cs []config.Check, files []string, pushes []gitx.Push) error {
-	if cs, _ = config.Needed(cs, files); len(cs) == 0 {
+func (h Hook) checks(cfg *config.Config, cs []config.Check, pushes []gitx.Push) error {
+	if len(cs) == 0 {
 		return nil
 	}
 	if !Trusted(h.Root, cfg) {
@@ -448,7 +445,7 @@ func (h Hook) checks(cfg *config.Config, cs []config.Check, files []string, push
 		return ErrBlocked
 	}
 	if len(pushes) > 0 {
-		h.sayWhatIsRead(pushes)
+		h.sayWhatIsRead(cs, pushes)
 	}
 	if !runner.Run(h.Out, h.Root, cs, cfg.Parallel, false) {
 		return ErrBlocked

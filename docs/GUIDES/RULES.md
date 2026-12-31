@@ -119,12 +119,12 @@ the gate leave out what it says, and GitHub folds it in a PR.
 - **When a session starts, and again after its context is compacted:** which checks there are, to run
   `repokit run` after a change and `repokit gate` before a PR. In a workspace, each repo says it the first
   time the agent acts in it.
-- **When a turn ends:** if the agent changed code, the checks of commit and push that have not passed on
+- **When a turn ends:** if the agent changed code, or docs that a check reads, the checks of commit and push that have not passed on
   it, and any way in which the turn made a check weaker. The agent reads it and goes on, once per turn.
 
 It never runs a check by itself. A check counts when it passed on the same content, with `repokit run` or
-with the project's own command. Changes to `.md` files, commits that came from a remote and turns that wait
-for a subagent say nothing. What it needs to compare stays in the cache folder of the machine for a week.
+with the project's own command. Changes to `.md` files that no check [asks for](CONFIG.md), commits that came from a
+remote and turns that wait for a subagent say nothing. What it needs to compare stays in the cache folder of the machine for a week.
 
 ## The agent guard
 

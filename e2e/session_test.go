@@ -245,3 +245,16 @@ func TestInstallKeepsUpWithTheEvents(t *testing.T) {
 	b.must("repokit", "install", "--agents")
 	b.silent(b.must("repokit", "doctor"), "older repokit")
 }
+
+func TestStopAsksForTheCheckThatReadsDocs(t *testing.T) {
+	b := project(t)
+	b.write(".repokit.yml", "checks:\n  lint: \"true\"\n  words: {run: \"true\", when: \"{src/**,**/*.md}\"}\npush: [lint, words]\n")
+	b.must("repokit", "trust")
+	b.bash("edit")
+	b.write("NOTES.md", "x\n")
+	out := b.tell("Stop", nil)
+	b.says(out, "docs changed in "+b.dir+" and words has not passed", "`repokit run words`")
+	b.must("repokit", "run", "words")
+	b.bash("edit")
+	b.quiet("it passed", b.tell("Stop", nil))
+}

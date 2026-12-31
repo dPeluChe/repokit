@@ -75,15 +75,14 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 	for _, c := range before.Checks {
 		now, ok := after.Find(c.Name)
 		now.Heavy = c.Heavy // waiting for a turn checks the same
-		was := c.When
-		if ok && wider(now, c) {
-			c.When = now.When
+		if wider(now, c) {
+			now.When = c.When
 		}
 		switch {
 		case !ok:
 			add("check " + c.Name + " removed")
 		case now.Cmd == c.Cmd && now != c:
-			add("check " + c.Name + " may run for fewer files, its `when` was: " + cmp.Or(was, "every file"))
+			add("check " + c.Name + " may run for fewer files, its `when` was: " + cmp.Or(c.When, "every file"))
 		case now != c:
 			add("check " + c.Name + " changed, it was: " + c.Cmd)
 		}

@@ -231,13 +231,22 @@ func Needed(checks []Check, files []string) (run, skip []Check) {
 }
 
 // docWhen is a `when` that asks for docs on purpose. `web/**` is about the code in it, also when its README changes.
-var docWhen = regexp.MustCompile(`^\*\*(/\*)?$|\.md\b|(^|[/{,])docs(/|$)`)
+var docWhen = regexp.MustCompile(`^\*\*(/\*)?$|[.{,]md\b|(^|[/{,])docs([/,}]|$)`)
 
 // IsLint goes by the name: nothing else says what a command is for.
 func (c Check) IsLint() bool { return c.Name == "lint" || strings.HasPrefix(c.Name, "lint-") }
 
 // ReadsDocs is true for a check that also has to run when only docs changed.
 func (c Check) ReadsDocs() bool { return docWhen.MatchString(c.When) }
+
+// Due are the checks that a change asks for. One of only docs asks for the ones that read them.
+func Due(checks []Check, files []string) []Check {
+	if OnlyDocs(files) {
+		checks = slices.DeleteFunc(slices.Clone(checks), func(c Check) bool { return !c.ReadsDocs() })
+	}
+	run, _ := Needed(checks, files)
+	return run
+}
 
 // OnlyDocs is a change that no check needs to look at, unless it asks for docs.
 func OnlyDocs(files []string) bool {

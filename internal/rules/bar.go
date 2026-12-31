@@ -55,8 +55,8 @@ var (
 	keyNoise   = regexp.MustCompile(`[\s"':=,{\[-]+`)
 	lowerIsBar = regexp.MustCompile(`(?i)max|limit|budget|cap|complexity|depth|warnings|file_lines`)
 	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
-	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off|[012])["']?\s*([,\]].*)?$`)
-	lintRules  = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off)["']?\s*(?:[,\]}]|$)`) // several in one line
+	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off)["']?\s*(?:[,\]}]|$)`)
+	lintNumber = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?([012])["']?\s*([,\]].*)?$`) // { workers: 2 } is no rule
 	hunk       = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))?`)
 )
 
@@ -110,7 +110,7 @@ type bar struct {
 	line, top         int
 	gate, test, doc   bool
 	numbers           map[string]float64
-	levels            map[string][]int // of the removed lines, by rule
+	levels            []ruleLevel // of the removed lines
 	warnGone, warnNew bool
 	was               map[string]int // what the removed lines already did to get past a check
 	asserts           tally
@@ -138,7 +138,7 @@ func (b *bar) endHunk() {
 	if b.warnGone && !b.warnNew {
 		b.found = append(b.found, Lowered{"gate-softened", b.file, "--max-warnings 0 removed", b.top})
 	}
-	b.numbers, b.levels, b.warnGone, b.warnNew = map[string]float64{}, map[string][]int{}, false, false
+	b.numbers, b.levels, b.warnGone, b.warnNew = map[string]float64{}, nil, false, false
 }
 
 func (b *bar) emit(kind, text string) {
@@ -158,9 +158,7 @@ func (b *bar) removed(s string) {
 		if k, v, _ := threshold(s); k != "" {
 			b.numbers[k] = v
 		}
-		for _, l := range levels(s) {
-			b.levels[l.rule] = append(b.levels[l.rule], l.level)
-		}
+		b.levels = append(b.levels, levels(s)...)
 		b.warnGone = b.warnGone || zeroWarn.MatchString(s)
 	}
 	for _, kind := range b.hushes(s) {
@@ -293,9 +291,9 @@ var levelOf = map[string]int{"error": 2, "2": 2, "warn": 1, "1": 1}
 
 // levels are the lint rules that a line sets.
 func levels(s string) (out []ruleLevel) {
-	found := lintRules.FindAllStringSubmatch(s, -1)
-	if m := lintRule.FindStringSubmatch(s); m != nil && len(found) == 0 {
-		found = append(found, m)
+	found := lintRule.FindAllStringSubmatch(s, -1)
+	if len(found) == 0 {
+		found = lintNumber.FindAllStringSubmatch(s, 1)
 	}
 	for _, m := range found {
 		out = append(out, ruleLevel{m[1], levelOf[m[2]]})
@@ -306,21 +304,24 @@ func levels(s string) (out []ruleLevel) {
 // weakened compares an added line with the removed ones. What stays the same goes first: two blocks of
 // one config can set the same rule.
 func (b *bar) weakened(s string) {
-	now := levels(s)
-	take := func(l ruleLevel, is func(was int) bool) bool {
-		i := slices.IndexFunc(b.levels[l.rule], is)
-		if i >= 0 {
-			b.levels[l.rule] = slices.Delete(b.levels[l.rule], i, i+1)
-		}
-		return i >= 0
+	if len(b.levels) == 0 {
+		return
 	}
-	left := slices.DeleteFunc(slices.Clone(now), func(l ruleLevel) bool {
-		return take(l, func(was int) bool { return was == l.level })
-	})
+	now := levels(s)
+	var left []ruleLevel
+	for _, l := range now {
+		if i := slices.Index(b.levels, l); i >= 0 {
+			b.levels = slices.Delete(b.levels, i, i+1)
+		} else {
+			left = append(left, l)
+		}
+	}
 	for _, l := range left {
-		if !take(l, func(was int) bool { return was > l.level }) {
+		i := slices.IndexFunc(b.levels, func(was ruleLevel) bool { return was.rule == l.rule && was.level > l.level })
+		if i < 0 {
 			continue
 		}
+		b.levels = slices.Delete(b.levels, i, i+1)
 		if len(now) > 1 {
 			s = l.rule + " turned down in " + s
 		}

@@ -273,7 +273,13 @@ func TestPushOfOnlyDocs(t *testing.T) {
 	b.says(b.must("git", "push"), "only .md files in this push: checks skipped")
 	b.commit("docs/a.md", "x\n", "x")
 	b.says(b.must("git", "push"), "repokit ok: words")
-	if got := b.read(".git/ran"); got != "words\n" {
+	b.commit("src/a.ts", "x\n", "x")
+	b.write("docs/b.md", "x\n")
+	b.write("web/b.md", "x\n")
+	b.silent(b.must("git", "push"), "web/b.md")
+	b.commit("src/a.ts", "y\n", "x")
+	b.says(b.must("git", "push"), "the checks read it too and can pass or fail because of it: docs/b.md")
+	if got := b.read(".git/ran"); got != "words\nall\nwords\nall\nwords\n" {
 		t.Errorf("ran %q", got)
 	}
 }

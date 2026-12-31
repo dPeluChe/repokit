@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -207,15 +206,21 @@ func Lint(out io.Writer, root, version string) error {
 		_, err := os.Lstat(filepath.Join(root, f))
 		return err != nil
 	})
-	found := plants(files, whens)
+	type probe struct {
+		plant
+		file string
+	}
+	var found []probe
+	for i, k := range plants(files, whens) {
+		found = append(found, probe{k, fmt.Sprintf("%s_%d%s", probeName, i, k.ext)}) // a log may leave the folder out
+	}
 	if len(found) == 0 {
 		fmt.Fprintln(out, "nothing to prove: no kind of code here that this can test")
 		return nil
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // Ctrl-C must not leave probes behind
 	defer cancel()
-	inFolder, free := runner.Alone(out, root)
-	defer free()
+	defer runner.Alone(out, root)()
 	fmt.Fprintln(out, "broken files go into this folder until this ends: a build or a lint started by hand now can fail because of them")
 	probes := func() ([]string, error) { return gitx.Files(root, "ls-files", "-o", "-z", "--", "*"+probeName+"*") } // ignored ones too
 	mine, err := probes()
@@ -237,8 +242,10 @@ func Lint(out io.Writer, root, version string) error {
 		planted = nil
 		return err
 	}
-	name := func(i int) string { return fmt.Sprintf("%s_%d%s", probeName, i, found[i].ext) } // a log may leave the folder out
 	put := func(dir, name, text string) error {
+		if text == "" {
+			return nil
+		}
 		p := filepath.Join(root, dir, name)
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // never over a file that is there
 		if errors.Is(err, os.ErrExist) {
@@ -253,17 +260,11 @@ func Lint(out io.Writer, root, version string) error {
 	}
 	var log []byte
 	other := map[string][]string{} // the lints that failed for a reason of their own
-	try := func(kinds ...int) (err error) {
+	try := func(kinds []probe) (err error) {
 		defer func() { err = errors.Join(err, sweep()) }()
-		for _, i := range kinds {
-			k := found[i]
-			if err := put(k.dir, name(i), broken(k.ext)); err != nil {
+		for _, k := range kinds {
+			if err := errors.Join(put(k.dir, k.file, broken(k.ext)), put(k.dir, "rules_"+k.file, sloppy(k.ext))); err != nil {
 				return err
-			}
-			if text := sloppy(k.ext); text != "" {
-				if err := put(k.dir, "rules_"+name(i), text); err != nil {
-					return err
-				}
 			}
 		}
 		index, done, err := gitx.WithNewFiles(root) // a lint may ask git for its files
@@ -271,14 +272,14 @@ func Lint(out io.Writer, root, version string) error {
 			return err
 		}
 		defer done()
-		env := append(append(gitx.CleanEnv(root), index...), "NO_COLOR=1", inFolder)
+		env := append(runner.Env(root), index...)
 		for _, lint := range lints {
 			cmd := exec.CommandContext(ctx, "sh", "-c", lint)
 			cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
 			// it has to fail and to name the file: a command that passes may only be listing it
 			if b, err := cmd.CombinedOutput(); err != nil {
 				log = append(append(log, b...), '\n')
-				if !strings.Contains(string(b), probeName) {
+				if len(kinds) == len(found) && !strings.Contains(string(b), probeName) {
 					other[lint] = report.Tail(string(b))
 				}
 			}
@@ -291,34 +292,28 @@ func Lint(out io.Writer, root, version string) error {
 	named := func(file string) bool {
 		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).Match(log)
 	}
-	every := make([]int, len(found))
-	for i := range every {
-		every[i] = i
-	}
-	if err := try(every...); err != nil {
-		return err
-	}
-	if bytes.Contains(log, []byte(probeName)) { // `tsc && eslint` stops at the first: the others get a try alone
-		for _, i := range every {
-			if !named(name(i)) {
-				if err := try(i); err != nil {
-					return err
-				}
-			}
+	for left := found; len(left) > 0; { // `tsc && eslint` stops at the first: what it did not reach gets another try
+		if err := try(left); err != nil {
+			return err
 		}
+		still := slices.DeleteFunc(slices.Clone(left), func(k probe) bool { return named(k.file) })
+		if len(still) == len(left) {
+			break
+		}
+		left = still
 	}
 	r := &proof{out: out}
-	for i, k := range found {
+	for _, k := range found {
 		where := k.dir + "/"
 		if k.dir == "." {
 			where = "the root"
 		}
-		seen := named(name(i))
+		seen := named(k.file)
 		if !seen && k.side {
 			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code%s", where, k.files, rename))
 			continue
 		}
-		if seen && sloppy(k.ext) != "" && !named("rules_"+name(i)) {
+		if seen && sloppy(k.ext) != "" && !named("rules_"+k.file) {
 			r.note(k.ext, fmt.Sprintf("only the syntax: in %s, no rule complained about `debugger` and an unknown name. Its config may have no rules for %s, unless it stops at the first error", where, k.ext))
 			continue
 		}

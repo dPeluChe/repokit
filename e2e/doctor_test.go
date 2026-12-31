@@ -14,7 +14,7 @@ func TestDoctorLintBehindAnotherTool(t *testing.T) {
 	b.commit("src/a.js", "let a = 1\n", "x")
 	b.commit("src/a.mjs", "let a = 1\n", "x")
 	b.commit(".repokit.yml", "checks: {lint: \"! grep -l '= ;' src/*.ts && ! grep -lE '= ;|debugger' src/*.js\"}\n", "x")
-	b.fails([]string{"ok    .js", ".ts", "FAIL  .mjs"}, "repokit", "doctor", "--lint")
+	b.silent(b.fails([]string{"ok    .js", ".ts", "FAIL  .mjs"}, "repokit", "doctor", "--lint"), "named none of them")
 	if out := b.must("git", "status", "--porcelain", "--ignored"); out != "" {
 		t.Errorf("left behind: %s", out)
 	}
