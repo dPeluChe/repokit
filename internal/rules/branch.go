@@ -110,7 +110,7 @@ func wider(now, before config.Check) bool {
 	return !slices.ContainsFunc(either(before.When), func(b string) bool {
 		return !slices.ContainsFunc(either(now.When), func(n string) bool {
 			folder, all := strings.CutSuffix(n, "**")
-			return n == b || n == "**" || all && strings.HasSuffix(folder, "/") && strings.HasPrefix(b, folder) && !strings.ContainsAny(b, `[\`)
+			return n == b || n == "**" || all && strings.HasSuffix(folder, "/") && strings.HasPrefix(b, folder) && !strings.ContainsAny(folder, `{}[]\`)
 		})
 	})
 }

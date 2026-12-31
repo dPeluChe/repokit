@@ -197,6 +197,8 @@ func TestConfigWeakened(t *testing.T) {
 		{"srcs/**", "src**", "check x may run for fewer files, its `when` was: srcs/**"},
 		{"**/*.md", "", "check x may run for fewer files, its `when` was: **/*.md"},                   // a push of only docs skips it now
 		{`{a\,b}`, `{a\,x\\,b}`, `check x may run for fewer files, its ` + "`when` was: " + `{a\,b}`}, // an escaped comma does not split
+		{"src/{x/y}", "src/{x/**", "check x may run for fewer files, its `when` was: src/{x/y}"},      // the second is broken: it takes nothing
+		{"src/{a,b}/[cd].ts", "src/**", ""},
 		{"{[a,b],c}", "{[a,x,b],c}", "check x may run for fewer files, its `when` was: {[a,b],c}"},
 		{"{a,b}/**", "a/**", "check x may run for fewer files, its `when` was: {a,b}/**"},
 	} {
