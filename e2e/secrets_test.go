@@ -285,3 +285,18 @@ func TestGateSeesWhatIsNotCommitted(t *testing.T) {
 	b.write("big.ts", longFile)
 	b.says(b.must("repokit", "gate"), "note file-size", "big.ts  501 lines", "PASS")
 }
+
+func TestAGitOptionDoesNotHideASecret(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write("k.txt", token+"\n")
+	b.must("git", "add", ".")
+	for _, set := range []string{"color.ui=always", "color.diff=always", "diff.noprefix=true", "diff.dstPrefix=x y/"} {
+		b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "-c", set, "commit", "-m", "x")
+	}
+	b.must("git", "rm", "-q", "--cached", "k.txt")
+	b.commit("a.txt", "a\n", "tested with "+token)
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "-c", "i18n.logOutputEncoding=utf-16le", "push")
+	b.must("git", "config", "i18n.logOutputEncoding", "utf-16le")
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "push")
+}

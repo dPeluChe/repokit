@@ -45,19 +45,17 @@ var plain = [][2]string{
 	{"color.ui", "false"}, {"color.diff", "false"}, {"core.quotePath", "false"},
 	{"diff.noprefix", "false"}, {"diff.mnemonicPrefix", "false"}, {"diff.srcPrefix", "a/"}, {"diff.dstPrefix", "b/"},
 	{"diff.submodule", "short"}, {"diff.relative", "false"}, {"log.showSignature", "false"}, {"log.showRoot", "true"},
-	{"diff.renames", "true"},
+	{"diff.renames", "true"}, {"i18n.logOutputEncoding", "UTF-8"},
 }
 
-// Plain makes every git this process starts print its default format.
+// Plain makes every git this process starts print its default format. It goes last in what
+// `git -c` fills, which a hook inherits: that wins over GIT_CONFIG_COUNT and over any file.
 func Plain() error {
-	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	set := os.Getenv("GIT_CONFIG_PARAMETERS")
 	for _, kv := range plain {
-		if err := errors.Join(os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), kv[0]), os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), kv[1])); err != nil {
-			return err
-		}
-		n++
+		set += fmt.Sprintf(" '%s'='%s'", kv[0], kv[1])
 	}
-	return os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n))
+	return os.Setenv("GIT_CONFIG_PARAMETERS", strings.TrimSpace(set))
 }
 
 // Files runs a git command that takes -z and returns its paths.

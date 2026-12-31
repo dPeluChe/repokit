@@ -34,8 +34,8 @@ const checkFile = `eslint|jest|vitest|vite|tsconfig|pyproject|setup\.cfg|nycrc|c
 
 var (
 	testPath = regexp.MustCompile(`(^|/)(__tests__|tests?|spec|e2e)/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|(^|/)\w*Tests?/|Tests?\.(swift|kt|java|cs)$`)
-	// the ones whose limits are about code: any other .yml has max_tokens or mem_limit
-	limitPath = regexp.MustCompile(checkFile + `|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
+	// where a vague name, as in max or limit, is about code: any other .yml has max_tokens or mem_limit
+	limitPath = regexp.MustCompile(checkFile + `|pre-commit|gitlab-ci|circleci|pipelines|lefthook|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
 	docPath   = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
 	gatePath  = regexp.MustCompile(checkFile + `|\.ya?ml$|\.toml$`)
 	shPath    = regexp.MustCompile(`\.(sh|bash)$`)
@@ -59,6 +59,7 @@ var (
 	number     = regexp.MustCompile(`[0-9]+(\.[0-9]+)?`)
 	version    = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]|[<>~=!]= ?[0-9]|["'@][~^<>=v]+ ?[0-9]`) // of a dependency: express-rate-limit is no limit
 	keyNoise   = regexp.MustCompile(`[\s"':=,{\[-]+`)
+	codeLimit  = regexp.MustCompile(`(?i)coverage|min[_ -]?cov|fail[_ -]?under|max[_ -]?warnings|complexity|file_lines`)
 	lowerIsBar = regexp.MustCompile(`(?i)max|limit|budget|cap|complexity|depth|warnings|file_lines`)
 	upperIsBar = regexp.MustCompile(`(?i)lines|branches|functions|statements|coverage|threshold|min[_ -]?cov|pass[_ -]?rate|score|fail[_ -]?under`)
 	lintRule   = regexp.MustCompile(`["']?([@A-Za-z0-9/_-]+)["']?\s*:\s*\[?\s*["']?(error|warn|off)["']?\s*(?:[,\]}]|$)`)
@@ -165,10 +166,8 @@ func short(text string) string {
 
 func (b *bar) removed(s string) {
 	if b.gate {
-		if b.limits {
-			if k, v, _ := threshold(s); k != "" {
-				b.numbers[k] = v
-			}
+		if k, v, _ := threshold(s); k != "" && (b.limits || codeLimit.MatchString(k)) {
+			b.numbers[k] = v
 		}
 		b.levels = append(b.levels, levels(s)...)
 		b.warnGone = b.warnGone || zeroWarn.MatchString(s)
@@ -280,7 +279,10 @@ func (t tally) sum() map[string]int {
 // Only named thresholds compare: a port or a timeout going down is not a lower bar.
 func threshold(s string) (key string, value float64, higherIsStricter bool) {
 	at := number.FindStringIndex(s)
-	if at == nil || version.MatchString(s) {
+	if at == nil {
+		return "", 0, false
+	}
+	if v := version.FindStringIndex(s); v != nil && v[0] <= at[0] { // one later in the line is of something else
 		return "", 0, false
 	}
 	key = strings.TrimSpace(keyNoise.ReplaceAllString(s[:at[0]], " "))

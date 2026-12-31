@@ -33,7 +33,8 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 51 | One more file in the `when` of a check was reported as a weaker check | 0.2.10 leaves out what is plainly wider, and says when it is the `when` that changed. The note on commit no longer promises that the gate will fail: it compares with the main branch |
 | Review | A `gitleaks:allow` comment, which nobody had to approve, hid a token from commit, push and gate | 0.2.11 ignores that comment |
 | Review | A commit message had the output of a command pasted in it, with a token, and the repo was public | 0.2.11 reads the messages of what a push sends |
-| Review | A dependency with "limit" in its name, `mem_limit` and `max_tokens` were a lowered threshold. In six months of real repos, all 28 of these were false alarms | 0.2.11 compares limits only in the files that configure checks |
+| Review | A dependency with "limit" in its name, `mem_limit` and `max_tokens` were a lowered threshold. In six months of real repos, all 28 of these were false alarms | 0.2.11 compares a vague name only in the files that configure checks |
+| Review | `git -c color.diff=always commit` hid a secret: what `-c` sets wins over the format that repokit asks git for | 0.2.11 sets its format after what `-c` gives |
 
 ## docs
 

@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -63,8 +62,9 @@ func follows(root, remote, url string) bool {
 	if remote == "" {
 		return false
 	}
-	// with a pushurl it fetches from one repo and pushes to another
-	if from, err := Run(root, "remote", "get-url", remote); err == nil && url != "" && address(from) != address(url) {
+	// with a pushurl it can fetch from one repo and push to another; two ways to write one repo
+	// only cost asking it for its branches
+	if from, err := Run(root, "remote", "get-url", remote); err == nil && url != "" && from != url {
 		return false
 	}
 	if fetch, _ := Run(root, "config", "--get-all", "remote."+remote+".fetch"); fetch == "" {
@@ -72,14 +72,6 @@ func follows(root, remote, url string) bool {
 	}
 	fetched, _ := Run(root, "for-each-ref", "--count=1", "refs/remotes/"+remote+"/")
 	return fetched != ""
-}
-
-var scheme = regexp.MustCompile(`^(?:[a-z+]+://)?(?:[^@/]+@)?`)
-
-// address is the same for git@host:a/b.git and https://host/a/b.
-func address(url string) string {
-	url = scheme.ReplaceAllString(strings.TrimSpace(url), "")
-	return strings.TrimSuffix(strings.TrimSuffix(strings.Replace(url, ":", "/", 1), "/"), ".git")
 }
 
 // Remote runs a git command that uses the network: it never asks for a password and never hangs.
