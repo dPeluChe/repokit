@@ -26,8 +26,8 @@ func TestParseRealOutput(t *testing.T) {
 		"mypy":        {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
 		"oxlint":      {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
 		"pytest":      {3, 2, "tests/test_cart.py:16 test_total: AssertionError: assert 5 == 6"},
-		"pytestlong":  {18, 17, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
-		"pytestshort": {18, 17, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
+		"pytestlong":  {25, 25, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
+		"pytestshort": {25, 25, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
 		"ruff":        {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
 		"ruffc":       {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
 		"sh":          {3, 0, "sh/a.sh:3 SC2086 (info): Double quote to prevent globbing and word splitting."},
@@ -57,8 +57,8 @@ func TestParseRealOutput(t *testing.T) {
 
 // pytest lists at the end what failed: each one has to be there with its own reason.
 func TestEveryPytestFailureHasItsName(t *testing.T) {
-	summary := regexp.MustCompile(`(?m)^(?:FAILED|ERROR) ([^:\s]+)(?:::(.+?))?(?: - (.{1,20}).*)?$`)
-	for _, name := range []string{"pytest", "pytestlong", "pytestshort"} {
+	summary := regexp.MustCompile(`(?m)^(?:FAILED|ERROR) ([^:\s]+)(?:::([^\s\[]+(?:\[.+?\])?))?(?: - (.{1,20}).*)?$`)
+	for _, name := range []string{"pytest", "pytestlong", "pytestshort", "pytestnative"} {
 		b, err := os.ReadFile(filepath.Join("testdata", name+".out"))
 		if err != nil {
 			t.Fatal(err)
@@ -69,14 +69,24 @@ func TestEveryPytestFailureHasItsName(t *testing.T) {
 			t.Errorf("%s: no summary", name)
 		}
 		for _, m := range all {
-			test, why := cmp.Or(strings.ReplaceAll(m[2], "::", "."), m[1])+": ", strings.TrimLeft(m[3], " ")
+			test, why := cmp.Or(strings.ReplaceAll(m[2], "::", "."), m[1])+": ", strings.TrimPrefix(strings.TrimSpace(m[3]), "Failed: ")
 			if !slices.ContainsFunc(fs, func(f finding) bool {
-				_, reason, ok := strings.Cut(f.Msg, test)
-				return ok && !f.Warning && (strings.HasPrefix(reason, why) || strings.HasPrefix(why, "File "))
+				_, reason, ok := strings.Cut(strings.ReplaceAll(f.Msg, "::", "."), test)
+				return ok && !f.Warning && (strings.Contains(reason, why) || strings.HasPrefix(why, "File "))
 			}) {
 				t.Errorf("%s: nothing says %s%s", name, test, why)
 			}
 		}
+	}
+}
+
+func TestWhatATestPrintsIsNotAFailure(t *testing.T) {
+	line := strings.Repeat("=", 35)
+	out := line + " FAILURES " + line + "\n" + strings.Repeat("_", 37) + " a " + strings.Repeat("_", 40) + "\nE   assert 0\na_test.py:2: AssertionError\n" +
+		"---- Captured stdout call ----\nb.go:3:1: printed\n___ part ___\n=== mine ===\nE   printed\n1 failed in 0.1s\nc.go:4:1: after pytest\n"
+	fs := parse("/repo", out)
+	if len(fs) != 2 || fs[0].Msg != "a: assert 0" || fs[1].File != "c.go" {
+		t.Errorf("got %+v", fs)
 	}
 }
 

@@ -2,9 +2,11 @@
 platform darwin -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0
 rootdir: /repo
 configfile: pytest.ini
-collected 14 items / 2 errors
+collected 22 items / 4 errors
 
-tests/test_cart.py FFFFFEFFF                                             [ 64%]
+shop/docs.py FF                                                          [  9%]
+tests/test_cart.py FFFFFEFFF                                             [ 50%]
+tests/test_kinds.py FFFFFF                                               [ 77%]
 tests/test_more.py E.EFFF                                                [100%]
 
 ==================================== ERRORS ====================================
@@ -18,6 +20,44 @@ Traceback:
 tests/test_import.py:1: in <module>
     import nope
 E   ModuleNotFoundError: No module named 'nope'
+____________________ ERROR collecting tests/test_import.py _____________________
+ImportError while importing test module '/repo/tests/test_import.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_import.py:1: in <module>
+    import nope
+E   ModuleNotFoundError: No module named 'nope'
+____________________ ERROR collecting tests/test_syntax.py _____________________
+/usr/lib/python3/site-packages/_pytest/python.py:528: in importtestmodule
+    mod = import_path(
+/usr/lib/python3/site-packages/_pytest/pathlib.py:640: in import_path
+    importlib.import_module(module_name)
+/usr/lib/python3/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen importlib._bootstrap>:1395: in _gcd_import
+    ???
+<frozen importlib._bootstrap>:1360: in _find_and_load
+    ???
+<frozen importlib._bootstrap>:1331: in _find_and_load_unlocked
+    ???
+<frozen importlib._bootstrap>:935: in _load_unlocked
+    ???
+/usr/lib/python3/site-packages/_pytest/assertion/rewrite.py:176: in exec_module
+    source_hash, co = _rewrite_test(fn, self.config)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3/site-packages/_pytest/assertion/rewrite.py:339: in _rewrite_test
+    tree = ast.parse(source, filename=strfn)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3/ast.py:50: in parse
+    return compile(source, filename, mode, flags,
+E     File "/repo/tests/test_syntax.py", line 1
+E       def f(:
+E             ^
+E   SyntaxError: invalid syntax
 ____________________ ERROR collecting tests/test_syntax.py _____________________
 /usr/lib/python3/site-packages/_pytest/python.py:528: in importtestmodule
     mod = import_path(
@@ -63,6 +103,31 @@ tests/test_more.py:7: in closes
     raise RuntimeError("did not close")
 E   RuntimeError: did not close
 =================================== FAILURES ===================================
+___________________________ [doctest] shop.docs.add ____________________________
+002 
+003 >>> add(2, 2)
+Expected:
+    5
+Got:
+    4
+
+/repo/shop/docs.py:3: DocTestFailure
+___________________________ [doctest] shop.docs.div ____________________________
+010 
+011 >>> div(1, 0)
+UNEXPECTED EXCEPTION: ZeroDivisionError('division by zero')
+Traceback (most recent call last):
+  File "/usr/lib/python3/doctest.py", line 1398, in __run
+    exec(compile(example.source, filename, "single",
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                 compileflags, True), test.globs)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<doctest shop.docs.div[0]>", line 1, in <module>
+  File "/repo/shop/docs.py", line 14, in div
+    return a / b
+           ~~^~~
+ZeroDivisionError: division by zero
+/repo/shop/docs.py:11: UnexpectedException
 __________________________________ test_short __________________________________
 tests/test_cart.py:14: in test_short
     assert total([1, 1]) == 3
@@ -126,6 +191,30 @@ tests/test_cart.py:45: in test_method
     assert False, "said why"
 E   AssertionError: said why
 E   assert False
+_____________________________ test_unexpected_pass _____________________________
+[XPASS(strict)] 
+____________________________ test_pass_with_reason _____________________________
+[XPASS(strict)] until the fix
+________________________________ test_no_trace _________________________________
+said with no traceback
+_____________________________ test_odd_name[a - b] _____________________________
+tests/test_kinds.py:20: in test_odd_name
+    assert not name
+E   AssertionError: assert not 'a - b'
+_____________________________ test_odd_name[a::b] ______________________________
+tests/test_kinds.py:20: in test_odd_name
+    assert not name
+E   AssertionError: assert not 'a::b'
+_________________________________ test_prints __________________________________
+tests/test_kinds.py:29: in test_prints
+    assert 0
+E   assert 0
+----------------------------- Captured stdout call -----------------------------
+src/generated.py:9: error: not a lint error
+======== my report ========
+___ part one ___
+E   not a reason
+tests/x.py:3: in nothing
 _______________________________ test_bad_import ________________________________
 tests/test_more.py:19: in test_bad_import
     import shop.bad
@@ -143,6 +232,8 @@ tests/test_more.py:27: in test_raises
          ^^^^^^^^^^^^^^^^^^^^^^^^^
 E   Failed: DID NOT RAISE ValueError
 =========================== short test summary info ============================
+FAILED shop/docs.py::shop.docs.add
+FAILED shop/docs.py::shop.docs.div
 FAILED tests/test_cart.py::test_short - assert 2 == 3
 FAILED tests/test_cart.py::test_this_is_a_really_long_test_function_name_that_will_not_fit_inside_the_standard_separator
 FAILED tests/test_cart.py::test_deep - ValueError: too many: 6
@@ -151,12 +242,20 @@ FAILED tests/test_cart.py::test_warning_error - DeprecationWarning: bad use
 FAILED tests/test_cart.py::test_param[with space] - AssertionError: assert 'w...
 FAILED tests/test_cart.py::test_param[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
 FAILED tests/test_cart.py::TestThing::test_method - AssertionError: said why
+FAILED tests/test_kinds.py::test_unexpected_pass - [XPASS(strict)] 
+FAILED tests/test_kinds.py::test_pass_with_reason - [XPASS(strict)] until the...
+FAILED tests/test_kinds.py::test_no_trace - Failed: said with no traceback
+FAILED tests/test_kinds.py::test_odd_name[a - b] - AssertionError: assert not...
+FAILED tests/test_kinds.py::test_odd_name[a::b] - AssertionError: assert not ...
+FAILED tests/test_kinds.py::test_prints - assert 0
 FAILED tests/test_more.py::test_bad_import -   File "/repo/...
 FAILED tests/test_more.py::test_fail - Failed: said so
 FAILED tests/test_more.py::test_raises - Failed: DID NOT RAISE ValueError
 ERROR tests/test_import.py
+ERROR tests/test_import.py
+ERROR tests/test_syntax.py
 ERROR tests/test_syntax.py
 ERROR tests/test_cart.py::test_setup - OSError: no service
 ERROR tests/test_more.py::test_no_fixture
 ERROR tests/test_more.py::test_teardown - RuntimeError: did not close
-==================== 11 failed, 1 passed, 5 errors in 0.11s ====================
+==================== 19 failed, 1 passed, 7 errors in 0.20s ====================

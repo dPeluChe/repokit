@@ -59,12 +59,15 @@ func parse(root, out string) []finding {
 			fs = append(fs, f)
 		}
 	}
+	failed := func(f *finding) {
+		if f != nil {
+			add(f.File, f.Line, "", f.Msg, false)
+		}
+	}
 	for _, line := range strings.Split(strip(out), "\n") {
 		line = strings.TrimRight(line, " \r")
 		if f, own := py.read(line); own {
-			if f != nil {
-				add(f.File, f.Line, "", f.Msg, false)
-			}
+			failed(f)
 		} else if m := banner.FindStringSubmatch(line); m != nil {
 			add(m[1], m[2], m[3], m[4], false)
 			pending = len(fs) - 1
@@ -95,6 +98,7 @@ func parse(root, out string) []finding {
 			path, header, headerSoft = line, line, soft.MatchString(line)
 		}
 	}
+	failed(py.end())
 	slices.SortStableFunc(fs, func(a, b finding) int { return rank(a) - rank(b) })
 	return fs
 }
@@ -152,6 +156,9 @@ func Failure(name, cmd, seconds, root, out, rerun, log string) string {
 }
 
 func (f finding) at() string {
+	if f.File == "" {
+		return "(no place)"
+	}
 	if f.Col != "" {
 		return f.File + ":" + f.Line + ":" + f.Col
 	}
