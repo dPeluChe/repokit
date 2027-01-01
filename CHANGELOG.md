@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `swallowed-errors` in Rust sees a client through a clone, a lock or a reference: `client.clone().send(request).ok()` read as a channel with nobody listening
+- The size rule takes `#` as a comment in `Dockerfile.prod`, `Containerfile`, `Makefile.local`, Terraform and scripts with no extension, which say in their first line what runs them
 
 ## 0.2.12 (2027-01-01)
 
