@@ -51,6 +51,15 @@ func TestSwallowed(t *testing.T) {
 		{"a.rs", "fn a() {\n    go(); // about go\n    save().ok();\n}\n", true},
 		{"a.rs", "fn a() {\n    unsafe { save() }.ok();\n}\n", true},
 		{"a.rs", "fn a() {\n    go();\n    // why\n    // more\n    save().ok();\n}\n", false},
+		{"a.rs", "fn a() {\n    client.post(url).send().await.ok();\n}\n", true},
+		{"a.rs", "fn a() {\n    tx.send(()).ok();\n    let _ = tx.try_send(x);\n}\n", false},
+		{"a.rs", "fn a() {\n    let _ = save()?;\n    let _ = save().await?;\n    let _ = save().unwrap();\n    let _ = save().expect(\"must\");\n}\n", false},
+		{"a.rs", "fn a() {\n    let _ = save(load()?);\n}\n", true},
+		{"a.rs", "fn a() {\n    if let Err(e) = save() {}\n}\n", true},
+		{"a.rs", "fn a() {\n    match save() {\n        Err(_) => {}\n        _ => {}\n    }\n}\n", true},
+		{"a.rs", "fn a() {\n    match save() {\n        Ok(_) => {}\n        Err(e) => (),\n    }\n}\n", true},
+		{"a.rs", "fn a() {\n    match save() {\n        Err(_) => {} // the next tick saves\n        Err(_) => { /* also fine */ }\n        Err(e) => report(e),\n    }\n}\n", false},
+		{"a.rs", "fn a() {\n    match tx.send(1) {\n        Err(_) => {}\n        _ => {}\n    }\n}\n", false},
 		{"tests/a.rs", "fn a() {\n    let _ = save();\n}\n", false},
 	} {
 		if got := swallows(c.file) != nil && len(silent(c.file, []byte(c.text))) > 0; got != c.want {

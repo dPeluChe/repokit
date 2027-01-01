@@ -89,10 +89,11 @@ TypeScript, Python, Go, Rust, Swift, Java, Kotlin, C# and Bats.
 ## swallowed-errors
 
 An empty `catch {}` or `.catch(() => {})`, and in Python an `except:` or `except Exception:` with only a
-`pass`. In Rust, a statement that drops a `Result`: `let _ = save();`, `save().ok();` or `if let Err(_) = save() {}`. An error nobody hears about is found later, by a user. Handle it, report it, or write in a comment
-inside why it can be ignored: the comment is enough for the rule. It leaves out tests, compiled files,
-browser storage and cleaning up (`unlink`, `close`, `kill`, `remove_file`), a send that nobody may be listening to, and code
-that only moved. In Rust the comment can be on the line or on the one before.
+`pass`. In Rust, a `Result` that is dropped: `let _ = save();`, `save().ok();`, `if let Err(e) = save() {}` or
+an arm `Err(_) => {}`. With `?`, `unwrap` or `expect` at the end it is not dropped. An error nobody hears about is
+found later, by a user. Handle it, report it, or write in a comment inside why it can be ignored: the comment is enough for the rule. It leaves out tests, compiled files,
+browser storage and cleaning up (`unlink`, `close`, `kill`, `remove_file`), a value sent to a
+channel that nobody may be listening to, and code that only moved. In Rust the comment can be on the line or on the one before.
 
 ## Orphans
 

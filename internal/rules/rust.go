@@ -7,11 +7,14 @@ import (
 
 var (
 	// a Result that ends as a statement: as the value of something, `.ok()` is the way to ask for an Option
-	dropped  = regexp.MustCompile(`\blet _ = [^;]*?\([^;]*;|\.ok\(\)\s*;|\bif let Err\(_\w*\) = [^{;]*\{\s*\}`)
+	dropped = regexp.MustCompile(`\blet _ = [^;]*?\([^;]*;|\.ok\(\)\s*;|\bif let Err\(\w+\) = [^{;]*\{\s*\}|\bErr\(\w+\)\s*=>\s*(\{\s*\}|\(\))`)
+	// the error goes to the caller, or stops the program
+	told     = regexp.MustCompile(`(\?|\.unwrap\(\)|\.expect\([^;]*\))\s*;$`)
+	arm      = regexp.MustCompile(`\bmatch\b`)
 	isValue  = regexp.MustCompile(`^\s*(return|break|let|static|const)\b|^[^("]*[^=!<>]=[^=>]`)
 	unitTest = regexp.MustCompile(`(?m)^#\[cfg\(test\)\]`)
-	// nobody is listening any more, it is cleaning up, or it was set before
-	harmlessRust = regexp.MustCompile(`\b(remove_(file|dir|dir_all)|kill|abort|close|shutdown|wait|join|spawn|(try_)?send|emit(_to|_all)?|flush|try_init|dotenv|(from_)?(path|filename)|logout|show|hide|set_focus|ctrl_c|std(out|err)|ROLLBACK|ALTER TABLE)\b|\b(e?print|write)(ln)?!`)
+	// nobody is listening any more (a channel takes a value, an HTTP request does not), it is cleaning up, or it was set before
+	harmlessRust = regexp.MustCompile(`\b(remove_(file|dir|dir_all)|kill|abort|close|shutdown|wait|join|spawn|emit(_to|_all)?|flush|try_init|dotenv|(from_)?(path|filename)|logout|show|hide|set_focus|ctrl_c|std(out|err)|ROLLBACK|ALTER TABLE)\b|\b(try_)?send\(\s*[^)\s]|\b(e?print|write)(ln)?!`)
 )
 
 // silentRust are the places where a Result goes away with no comment on its line or on the one before.
@@ -26,8 +29,13 @@ func silentRust(b []byte) (out [][]int) {
 				continue
 			}
 		}
-		line := bytes.LastIndexByte(b[:from], '\n') + 1
-		if harmlessRust.Match(b[from:at[1]]) || explained(b, line, at[1]) {
+		line, tries := bytes.LastIndexByte(b[:from], '\n')+1, from
+		if bytes.HasPrefix(b[from:], []byte("Err(")) {
+			if all := arm.FindAllIndex(b[:from], -1); len(all) > 0 {
+				tries = all[len(all)-1][0]
+			}
+		}
+		if told.Match(b[from:at[1]]) || harmlessRust.Match(b[tries:at[1]]) || explained(b, line, at[1]) {
 			continue
 		}
 		out = append(out, []int{from, at[1]})
