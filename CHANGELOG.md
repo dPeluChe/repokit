@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 (2027-01-01)
+
+What the reviews of real projects with repokit found:
 
 - `repokit gate` ends in `RULES ONLY` in a repo that declares no check. It said `PASS  the rules only`, and an agent or a CI log could read that as the project having passed. It still exits with 0; `repokit gate --require-checks` fails there
 - A check that stops at a command that is not here (exit 127) says so: it is a tool to install or a wrong path, not a problem in the code
