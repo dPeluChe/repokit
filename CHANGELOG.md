@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.11 (2026-12-31)
 
 What two reviews of the whole project found, and four notes:
 
