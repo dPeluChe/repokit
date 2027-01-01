@@ -121,8 +121,8 @@ func readDocker() *leftovers.Docker {
 }
 
 func (l left) show(all bool) bool {
-	things("Docker of this repo, stopped. repokit never deletes it: a person runs or approves each one, and a volume does not come back", l.own, all)
-	things("Docker that looks like it is of this repo, and nothing proves it: look before you delete", l.maybe, all)
+	things("Docker of this repo, stopped. repokit never deletes it: a person runs or approves each one", l.own, all)
+	things("Docker that looks like it is of this repo, and nothing proves it: look before you delete, since a volume does not come back", l.maybe, all)
 	things("Folders that a build or an install makes again", l.builds, all)
 	things("Temporary folders of agents", l.sessions, all)
 	for _, c := range l.causes {

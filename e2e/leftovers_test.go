@@ -97,9 +97,10 @@ func TestJanitorDocker(t *testing.T) {
 	if !ok {
 		t.Fatalf("no group for what has no owner:\n%s", out)
 	}
-	b.says(own, "a volume does not come back, 2.8 GB (4)", "2.5 GB  volume repo_db  used by repo-db-1, to delete first: `docker volume rm repo_db`",
-		"300 MB  container repo-cache-1  stopped 5 days ago: `docker rm -v repo-cache-1`", "1 kB  container repo-db-1  stopped 5 days ago: `docker rm -v repo-db-1`")
+	b.says(own, "approves each one, 300 MB (3)", "300 MB  container repo-cache-1  stopped 5 days ago: `docker rm -v repo-cache-1`", "1 kB  container repo-db-1  stopped 5 days ago: `docker rm -v repo-db-1`")
+	b.silent(own, "docker volume rm", "docker network rm") // nothing in Docker proves whose they are
 	b.says(maybe, "container copy-db  stopped 5 days ago, started from "+gone, "volume copy_db", "network copy_default  nothing runs on it: `docker network rm copy_default`",
+		"2.5 GB  volume repo_db  used by repo-db-1, to delete first, of the compose project repo: `docker volume rm repo_db`",
 		"volume lent_db  used by repo-db-1, to delete first, of the compose project lender", "volume hand_db  used by repo-db-1",
 		"volume solo_db  used by nothing", "network solo_default", // only the name of the project says that they are
 		"volume shop_db  used by nothing, created 20 days ago", "note  repo-cache-1 keeps /data in a volume with no name (300 MB)", "note  live-db keeps /data")

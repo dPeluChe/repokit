@@ -67,8 +67,8 @@ bisect there, or while it holds changes that `git status` does not show.
 **What is outside git, janitor only lists.** A volume has no undo, so each one comes with its command and a person runs it.
 Docker belongs to a repo when compose started it from a folder of the clone or of its worktrees. The same name from another
 folder is a clue and goes in a group of its own: agents start compose from a copy of the repo. What another repo started is
-never shown, whatever its name. A volume has no folder in its labels: it is of the repo when a container of the repo uses it
-and both name the same project. With only one of the two it is a clue: a repo can use a volume that another project made. Something with no project and no container has no owner that anybody can prove, and it says
+never shown, whatever its name. A volume with a name is a clue at most: its labels have no folder, and two projects with one
+name share it, so to use it is not to own it. Something with no project and no container has no owner that anybody can prove, and it says
 so. Of what git ignores, only folders that a build makes again are listed: a local database is ignored too. Build cache and
 images are shared by every project of the machine, and it does not touch or count them.
 
