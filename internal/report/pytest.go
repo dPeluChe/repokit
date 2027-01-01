@@ -9,7 +9,7 @@ import (
 
 var (
 	pyPart  = regexp.MustCompile(`^=+ (?:(ERRORS|FAILURES)|X?PASSES|XFAILURES|RERUNS) =+$`)
-	pyEnd   = regexp.MustCompile(`^\d+ [a-z]+(?:, \d+ [a-z]+)* in \d+\.\d\ds(?: \(.+\))?$`) // with -q it has no banner
+	pyEnd   = regexp.MustCompile(`^\d+ [a-z]+(?:, \d+ [a-z]+(?: [a-z]+)?)* in \d+\.\d\ds(?: \(.+\))?$`) // with -q it has no banner
 	pyOther = regexp.MustCompile(`^=+ (.+?) =+$`)
 	pyConf  = regexp.MustCompile(`^(ImportError while loading conftest) '.+'\.$`)
 	pyTest  = regexp.MustCompile(`^_+ (.+?) _+$`)
@@ -65,8 +65,8 @@ func (p *pytest) read(line string) (found *finding, own bool) {
 	if !p.printed {
 		found = p.body(line)
 	}
-	if p.conftest && found != nil {
-		*p = pytest{}
+	if p.conftest && (found != nil || p.last != "") {
+		found, *p = cmp.Or(found, p.end()), pytest{}
 	}
 	return found, true
 }
@@ -106,7 +106,7 @@ func (p *pytest) body(line string) *finding {
 		} else if why != "" && !given {
 			return p.failure(at, why)
 		}
-	} else if line != "" && !strings.ContainsAny(line[:1], " >") {
+	} else if line != "" && !strings.ContainsAny(line[:1], " >") && !strings.HasSuffix(line, "(most recent call last):") {
 		p.last = line
 	}
 	return nil

@@ -173,10 +173,12 @@ func repeated(fs []finding) (out [][]finding) {
 	for _, f := range fs {
 		same[what(f)] = append(same[what(f)], f)
 	}
+	given := map[finding]bool{}
 	for _, f := range fs {
 		if all := same[what(f)]; len(all) <= maxEqual {
 			out = append(out, []finding{f})
-		} else if all[0] == f {
+		} else if !given[what(f)] {
+			given[what(f)] = true
 			out = append(out, all)
 		}
 	}

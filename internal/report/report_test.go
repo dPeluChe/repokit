@@ -91,6 +91,11 @@ func TestOnlyWhatFailedIsAFailure(t *testing.T) {
 		"what passing tests print": {line + "= PASSES =" + line + "\n" + captured + "2 passed, 1 error in 61.10s (0:01:01)\nc.go:4:1: after\n", "after"},
 		"an exception group": {line + " FAILURES " + line + "\n" + strings.Repeat("_", 38) + " g " + strings.Repeat("_", 39) + "\n  | ExceptionGroup: 1 sub-exception\n  +-+------- 1 -------\n" +
 			"    |   File \"/repo/g.py\", line 3, in f\n    | ValueError: inner\n    +-------------\n", "g: ValueError: inner"},
+		"totals with subtests": {failures + "1 failed, 1 passed, 2 subtests passed in 0.01s\nc.go:4:1: after\n", "a: assert 0|after"},
+		"a conftest that python cannot read": {"ImportError while loading conftest '/repo/conftest.py'.\n  File \"/repo/conftest.py\", line 1\n    def f(:\n          ^\nSyntaxError: invalid syntax\nc.go:4:1: after\n",
+			"ImportError while loading conftest: SyntaxError: invalid syntax|after"},
+		"a conftest with a group": {"ImportError while loading conftest '/repo/conftest.py'.\n+ Exception Group Traceback (most recent call last):\n  |   File \"/repo/conftest.py\", line 1, in <module>\n" +
+			"  | ExceptionGroup: g\n  +-+---- 1 ----\n    | ValueError: one\n    +----\nc.go:4:1: after\n", "ImportError while loading conftest: ExceptionGroup: g|after"},
 		"a conftest": {"ImportError while loading conftest '/repo/conftest.py'.\nconftest.py:1: in <module>\n    import x\nE   ModuleNotFoundError: x\nc.go:4:1: after\n", "ImportError while loading conftest: ModuleNotFoundError: x|after"},
 	} {
 		var got []string
@@ -120,6 +125,13 @@ func TestFailureSaysARepeatedMessageOnce(t *testing.T) {
 	if len(got) != 6 || got[1] != "  30 times  connect to the test database: dial tcp 127.0.0.1:54710: connect: connection refused" ||
 		!strings.HasPrefix(got[2], "    orders_test.go:6, orders_test.go:10, ") || !strings.HasSuffix(got[2], " and 10 more") || got[3] != "  orders_test.go:127  total = 4, want 5" {
 		t.Errorf("got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestAGroupWithNoPlaceComesOnce(t *testing.T) {
+	f := finding{Msg: "a: [XPASS(strict)]"}
+	if got := repeated([]finding{f, f, f, f}); len(got) != 1 || len(got[0]) != 4 {
+		t.Errorf("got %v", got)
 	}
 }
 
