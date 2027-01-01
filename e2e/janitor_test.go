@@ -173,12 +173,13 @@ func TestJanitorSameFiles(t *testing.T) {
 	b.must("git", "checkout", "main", "--", ".")
 	later(4, "-m", "take main")
 	b.must("git", "switch", "-q", "main")
-	later(5, "--allow-empty", "-m", "and deploy it") // newer than that branch, with its files
+	later(5, "--amend", "--no-edit") // the same files, and now newer than that branch
 	b.must("git", "worktree", "add", "-q", "--detach", filepath.Join(b.home, "copy"), "feat/squashed")
 	b.untouched(filepath.Join(b.home, "copy"))
 	b.gh()
 	b.says(b.must("repokit", "janitor", "--apply"), "main branch (2)", "feat/squashed  the same files as "+landed[:8]+" in main",
-		"copy  the same files as "+landed[:8], "fix/undone  commits that are not in main: 2", "feat/covered  commits that are not in main: 4", "Deleted branches: 1.")
+		"copy  the same files as "+landed[:8], "fix/undone  commits that are not in main: 2",
+		"feat/covered  the same files as ", "and its commits also changed files that it has again as they were: 1, such as work.txt", "Deleted branches: 1.")
 }
 
 func TestJanitorWithoutGitHub(t *testing.T) {

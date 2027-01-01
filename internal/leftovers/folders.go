@@ -35,7 +35,9 @@ func (r Repo) Builds() (out []Thing, err error) {
 	}
 	lost := r.forgotten() // their size has a list of its own
 	all = slices.DeleteFunc(all, func(dir string) bool {
-		return slices.ContainsFunc(lost, func(l string) bool { return strings.HasPrefix(dir, l+"/") })
+		_, err := os.Lstat(filepath.Join(dir, ".git")) // a checkout with the name of a build: git ignores that one too
+		return err == nil || slices.ContainsFunc(lost, func(l string) bool { return strings.HasPrefix(dir, l+"/") }) ||
+			slices.ContainsFunc(r.folders, func(f string) bool { return strings.HasPrefix(f, dir+"/") })
 	})
 	for i, m := range measure(all) {
 		if name := r.name(all[i]); m.size > 0 {
@@ -56,24 +58,36 @@ func (r Repo) name(path string) string {
 
 // forgotten are the folders of agents' worktrees that no clone knows: their .git points nowhere, or there is none.
 func (r Repo) forgotten() (all []string) {
-	var look func(in string)
-	look = func(in string) {
+	for _, folder := range r.folders {
+		in := filepath.Join(folder, ".claude/worktrees") // where Claude Code makes them
 		entries, _ := os.ReadDir(in)
 		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
 			dir := filepath.Join(in, e.Name())
-			_, err := os.Lstat(filepath.Join(dir, ".git"))
-			switch {
-			case !e.IsDir() || rebuilt.MatchString(e.Name()) || err == nil && !lost(dir):
-			case err != nil && len(gitx.Below(dir, 2)) > 0:
-				look(dir) // a name with a slash: the worktrees are further in
-			default:
+			inside := checkouts(dir)
+			if len(inside) == 0 && !rebuilt.MatchString(e.Name()) {
 				all = append(all, dir)
 			}
+			all = append(all, slices.DeleteFunc(inside, func(d string) bool { return !lost(d) })...)
 		}
 	}
-	for _, folder := range r.folders {
-		look(filepath.Join(folder, ".claude/worktrees")) // where Claude Code makes them
-	}
+	return all
+}
+
+// checkouts are the folders with a .git, at any depth: a name with slashes puts the worktree further in.
+func checkouts(folder string) (all []string) {
+	_ = filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil //nolint:nilerr // what cannot be read is in no list
+		}
+		if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
+			all = append(all, p)
+			return fs.SkipDir
+		}
+		return nil
+	})
 	return all
 }
 

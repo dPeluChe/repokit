@@ -196,13 +196,13 @@ func TestJanitorFolders(t *testing.T) {
 // Git forgets a worktree when its entry goes, and its folder stays.
 func TestJanitorForgottenWorktrees(t *testing.T) {
 	b := sandbox(t)
-	b.commit(".gitignore", "node_modules/\n", "x")
+	b.commit(".gitignore", "node_modules/\ndist\ntarget/\n", "x")
 	b.gh()
 	in, out := filepath.Join(b.dir, ".claude/worktrees"), filepath.Join(b.home, "elsewhere")
 	if err := errors.Join(os.MkdirAll(filepath.Dir(in), 0o755), os.Mkdir(out, 0o755), os.Symlink(out, in)); err != nil {
 		t.Fatal(err) // git writes down the real path of these worktrees
 	}
-	for _, name := range []string{"live", "lost-a", "group/live", "group/lost-b"} {
+	for _, name := range []string{"live", "lost-a", "group/live", "group/lost-b", "deep/a/b/dist/live", "dist", "target/live"} {
 		b.must("git", "worktree", "add", "-q", "--detach", filepath.Join(in, name))
 	}
 	for _, name := range []string{"lost-a", "lost-b"} {
@@ -228,8 +228,11 @@ func TestJanitorForgottenWorktrees(t *testing.T) {
 	if err := errors.Join(os.Remove(in), os.Rename(out, in)); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"live", "group/live", "deep/a/b/dist/live", "dist", "target/live"} {
+		b.must("git", "worktree", "repair", filepath.Join(in, name))
+	}
 	said = b.must("repokit", "janitor")
 	b.says(said, "`rm -rf .claude/worktrees/node_modules`", "  .claude/worktrees/lost-a  written today\n")
-	b.silent(said, "lost-a/node_modules")
+	b.silent(said, "lost-a/node_modules", "rm -rf .claude/worktrees/dist", "rm -rf .claude/worktrees/target")
 	b.says(b.must("repokit", "janitor", "--repos"), "agent folders ", "note  git cannot read "+filepath.Join(in, "lost-a"))
 }

@@ -192,7 +192,15 @@ func (c clone) judge(i Item) Item {
 		return i.as(Done, "PR #%d has its commits, and is merged", n)
 	}
 	if same := c.sameFiles(i.SHA); same != "" {
-		return i.as(Done, "the same files as %s in %s", same[:min(len(same), 8)], c.main)
+		same = fmt.Sprintf("the same files as %s in %s", same[:min(len(same), 8)], c.main)
+		lost, err := c.undone(i.SHA)
+		switch {
+		case err != nil:
+			return i.as(Decide, "%s, and its commits could not be read", same)
+		case len(lost) > 0:
+			return i.as(Decide, "%s, and its commits also changed files that it has again as they were: %d, such as %s", same, len(lost), lost[0])
+		}
+		return i.as(Done, "%s", same)
 	}
 	for _, p := range prs {
 		switch {

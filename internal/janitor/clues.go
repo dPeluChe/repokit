@@ -1,6 +1,7 @@
 package janitor
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -54,20 +55,25 @@ func (c clone) readTrees() map[string][]landing {
 }
 
 // sameFiles is the commit of the main branch that left every file as this one has them: a squash, or a copy of it.
-// The first one with those files has to be newer than the branch and not in it. If not, it was the branch that took the
-// files of main, back to its start or over its own work, and what it had before is nowhere else.
+// One that is not newer proves nothing: the branch can have taken the files of main over its own work.
 func (c clone) sameFiles(sha string) string {
 	out, _ := gitx.Run(c.root, "log", "-1", "--format=%T %ct", sha)
 	tree, when, _ := strings.Cut(out, " ")
 	at, err := strconv.ParseInt(when, 10, 64)
 	same := c.trees()[tree]
-	if err != nil || len(same) == 0 {
-		return ""
-	}
-	if slices.ContainsFunc(same, func(l landing) bool { return l.at <= at || c.within(l.sha, sha) }) {
+	if err != nil || len(same) == 0 || slices.ContainsFunc(same, func(l landing) bool { return l.at <= at }) {
 		return ""
 	}
 	return same[len(same)-1].sha
+}
+
+// undone are the files that the commits of a branch changed and its last one has as they were before it: what was in
+// them is nowhere else. Dates do not show it when somebody writes the commit of main again.
+func (c clone) undone(sha string) ([]string, error) {
+	touched, err := gitx.Files(c.root, "log", "--no-merges", "--format=", "--name-only", "--no-renames", "-z", c.base+".."+sha)
+	left, err2 := gitx.Files(c.root, "diff", "--name-only", "--no-renames", "-z", c.base+"..."+sha)
+	slices.Sort(touched)
+	return slices.DeleteFunc(slices.Compact(touched), func(f string) bool { return slices.Contains(left, f) }), errors.Join(err, err2)
 }
 
 // landedElsewhere is a clue and no proof, for a branch whose work went in through other pull requests.
