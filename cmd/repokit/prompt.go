@@ -112,7 +112,7 @@ func prompt(root string) error {
 	}
 	fmt.Printf("repokit prompt  this is the job; reading it changes nothing\n\nRepo: %s\nGoal: %s, and tell the person how it went\n\n%s\n%s", root, goal, always, found)
 	if len(known.Only) > 0 && len(known.Checks) == 0 {
-		fmt.Println("\nThis root only holds other repos, so it needs no checks: skip steps 2 and 3")
+		fmt.Println("\nThis root only holds other repos, so it needs no checks: skip steps 2 and 3, and in step 6 run `repokit janitor --repos`, which reads all of them")
 	}
 	if len(known.Checks) > 0 && !slices.ContainsFunc(known.Checks, config.Check.IsLint) {
 		fmt.Println("\nNo linter found. Look in the README, CI and scripts/. If there is none, skip step 3 and tell the person: adding one is another job")

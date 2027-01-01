@@ -46,7 +46,7 @@ func TestPrompt(t *testing.T) {
 	d := sandbox2(b, "root")
 	d.write("lefthook.yml", "pre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n")
 	d.write(".workspace-allowed", "docs\n")
-	d.says(d.must("repokit", "prompt"), "Goal: move this repo from flowkit", "- docs\n", "skip steps 2 and 3", "1. repokit clean ")
+	d.says(d.must("repokit", "prompt"), "Goal: move this repo from flowkit", "- docs\n", "skip steps 2 and 3, and in step 6 run `repokit janitor --repos`", "1. repokit clean ")
 	d.must("repokit", "clean", "--apply")
 }
 
