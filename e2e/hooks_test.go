@@ -155,6 +155,47 @@ git branch broken $(git commit-tree -p main -m x $tree)`)
 	all.fails([]string{"nothing waits"}, "repokit", "trust", "--repos", "--approve", code)
 }
 
+// A hook in a worktree reads the file that is there, whatever its branch says.
+func TestTrustReposReadsWorktrees(t *testing.T) {
+	b := sandbox(t)
+	ws := *b
+	ws.dir = filepath.Join(b.home, "ws")
+	one := sandbox2(b, "ws/dist") // a repo with the name of a build folder
+	config := func(says string) string { return "checks: {lint: echo " + says + "}\n" }
+	one.commit(".repokit.yml", config("merged-before"), "x")
+	tree := func(name string, args ...string) *box {
+		c := *b
+		c.dir = filepath.Join(b.home, "trees", name)
+		one.must("git", append([]string{"worktree", "add", "-q", c.dir}, args...)...)
+		return &c
+	}
+	tree("merged", "-b", "merged")
+	tree("merged-2", "-b", "merged-2")
+	loose := tree("detached", "--detach")
+	loose.commit(".repokit.yml", config("in-no-branch"), "x")
+	dirty := tree("dirty", "-b", "dirty")
+	dirty.write(".repokit.yml", config("not-committed"))
+	gone := tree("gone", "-b", "gone")
+	if err := os.RemoveAll(gone.dir); err != nil {
+		t.Fatal(err)
+	}
+	one.commit(".repokit.yml", config("main-now"), "x")
+
+	out := ws.must("repokit", "trust", "--repos")
+	ws.says(out, "  this folder, main\n    lint: echo main-now", "worktree "+loose.dir+"\n    lint: echo in-no-branch", "worktree "+dirty.dir+"\n    lint: echo not-committed",
+		"trees/merged, worktree ", "trees/merged-2\n    lint: echo merged-before")
+	_, code, _ := strings.Cut(out, "--approve ")
+	code, _, _ = strings.Cut(code, "\n")
+	ws.says(ws.must("repokit", "trust", "--repos", "--approve", code), "4 sets")
+	for _, r := range []*box{one, loose, dirty} {
+		r.silent(r.must("repokit", "status"), "nobody approved")
+	}
+	ws.says(ws.must("repokit", "trust", "--repos"), "in the 1 repos of "+ws.dir+", 3 folders down")
+	ws.must("mkdir", "-p", filepath.Join(b.home, "far/a/b/c"))
+	ws.must("git", "init", "-q", filepath.Join(b.home, "far/a/b/c/repo"))
+	ws.fails([]string{"no git repo in " + filepath.Join(b.home, "far") + ", 3 folders down"}, "repokit", "trust", "--repos", filepath.Join(b.home, "far"))
+}
+
 func TestChecksOnCommitAndPush(t *testing.T) {
 	b := sandbox(t)
 	b.remote()

@@ -51,7 +51,7 @@ func trustRepos(dir, code string) error {
 	}
 	var all []one
 	ids := ""
-	for _, root := range roots { // a worktree shares the approvals of its clone, and its branch is in that list
+	for _, root := range roots { // with its worktrees: they share its approvals
 		pending, bad, err := hooks.PendingOf(root, version)
 		if err != nil {
 			return fmt.Errorf("%s: %w", root, err)
@@ -60,7 +60,7 @@ func trustRepos(dir, code string) error {
 			fmt.Println("\n" + root)
 		}
 		for _, p := range pending {
-			fmt.Println("  " + strings.Join(p.Branches, ", "))
+			fmt.Println("  " + strings.Join(p.Where, ", "))
 			showCommands(p.Cfg, "    ")
 			ids += root + " " + p.ID + "\n"
 			all = append(all, one{root, p.Cfg})
@@ -73,7 +73,7 @@ func trustRepos(dir, code string) error {
 		if code != "" {
 			return errors.New("nothing waits for an approval in " + dir)
 		}
-		fmt.Printf("ok    no command waits for an approval in the %d repos of %s\n", len(roots), dir)
+		fmt.Printf("ok    no command waits for an approval in the %d repos of %s, %d folders down\n", len(roots), dir, repoDepth)
 		return nil
 	}
 	now := fmt.Sprintf("%x", sha256.Sum256([]byte(ids)))[:8]

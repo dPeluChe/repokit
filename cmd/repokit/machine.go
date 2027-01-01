@@ -176,15 +176,15 @@ func repos(args []string) error {
 	}
 	return noMore(args, func() error {
 		count := map[string]int{}
-		for _, r := range gitx.Below(dir, 3) {
+		for _, r := range gitx.Below(dir, repoDepth) {
 			state := migrate.State(r)
 			count[state]++
 			if state != "none" {
 				fmt.Printf("%-8s %s\n", state, r)
 			}
 		}
-		fmt.Printf("\n%d repokit, %d flowkit, %d with both, %d with neither (their secrets are still checked)\n",
-			count["repokit"], count["flowkit"], count["both"], count["none"])
+		fmt.Printf("\n%d repokit, %d flowkit, %d with both, %d with neither (their secrets are still checked), looking %d folders down\n",
+			count["repokit"], count["flowkit"], count["both"], count["none"], repoDepth)
 		return nil
 	})
 }

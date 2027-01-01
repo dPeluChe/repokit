@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -8,15 +9,16 @@ import (
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
-// Pending are commands of a clone that nobody approved, and the branches whose config has them.
+// Pending are commands of a clone that nobody approved, and the folders and branches whose config has them.
 type Pending struct {
-	ID       string
-	Cfg      *config.Config
-	Branches []string
+	ID    string
+	Cfg   *config.Config
+	Where []string
 }
 
-// PendingOf reads the config of the folder, of the main branch and of every local branch with work of its own: one
-// that is not checked out asks too, when somebody switches to it. bad are the ones that do not load.
+// PendingOf reads the config of the clone and its worktrees as they are on the disk, which is what a hook reads, and
+// then of the main branch and of every local branch that is not merged: those ask when somebody switches to them. A
+// merged branch that nobody has open is left out, since it only has an older config. bad are the ones that do not load.
 func PendingOf(root, version string) (all []Pending, bad []string, err error) {
 	add := func(where string, cfg *config.Config, err error) {
 		if err != nil {
@@ -31,10 +33,24 @@ func PendingOf(root, version string) (all []Pending, bad []string, err error) {
 		if i < 0 {
 			i, all = len(all), append(all, Pending{ID: id, Cfg: cfg})
 		}
-		all[i].Branches = append(all[i].Branches, where)
+		all[i].Where = append(all[i].Where, where)
 	}
-	cfg, err := config.Load(root, version)
-	add("this folder", cfg, err)
+	trees, err := gitx.Worktrees(root)
+	mine, err2 := gitx.CommonDir(root)
+	if err = errors.Join(err, err2); err != nil {
+		return nil, nil, err
+	}
+	for _, folder := range trees {
+		if common, err := gitx.CommonDir(folder); err != nil || common != mine {
+			continue
+		}
+		where := "worktree " + folder
+		if folder == root {
+			where = "this folder"
+		}
+		cfg, err := config.Load(folder, version)
+		add(where, cfg, err)
+	}
 	var refs []string
 	base := gitx.DefaultBranch(root)
 	args := []string{"for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", "refs/heads"}

@@ -39,8 +39,8 @@ This repo
                    --repos [folder] has one line for each repo in it
   status           what is active here; --json for a program
   trust            let the hooks run this clone's commands
-                   --repos [folder] shows the ones that wait in every repo of it, in any branch, for a
-                   person to read and approve in one go
+                   --repos [folder] shows the ones that wait in every repo up to 3 folders down, in its
+                   worktrees and the branches not merged yet, for a person to approve in one go
   size [lines]     files with more lines of code than the limit, or than this, in the whole repo
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file, and
                    with --strict it also fails for the ones that are only helpers

@@ -22,7 +22,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 7 | A push was stopped by a lint error in a file nobody had committed | 0.2.3 names the uncommitted files. It still checks the folder: a clean copy of the commit would have no `node_modules`. So a broken commit whose fix is not committed can pass, and that line is the warning |
 | 9 | A push that only changed config ran every check | On purpose: it proves that the commands of a new config work. For the rest there is `when` |
 | 13 | After an edit to `.repokit.yml` a push went out with no check run, and exit 0 | 0.2.4 stops the push until a person reads the commands and runs `repokit trust` |
-| 56 | Adopting repokit in a workspace was one switch, read, trust and switch back for each repo | `trust --repos` shows what waits in every repo, in any branch, and one command approves what was shown |
+| 56 | Adopting repokit in a workspace was one switch, read, trust and switch back for each repo | `trust --repos` shows what waits in every repo, in its worktrees and in the branches not merged yet, and one command approves what was shown |
 | 57 | The push of the branch that adds `.repokit.yml` stops, and an agent could only leave it there: the message did not say what to read nor where | It names the file, the folder and the command for the person |
 | 20 | A token inside a `.zip` was committed, and a database export stayed in git for weeks without a word | 0.2.7 looks inside archives, and `data-files` names each new archive, database or backup |
 | 21 | `run` gave only the total time, so nobody could tell which check was slow | 0.2.7 prints the time of each one |

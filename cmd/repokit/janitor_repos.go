@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -49,6 +48,9 @@ func (s swept) String() string {
 	return strings.Join(parts, ", ")
 }
 
+// repoDepth is how far down a repo is looked for. What prints a list says it: one further in is not in it.
+const repoDepth = 3
+
 // clonesIn are the clones under a folder, by its real path. A worktree comes with its clone, and one that git cannot
 // read does not stop the rest.
 func clonesIn(dir string) (real string, roots []string, err error) {
@@ -58,7 +60,7 @@ func clonesIn(dir string) (real string, roots []string, err error) {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return "", nil, err
 	}
-	for _, root := range gitx.Below(dir, 3) {
+	for _, root := range gitx.Below(dir, repoDepth) {
 		if _, err := gitx.CommonDir(root); err != nil {
 			fmt.Printf("note  git cannot read %s, so it is not in the list\n", root)
 		} else if gitx.MainClone(root) == root {
@@ -66,7 +68,7 @@ func clonesIn(dir string) (real string, roots []string, err error) {
 		}
 	}
 	if len(roots) == 0 {
-		return "", nil, errors.New("no git repo in " + dir)
+		return "", nil, fmt.Errorf("no git repo in %s, %d folders down", dir, repoDepth)
 	}
 	return dir, roots, nil
 }
@@ -83,7 +85,7 @@ func sweepRepos(dir string, all bool) error {
 			return fmt.Errorf("%s: %w", root, err)
 		}
 	}
-	fmt.Printf("repokit janitor  %d repos in %s\n", len(repos), dir)
+	fmt.Printf("repokit janitor  %d repos in %s, %d folders down\n", len(repos), dir, repoDepth)
 	docker := readDocker()
 	sessions := leftovers.ReadSessions(repos)
 	rows := make([]swept, len(repos))
