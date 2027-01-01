@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -197,22 +198,38 @@ func TestJanitorForgottenWorktrees(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".gitignore", "node_modules/\n", "x")
 	b.gh()
-	in := filepath.Join(b.dir, ".claude/worktrees")
-	for _, name := range []string{"known", "group/known", "lost"} {
+	in, out := filepath.Join(b.dir, ".claude/worktrees"), filepath.Join(b.home, "elsewhere")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(in), 0o755), os.Mkdir(out, 0o755), os.Symlink(out, in)); err != nil {
+		t.Fatal(err) // git writes down the real path of these worktrees
+	}
+	for _, name := range []string{"live", "lost-a", "group/live", "group/lost-b"} {
 		b.must("git", "worktree", "add", "-q", "--detach", filepath.Join(in, name))
 	}
-	b.file(".claude/worktrees/lost/node_modules/x/a.js", strings.Repeat("x", 9000))
-	if err := os.RemoveAll(filepath.Join(b.dir, ".git/worktrees/lost")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"lost-a", "lost-b"} {
+		if err := os.RemoveAll(filepath.Join(b.dir, ".git/worktrees", name)); err != nil {
+			t.Fatal(err)
+		}
 	}
+	other := sandbox2(b, "other")
+	other.commit("a.txt", "a\n", "x")
+	other.must("git", "worktree", "add", "-q", "--detach", filepath.Join(in, "foreign-live"))
+	b.must("git", "clone", "-q", b.dir, filepath.Join(in, "cloned-live"))
+	b.file(".claude/worktrees/lost-a/node_modules/x/a.js", strings.Repeat("x", 9000))
 	b.file(".claude/worktrees/hollow/.DS_Store", "x")
 	b.file(".claude/worktrees/node_modules/y/a.js", "x")
-	b.must("git", "clone", "-q", b.dir, filepath.Join(in, "cloned"))
-	out := b.must("repokit", "janitor")
-	_, rest, _ := strings.Cut(out, "git no longer knows")
-	b.says(rest, "(3)", "  .claude/worktrees/lost  written today\n", ".claude/worktrees/hollow  no file in it: `rm -rf .claude/worktrees/hollow`", ".claude/worktrees/cloned  written today, a clone of its own")
-	b.silent(rest, "known", "node_modules")
-	b.says(out, "makes again, ", "`rm -rf .claude/worktrees/node_modules`")
-	b.silent(out, "lost/node_modules")
-	b.says(b.must("repokit", "janitor", "--repos"), "agent folders ", "note  git cannot read "+filepath.Join(in, "lost"))
+
+	said := b.must("repokit", "janitor")
+	_, rest, _ := strings.Cut(said, "git no longer knows")
+	b.says(rest, "(3)", "  .claude/worktrees/lost-a  written today\n", "  .claude/worktrees/group/lost-b  written today\n",
+		".claude/worktrees/hollow  no file in it: `rm -rf .claude/worktrees/hollow`")
+	b.silent(rest, "live", "node_modules")
+	b.silent(said, "lost-a/node_modules")
+	// without the link, git lists what is inside them too
+	if err := errors.Join(os.Remove(in), os.Rename(out, in)); err != nil {
+		t.Fatal(err)
+	}
+	said = b.must("repokit", "janitor")
+	b.says(said, "`rm -rf .claude/worktrees/node_modules`", "  .claude/worktrees/lost-a  written today\n")
+	b.silent(said, "lost-a/node_modules")
+	b.says(b.must("repokit", "janitor", "--repos"), "agent folders ", "note  git cannot read "+filepath.Join(in, "lost-a"))
 }

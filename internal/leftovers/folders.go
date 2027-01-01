@@ -1,6 +1,7 @@
 package leftovers
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -27,11 +28,15 @@ func (r Repo) Builds() (out []Thing, err error) {
 			return nil, err
 		}
 		for _, d := range dirs {
-			if name, ok := strings.CutSuffix(d, "/"); ok && !inForgotten(name) && rebuilt.MatchString(filepath.Base(name)) {
+			if name, ok := strings.CutSuffix(d, "/"); ok && rebuilt.MatchString(filepath.Base(name)) {
 				all = append(all, filepath.Join(folder, name))
 			}
 		}
 	}
+	lost := r.forgotten() // their size has a list of its own
+	all = slices.DeleteFunc(all, func(dir string) bool {
+		return slices.ContainsFunc(lost, func(l string) bool { return strings.HasPrefix(dir, l+"/") })
+	})
 	for i, m := range measure(all) {
 		if name := r.name(all[i]); m.size > 0 {
 			out = append(out, Thing{Name: name, Size: m.size, Why: "written " + ago(m.last), Command: "rm -rf " + quote(name)})
@@ -49,36 +54,50 @@ func (r Repo) name(path string) string {
 	return path
 }
 
-// Where Claude Code makes its worktrees.
-const agentTrees = ".claude/worktrees"
-
-// inForgotten: git only lists what is inside one of those folders when it does not know that folder.
-func inForgotten(name string) bool {
-	rest, ok := strings.CutPrefix(name, agentTrees+"/")
-	return ok && strings.Contains(rest, "/")
-}
-
-// Forgotten are the folders of agents' worktrees that are in no list of git: nothing else would ever name them.
-func (r Repo) Forgotten() (out []Thing) {
-	var all []string
-	for _, folder := range r.folders {
-		in := filepath.Join(folder, agentTrees)
+// forgotten are the folders of agents' worktrees that no clone knows: their .git points nowhere, or there is none.
+func (r Repo) forgotten() (all []string) {
+	var look func(in string)
+	look = func(in string) {
 		entries, _ := os.ReadDir(in)
 		for _, e := range entries {
 			dir := filepath.Join(in, e.Name())
-			known := slices.ContainsFunc(r.folders, func(f string) bool { return f == dir || strings.HasPrefix(f, dir+"/") })
-			if e.IsDir() && !known && !rebuilt.MatchString(e.Name()) {
+			_, err := os.Lstat(filepath.Join(dir, ".git"))
+			switch {
+			case !e.IsDir() || rebuilt.MatchString(e.Name()) || err == nil && !lost(dir):
+			case err != nil && len(gitx.Below(dir, 2)) > 0:
+				look(dir) // a name with a slash: the worktrees are further in
+			default:
 				all = append(all, dir)
 			}
 		}
 	}
+	for _, folder := range r.folders {
+		look(filepath.Join(folder, ".claude/worktrees")) // where Claude Code makes them
+	}
+	return all
+}
+
+// lost is a worktree whose clone deleted what it knew of it. One of another clone is not.
+func lost(worktree string) bool {
+	b, err := os.ReadFile(filepath.Join(worktree, ".git"))
+	if err != nil {
+		return false // a clone has a folder there
+	}
+	to, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(worktree, to)
+	}
+	_, err = os.Stat(to)
+	return ok && errors.Is(err, fs.ErrNotExist)
+}
+
+// Forgotten are in no list of git, so nothing else would ever name them.
+func (r Repo) Forgotten() (out []Thing) {
+	all := r.forgotten()
 	for i, m := range measure(all) {
 		t := Thing{Name: r.name(all[i]), Size: m.size, Why: "written " + ago(m.last)}
-		switch _, err := gitx.CommonDir(all[i]); {
-		case m.files == 0:
+		if m.files == 0 {
 			t.Why, t.Command = "no file in it", "rm -rf "+quote(t.Name)
-		case err == nil && checkout(all[i]) == all[i]:
-			t.Why += ", a clone of its own: look for work that was not pushed"
 		}
 		out = append(out, t)
 	}

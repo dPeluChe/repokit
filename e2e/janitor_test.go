@@ -146,28 +146,39 @@ func TestJanitorClues(t *testing.T) {
 	b.says(b.must("git", "ls-remote", "--heads", "origin"), again, "refs/heads/fix/landed")
 }
 
-// The files prove it with no pull request at all, unless main had them before the branch.
+// The files prove it with no pull request at all, unless it was the branch that took them from main.
 func TestJanitorSameFiles(t *testing.T) {
 	b := sandbox(t)
 	b.commit("a.txt", "a\n", "x")
+	later := func(minutes int, args ...string) {
+		b.must("env", append([]string{fmt.Sprintf("GIT_COMMITTER_DATE=@%d +0000", time.Now().Add(time.Duration(minutes)*time.Minute).Unix()), "git", "commit", "-q"}, args...)...)
+	}
 	b.must("git", "switch", "-q", "-c", "feat/squashed")
 	b.commit("one.txt", "1\n", "one")
 	b.commit("two.txt", "2\n", "two")
-	b.must("git", "switch", "-q", "main")
-	b.must("git", "switch", "-q", "-c", "fix/undone")
+	b.must("git", "switch", "-q", "-c", "fix/undone", "main")
 	b.commit("idea.txt", "an idea\n", "idea")
 	b.must("git", "revert", "--no-edit", "HEAD")
 	b.must("git", "switch", "-q", "main")
-	b.must("git", "commit", "-q", "--allow-empty", "-m", "deploy again") // the files of fix/undone, and not its work
+	later(1, "--allow-empty", "-m", "deploy again") // the files of fix/undone, and not its work
 	b.must("git", "merge", "-q", "--squash", "feat/squashed")
-	b.must("git", "commit", "-q", "-m", "all in one")
+	later(2, "-m", "all in one")
 	landed := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
-	b.commit("later.txt", "x\n", "x")
+	b.write("later.txt", "x\n")
+	b.must("git", "add", ".")
+	later(3, "-m", "later")
+	b.must("git", "switch", "-q", "-c", "feat/covered", "feat/squashed")
+	b.commit("work.txt", "only here\n", "work")
+	b.must("git", "rm", "-q", "work.txt")
+	b.must("git", "checkout", "main", "--", ".")
+	later(4, "-m", "take main")
+	b.must("git", "switch", "-q", "main")
+	later(5, "--allow-empty", "-m", "and deploy it") // newer than that branch, with its files
 	b.must("git", "worktree", "add", "-q", "--detach", filepath.Join(b.home, "copy"), "feat/squashed")
 	b.untouched(filepath.Join(b.home, "copy"))
 	b.gh()
 	b.says(b.must("repokit", "janitor", "--apply"), "main branch (2)", "feat/squashed  the same files as "+landed[:8]+" in main",
-		"copy  the same files as "+landed[:8], "fix/undone  commits that are not in main: 2", "Deleted branches: 1.")
+		"copy  the same files as "+landed[:8], "fix/undone  commits that are not in main: 2", "feat/covered  commits that are not in main: 4", "Deleted branches: 1.")
 }
 
 func TestJanitorWithoutGitHub(t *testing.T) {

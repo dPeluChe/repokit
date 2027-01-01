@@ -63,7 +63,7 @@ type clone struct {
 	bases            map[string]int
 	landed           []pull // merged into main, with their commits here
 	titles           func() map[string]string
-	trees            func() map[string][]string // the commits of main by their files
+	trees            func() map[string][]landing // the commits of main by their files
 }
 
 // Read changes nothing, not even the index of a worktree.

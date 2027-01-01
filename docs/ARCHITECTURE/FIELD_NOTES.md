@@ -96,7 +96,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 53 | A branch whose work went in through several other pull requests looked as if nothing had landed | 0.2.11 says how many of its titles are in the main branch. It stays in Decide: a title proves nothing |
 | 54 | Nothing looked at the merged branches left on GitHub | 0.2.11 lists them with the command. `--apply` still deletes only in the clone |
 | #58 | In a workspace of five repos, `janitor` saw the branches and none of the disk: 2.9 GB in one build folder, 741 MB in Docker, 558 MB in the temporary folder of an agent | It lists the three with their size and the command, and `--repos` adds up a workspace. A volume with a hash for a name comes from a container with no named volume, and it says which one |
-| Report | A squash or a rebased copy of a branch was in the main branch, and `janitor` said "commits in no PR and not in main" | It compares the files of the branch with the ones of each commit in the main branch. When that commit is older than the branch it proves nothing: the branch only went back to it |
+| Report | A squash or a rebased copy of a branch was in the main branch, and `janitor` said "commits in no PR and not in main" | It compares the files of the branch with the ones of each commit in the main branch. When that commit is older than the branch it proves nothing: it was the branch that took the files of main. In 423 branches of real repos, none was older |
 | 60 | Folders in `.claude/worktrees` that git had forgotten were in no list | It lists them with their size. Only an empty one comes with the command: git cannot tell what was changed in the others |
 
 ## doctor, update, help and feedback
