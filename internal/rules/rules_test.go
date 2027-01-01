@@ -14,12 +14,23 @@ func TestCodeLines(t *testing.T) {
 		text string
 		want int
 	}{
-		"a.ts":       {"// one\nconst a = 1\n\n/* two\n three */\nconst b = 2 // c\n/** x */\n", 2},
-		"a.py":       {"\"\"\"doc\nmore\n\"\"\"\n# c\nx = 1\n'''one'''\n", 1},
-		"a.sql":      {"-- c\nselect 1;\n/* x */\n", 1},
-		"a.sh":       {"#!/bin/sh\n# c\necho // x\n", 1},
-		"Dockerfile": {"# c\nFROM x\n", 1},
-		"a.html":     {"<!-- a\n b -->\n<p></p>\n", 1},
+		"a.ts":                {"// one\nconst a = 1\n\n/* two\n three */\nconst b = 2 // c\n/** x */\n", 2},
+		"a.py":                {"\"\"\"doc\nmore\n\"\"\"\n# c\nx = 1\n'''one'''\n", 1},
+		"a.sql":               {"-- c\nselect 1;\n/* x */\n", 1},
+		"a.sh":                {"#!/bin/sh\n# c\necho // x\n", 1},
+		"Dockerfile":          {"# c\nFROM x\n", 1},
+		"api/Dockerfile.prod": {"# c\nFROM x\n", 1},
+		"api.Dockerfile":      {"# c\nFROM x\n", 1},
+		"Containerfile":       {"# c\nFROM x\n", 1},
+		"Makefile.local":      {"# c\nall:\n", 1},
+		"scripts/deploy":      {"#!/usr/bin/env bash\n# c\nls\n", 1},
+		"scripts/serve":       {"#!/usr/bin/env node\n// c\n/* d\ne */\n#x()\nrun()\n", 2},
+		"scripts/load":        {"#!/usr/bin/env python3\n\"\"\"a\nb\"\"\"\n# c\nrun()\n", 1},
+		".gitignore":          {"# c\ndist\n", 1},
+		"Jenkinsfile":         {"// c\n# d\n", 1},
+		"main.tf":             {"# c\n// d\nx = 1\n", 1},
+		"src/dockerfile.ts":   {"// c\n// d\n#x = 1\n", 1},
+		"a.html":              {"<!-- a\n b -->\n<p></p>\n", 1},
 	} {
 		if got := codeLines(file, c.text); got != c.want {
 			t.Errorf("%s: %d, want %d", file, got, c.want)

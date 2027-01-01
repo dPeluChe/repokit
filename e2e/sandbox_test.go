@@ -42,6 +42,11 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o755); err != nil {
 		panic(err)
 	}
+	if coverDir != "" { // the first run writes what all share: two first runs at once fight over that file
+		if out, err := exec.Command(filepath.Join(dir, "repokit"), "version").CombinedOutput(); err != nil {
+			panic(string(out))
+		}
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
