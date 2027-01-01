@@ -187,6 +187,7 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	out += "\n" // RunWith takes the last line breaks, and they can be of the last file
 	blobs := map[string]string{}
 	for _, spec := range specs {
 		header, rest, _ := strings.Cut(out, "\n")
@@ -199,7 +200,7 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 		if err != nil {
 			continue // "<name with spaces> missing"
 		}
-		size = min(size, len(out))
+		out += strings.Repeat("\n", max(0, size-len(out)))
 		blobs[spec] = out[:size]
 		out = strings.TrimPrefix(out[size:], "\n")
 	}

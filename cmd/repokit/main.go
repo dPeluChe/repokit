@@ -39,6 +39,8 @@ This repo
                    --repos [folder] has one line for each repo in it
   status           what is active here; --json for a program
   trust            let the hooks run this clone's commands
+                   --repos [folder] shows the ones that wait in every repo of it, in any branch, for a
+                   person to read and approve in one go
   size [lines]     files with more lines of code than the limit, or than this, in the whole repo
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file, and
                    with --strict it also fails for the ones that are only helpers
@@ -148,6 +150,21 @@ func run(args []string) error {
 				dir, args = args[0], args[1:]
 			}
 			return noMore(args, func() error { return sweepRepos(dir, all) })
+		}
+	case "trust":
+		if flag("--repos") {
+			dir, code := ".", ""
+			if i := slices.Index(args, "--approve"); i >= 0 {
+				if i+1 == len(args) {
+					return errors.New("--approve needs the code that `repokit trust --repos` prints")
+				}
+				code = args[i+1]
+				args = slices.Delete(args, i, i+2)
+			}
+			if len(args) > 0 {
+				dir, args = args[0], args[1:]
+			}
+			return noMore(args, func() error { return trustRepos(dir, code) })
 		}
 	case "skills":
 		update := flag("--update")

@@ -39,33 +39,62 @@ func TestDoctorLintTakesOutWhatTheLintCompiled(t *testing.T) {
 
 func TestChecksWaitForDoctorLint(t *testing.T) {
 	b := sandbox(t)
-	log := filepath.Join(b.home, "log")
+	at := func(name string) string { return filepath.Join(b.home, name) }
+	start := func(name, command string) (out chan string) {
+		out = make(chan string, 1)
+		go func() {
+			_, _ = b.run("sh", "-c", "repokit "+command+" > "+at(name)+" 2>&1")
+			text, _ := os.ReadFile(at(name))
+			out <- string(text)
+		}()
+		return out
+	}
+	// the one that holds the folder ends when the other one has said that it waits: a loaded machine changes nothing
+	held := func(name string) string {
+		return "echo in >> " + at(name) + "; for i in $(seq 400); do [ -f " + at(name+"-go") + " ] && break; sleep 0.05; done"
+	}
+	release := func(name string) {
+		if err := os.WriteFile(at(name+"-go"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	b.commit("a.go", "package a\n", "x")
 	// the lint calls repokit, which must not wait for the doctor that started it
-	b.commit(".repokit.yml", "checks:\n  lint: echo planted >> "+log+"; sleep 1; repokit run fmt; gofmt -l .\n  fmt: \"true\"\n  look: '! ls | grep probe'\npush: []\n", "x")
-	first := make(chan string)
-	go func() {
-		out, _ := b.run("repokit", "doctor", "--lint")
-		first <- out
-	}()
-	waitFor(t, log, "planted")
-	b.says(b.must("repokit", "run", "look"), "wait look  `repokit doctor --lint` has broken files in this folder", "repokit ok: look")
-	b.silent(<-first, "wait ")
+	b.commit(".repokit.yml", "checks:\n  lint: "+held("planted")+"; repokit run fmt; gofmt -l .\n  fmt: \"true\"\n  look: '! ls | grep probe'\npush: []\n", "x")
+	doctor := start("doctor", "doctor --lint")
+	waitFor(t, at("planted"), "in")
+	look := start("look", "run look")
+	waitFor(t, at("look"), "wait look  `repokit doctor --lint` has broken files in this folder")
+	release("planted")
+	b.says(<-look, "repokit ok: look")
+	b.silent(<-doctor, "wait ")
 
 	// and the doctor waits for the checks, which can run side by side
-	if err := os.Remove(log); err != nil {
-		t.Fatal(err)
-	}
-	b.write(".repokit.yml", "checks:\n  lint: gofmt -l .\n  slow: echo in >> "+log+"; sleep 1\n  fast: \"true\"\npush: []\n")
-	go func() {
-		out, _ := b.run("repokit", "run", "slow")
-		first <- out
-	}()
-	waitFor(t, log, "in")
+	b.write(".repokit.yml", "checks:\n  lint: gofmt -l .\n  slow: "+held("reading")+"\n  fast: \"true\"\npush: []\n")
+	slow := start("slow", "run slow")
+	waitFor(t, at("reading"), "in")
 	b.silent(b.must("repokit", "run", "fast"), "wait ")
-	out, _ := b.run("repokit", "doctor", "--lint")
-	b.says(out, "wait doctor  a check is reading this folder", "its turn came after")
-	b.says(<-first, "repokit ok: slow")
+	doctor = start("doctor-2", "doctor --lint")
+	waitFor(t, at("doctor-2"), "wait doctor  a check is reading this folder")
+	release("reading")
+	b.says(<-doctor, "its turn came after")
+	b.says(<-slow, "repokit ok: slow")
+}
+
+// A compiler is no lint, and a repo that has one is not without a check.
+func TestDoctorLintNamesTheTypecheck(t *testing.T) {
+	b := sandbox(t)
+	b.commit("src/a.js", "let a = 1\n", "x")
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	const lint = "checks:\n  lint: \"! grep -lE '= ;|debugger' src/*.js\"\n"
+	b.commit(".repokit.yml", lint+"  typecheck: \"! grep -l '= ;' src/*.ts\"\n", "x")
+	out := b.fails([]string{"ok    .js", "FAIL  .ts", "NOT linted", "`typecheck` does read them"}, "repokit", "doctor", "--lint")
+	b.silent(out, "lint-<something>", "named none of them")
+	b.write(".repokit.yml", lint+"  typecheck: ls src\n  test: \"! grep -l '= ;' src/*.ts\"\n")
+	b.fails([]string{"FAIL  .ts", "lint-<something>"}, "repokit", "doctor", "--lint")
+	if out := b.must("git", "status", "--porcelain"); out != " M .repokit.yml\n" {
+		t.Errorf("left behind: %s", out)
+	}
 }
 
 func TestDoctorLintStrict(t *testing.T) {
