@@ -20,7 +20,7 @@
 - [ ] **`pytest` con `--tb=line` o `no`**: con el primero el agente lee lugares sin el nombre de la prueba; con el segundo, el final de la salida. Con `native`, una nota de la excepción puede quedar como motivo. Y un mensaje de error con un letrero `====` del ancho exacto de `pytest` corta la lista de fallas. Los demás formatos dan prueba, lugar y motivo. `added: 2026-12-31`
 - [ ] **Go 1.27 deja fuera macOS 12**, y repokit se actualiza solo: por eso se compila con 1.26, que recibe parches hasta que salga 1.28 (febrero de 2027). Antes de esa fecha, decidir si se suelta macOS 12 o si `update` avisa y no instala ahí. `added: 2026-12-31`
 - [ ] **`swallowed-errors` en Rust lee texto, no código**: ve un `.ok();` dentro de una cadena o de un comentario de bloque, y solo deja fuera las pruebas internas si `#[cfg(test)]` empieza la línea. Sin caso real todavía. `added: 2027-01-01`
-- [ ] **`swallowed-errors` en Rust, forma rara**: `Client::send(&client, request).ok();` no se ve. `added: 2027-01-01`
+- [ ] **`swallowed-errors` en Rust, formas raras**: no se ven `Client::send(&client, request).ok();`, un cliente detrás de `or`, `or_else`, `map`, `and_then`, `into_inner` o `(*client)`, ni argumentos con más de tres paréntesis anidados. `added: 2027-01-01`
 - [ ] **Una rama puede agregar `elsewhere` y el enlace roto a la vez** sin que nadie lo note. Ver si conviene una nota, como la de una entrada nueva en `allow`. `added: 2027-01-01`
 - [ ] **`--json` en `docs`, `orphans` y `size`**: `gate` y `status` ya lo tienen. Cuando alguien lo necesite en un CI. `added: 2027-01-01`
 - [ ] **`ci-hardening` no mira todo**: no lee `run:` con texto de un PR (`${{ github.event.pull_request.title }}`), ni `secrets: inherit`. Sin caso real todavía. `added: 2027-01-01`
