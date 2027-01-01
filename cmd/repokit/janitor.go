@@ -68,7 +68,7 @@ func showBranches(r janitor.Report, all bool) {
 		report.List(os.Stdout, folders, len(folders))
 	}
 	if len(r.Remote) > 0 {
-		group("Left on GitHub, and their PR is merged. repokit never deletes them: a person runs or approves these", len(r.Remote), r.Remote, all)
+		group("Left on GitHub, and their work is in the main branch. repokit never deletes them: a person runs or approves these", len(r.Remote), r.Remote, all)
 	}
 }
 
@@ -98,15 +98,15 @@ func line(i janitor.Item) string {
 
 // left is what a repo has outside git.
 type left struct {
-	own, maybe, builds, sessions []leftovers.Thing
-	causes                       []string
+	own, maybe, builds, sessions, forgotten []leftovers.Thing
+	causes                                  []string
 }
 
 func look(r leftovers.Repo, d *leftovers.Docker, s leftovers.Sessions) (l left, err error) {
 	if d != nil {
 		l.own, l.maybe, l.causes = d.Of(r)
 	}
-	l.sessions = s.Of(r)
+	l.sessions, l.forgotten = s.Of(r), r.Forgotten()
 	l.builds, err = r.Builds()
 	return l, err
 }
@@ -124,11 +124,12 @@ func (l left) show(all bool) bool {
 	things("Docker of this repo, stopped. repokit never deletes it: a person runs or approves each one", l.own, all)
 	things("Docker that looks like it is of this repo, and nothing proves it: look before you delete, since a volume does not come back", l.maybe, all)
 	things("Folders that a build or an install makes again", l.builds, all)
+	things("Worktrees of agents that git no longer knows, so it cannot tell what was changed in them: look before you delete", l.forgotten, all)
 	things("Temporary folders of agents", l.sessions, all)
 	for _, c := range l.causes {
 		fmt.Println("\nnote  " + c)
 	}
-	return len(l.own)+len(l.maybe)+len(l.builds)+len(l.sessions) > 0
+	return len(l.own)+len(l.maybe)+len(l.builds)+len(l.sessions)+len(l.forgotten) > 0
 }
 
 func things(title string, some []leftovers.Thing, all bool) {

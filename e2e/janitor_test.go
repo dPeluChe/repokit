@@ -141,9 +141,65 @@ func TestJanitorClues(t *testing.T) {
 	out := b.must("repokit", "janitor", "--apply")
 	b.says(out, "feat/split  commits in no PR and not in main: 4. Their titles that are in main: 3 of 4 (#21, #22),",
 		"fix/alone  commits in no PR and not in main: 1, last commit",
-		"a person runs or approves these (1)", "git push origin --delete 'fix/landed'  # PR #1 merged", "Deleted branches: 1.")
+		"a person runs or approves these (1)", "git push origin --delete 'fix/landed'  # PR #1 merged; it was at "+landed[:8], "Deleted branches: 1.")
 	b.silent(out, "--delete 'fix/again'", "--delete 'fix/open'", "--delete 'prod'")
 	b.says(b.must("git", "ls-remote", "--heads", "origin"), again, "refs/heads/fix/landed")
+}
+
+// The files prove it with no pull request at all, unless it was the branch that took them from main.
+func TestJanitorSameFiles(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "x")
+	later := func(minutes int, args ...string) {
+		b.must("env", append([]string{fmt.Sprintf("GIT_COMMITTER_DATE=@%d +0000", time.Now().Add(time.Duration(minutes)*time.Minute).Unix()), "git", "commit", "-q"}, args...)...)
+	}
+	b.must("git", "switch", "-q", "-c", "feat/squashed")
+	b.commit("one.txt", "1\n", "one")
+	b.commit("two.txt", "2\n", "two")
+	b.must("git", "switch", "-q", "-c", "fix/undone", "main")
+	b.commit("idea.txt", "an idea\n", "idea")
+	b.must("git", "revert", "--no-edit", "HEAD")
+	b.must("git", "switch", "-q", "main")
+	later(1, "--allow-empty", "-m", "deploy again") // the files of fix/undone, and not its work
+	b.must("git", "merge", "-q", "--squash", "feat/squashed")
+	later(2, "-m", "all in one")
+	landed := strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))
+	b.write("later.txt", "x\n")
+	b.must("git", "add", ".")
+	later(3, "-m", "later")
+	b.must("git", "switch", "-q", "-c", "feat/covered", "feat/squashed")
+	b.commit("work.txt", "only here\n", "work")
+	b.must("git", "rm", "-q", "work.txt")
+	b.must("git", "checkout", "main", "--", ".")
+	later(4, "-m", "take main")
+	b.must("git", "switch", "-q", "main")
+	later(5, "--amend", "--no-edit") // the same files, and now newer than that branch
+	b.must("git", "worktree", "add", "-q", "--detach", filepath.Join(b.home, "copy"), "feat/squashed")
+	b.untouched(filepath.Join(b.home, "copy"))
+	b.gh()
+	b.says(b.must("repokit", "janitor", "--apply"), "main branch (2)", "feat/squashed  the same files as "+landed[:8]+" in main",
+		"copy  the same files as "+landed[:8], "fix/undone  commits that are not in main: 2",
+		"feat/covered  the same files as ", "and its commits also changed files that it has again as they were: 1, such as work.txt", "Deleted branches: 1.")
+}
+
+// A repo that works with no pull requests has branches left on GitHub too.
+func TestJanitorRemoteWithNoPulls(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "x")
+	b.remote()
+	b.must("git", "push", "-q", "origin", "main")
+	b.branch("feat/direct")
+	b.must("git", "merge", "-q", "--squash", "feat/direct")
+	b.must("env", fmt.Sprintf("GIT_COMMITTER_DATE=@%d +0000", time.Now().Add(time.Minute).Unix()), "git", "commit", "-q", "-m", "direct")
+	b.must("git", "branch", "feat/started") // equal to main, and somebody can be about to work there
+	b.must("git", "push", "-q", "origin", "main", "feat/direct", "feat/started")
+	const left = "git push origin --delete 'feat/direct'  # the same files as "
+	b.gh("")
+	out := b.must("repokit", "janitor")
+	b.says(out, "their work is in the main branch", left)
+	b.silent(out, "--delete 'feat/started'")
+	b.gh()
+	b.silent(b.must("repokit", "janitor"), left)
 }
 
 func TestJanitorWithoutGitHub(t *testing.T) {

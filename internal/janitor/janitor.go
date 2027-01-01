@@ -63,6 +63,7 @@ type clone struct {
 	bases            map[string]int
 	landed           []pull // merged into main, with their commits here
 	titles           func() map[string]string
+	trees            func() map[string][]landing // the commits of main by their files
 }
 
 // Read changes nothing, not even the index of a worktree.
@@ -78,7 +79,7 @@ func Read(root string) (r Report, err error) {
 		return r, errors.New("no main or master branch to compare with")
 	}
 	c.main = strings.TrimPrefix(c.base, "origin/")
-	c.titles = sync.OnceValue(c.readTitles)
+	c.titles, c.trees = sync.OnceValue(c.readTitles), sync.OnceValue(c.readTrees)
 	r.Base = c.base
 	trees, err := worktrees(root)
 	if err != nil {
@@ -189,6 +190,17 @@ func (c clone) judge(i Item) Item {
 	}
 	if n := c.carried(i.SHA); n > 0 {
 		return i.as(Done, "PR #%d has its commits, and is merged", n)
+	}
+	if same := c.sameFiles(i.SHA); same != "" {
+		same = fmt.Sprintf("the same files as %s in %s", same[:min(len(same), 8)], c.main)
+		lost, err := c.undone(i.SHA)
+		switch {
+		case err != nil:
+			return i.as(Decide, "%s, and its commits could not be read", same)
+		case len(lost) > 0:
+			return i.as(Decide, "%s, and its commits also changed files that it has again as they were: %d, such as %s", same, len(lost), lost[0])
+		}
+		return i.as(Done, "%s", same)
 	}
 	for _, p := range prs {
 		switch {

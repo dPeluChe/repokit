@@ -57,12 +57,19 @@ last one that person writes. Teammates on other machines use the issues of the r
 
 **Janitor deletes only what it can prove.** A branch merged with a squash looks unmerged to git, so branches
 pile up by the hundred, and the guard stops an agent that tries `git branch -D`. `repokit janitor` asks GitHub:
-a branch is done when its commits are in the main branch, or in the last commit of a pull request that was merged
-into it. Without an answer from GitHub only the first counts. Every doubt goes to the person, with its reason. `--apply` deletes only those branches, only in this
-clone, and first writes the line that brings each one back. A worktree it only names, because its folder can
-hold files that git does not have. The branches left on GitHub it only names too, with the same proof: they are
-not of this clone alone. It does not call one done while git is in the middle of a rebase or a
-bisect there, or while it holds changes that `git status` does not show.
+a branch is done when its commits are in the main branch, or in the last commit of a pull request that was
+merged into it. Without an answer from GitHub the second does not count. Every doubt goes to the person, with
+its reason. `--apply` deletes only those branches, only in this clone, and first writes the line that brings
+each one back. A worktree it only names, because its folder can hold files that git does not have. The branches
+left on GitHub it only names too, with the same proof: they are not of this clone alone. It does not call one
+done while git is in the middle of a rebase or a bisect there, or while it holds changes that `git status` does
+not show.
+
+**The same files prove how a branch ended, not what it went through.** A branch is also done when a newer commit of the
+main branch has exactly its files, and no file that it changed is back as it was before. What its own commits replaced on
+the way goes with it, as in any squash. That includes work it wrote and then covered with the version of somebody else,
+when that version reached the main branch later: from the files alone nobody can tell it from a second draft. We accept
+it because the branch itself chose its last version, and the line that brings it back is written first.
 
 **What is outside git, janitor only lists.** A volume has no undo, so each one comes with its command and a person runs it.
 Docker belongs to a repo when compose started it from a folder of the clone or of its worktrees. The same name from another

@@ -52,6 +52,7 @@ func TestJudge(t *testing.T) {
 		"no PR":                          {"work", second, "2", known, nil, Decide, "commits in no PR"},
 	} {
 		cl := clone{root: root, base: "main", main: "main", prs: c.prs, bases: c.bases, titles: func() map[string]string { return nil }}
+		cl.trees = cl.readTrees
 		got := cl.judge(Item{Branch: c.branch, SHA: c.sha, ahead: c.ahead})
 		if got.Fate != c.want || !strings.Contains(got.Why, c.why) {
 			t.Errorf("%s: %v %q, want %v %q", name, got.Fate, got.Why, c.want, c.why)

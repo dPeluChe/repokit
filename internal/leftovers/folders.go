@@ -1,6 +1,7 @@
 package leftovers
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -32,17 +33,99 @@ func (r Repo) Builds() (out []Thing, err error) {
 			}
 		}
 	}
+	lost := r.forgotten() // their size has a list of its own
+	all = slices.DeleteFunc(all, func(dir string) bool {
+		return holdsWork(dir) || slices.ContainsFunc(lost, func(l string) bool { return strings.HasPrefix(dir, l+"/") })
+	})
 	for i, m := range measure(all) {
-		name := all[i]
-		if rel, err := filepath.Rel(r.Root, name); err == nil && filepath.IsLocal(rel) {
-			name = rel
-		}
-		if m.size > 0 {
+		if name := r.name(all[i]); m.size > 0 {
 			out = append(out, Thing{Name: name, Size: m.size, Why: "written " + ago(m.last), Command: "rm -rf " + quote(name)})
 		}
 	}
 	slices.SortStableFunc(out, bySize)
 	return out, nil
+}
+
+// name is short for what is inside the clone.
+func (r Repo) name(path string) string {
+	if rel, err := filepath.Rel(r.Root, path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return path
+}
+
+// holdsWork is true when a worktree, of any clone, is in a folder with the name of a build. A clone further in is a
+// dependency that Swift downloads, except where agents work.
+func holdsWork(dir string) bool {
+	return slices.ContainsFunc(checkouts(dir), func(c string) bool {
+		info, err := os.Lstat(filepath.Join(c, ".git"))
+		return c == dir || err != nil || !info.IsDir() || strings.Contains(dir, "/"+agentTrees+"/")
+	})
+}
+
+const agentTrees = ".claude/worktrees" // where Claude Code makes them
+
+// forgotten are the folders of agents' worktrees that no clone knows: their .git points nowhere, or there is none.
+func (r Repo) forgotten() (all []string) {
+	for _, folder := range r.folders {
+		in := filepath.Join(folder, agentTrees)
+		entries, _ := os.ReadDir(in)
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			dir := filepath.Join(in, e.Name())
+			inside := checkouts(dir)
+			if len(inside) == 0 && !rebuilt.MatchString(e.Name()) {
+				all = append(all, dir)
+			}
+			all = append(all, slices.DeleteFunc(inside, func(d string) bool { return !lost(d) })...)
+		}
+	}
+	return all
+}
+
+// checkouts are the folders with a .git, at any depth: a name with slashes puts the worktree further in.
+func checkouts(folder string) (all []string) {
+	_ = filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil //nolint:nilerr // what cannot be read is in no list
+		}
+		if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
+			all = append(all, p)
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return all
+}
+
+// lost is a worktree whose clone deleted what it knew of it. One of another clone is not.
+func lost(worktree string) bool {
+	b, err := os.ReadFile(filepath.Join(worktree, ".git"))
+	if err != nil {
+		return false // a clone has a folder there
+	}
+	to, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(worktree, to)
+	}
+	_, err = os.Stat(to)
+	return ok && errors.Is(err, fs.ErrNotExist)
+}
+
+// Forgotten are in no list of git, so nothing else would ever name them.
+func (r Repo) Forgotten() (out []Thing) {
+	all := r.forgotten()
+	for i, m := range measure(all) {
+		t := Thing{Name: r.name(all[i]), Size: m.size, Why: "written " + ago(m.last)}
+		if m.files == 0 {
+			t.Why, t.Command = "no file in it", "rm -rf "+quote(t.Name)
+		}
+		out = append(out, t)
+	}
+	slices.SortStableFunc(out, bySize)
+	return out
 }
 
 var plain = regexp.MustCompile(`^[\w./@+-]+$`)
@@ -58,8 +141,9 @@ func quote(s string) string {
 }
 
 type weight struct {
-	size int64
-	last time.Time
+	size  int64
+	files int // what the Finder writes on its own is not one
+	last  time.Time
 }
 
 // measure weighs several folders at once, as du does: blocks on the disk, and a file with two names once.
@@ -87,6 +171,9 @@ func weigh(folder string) (w weight) {
 		info, err := d.Info()
 		if err != nil {
 			return nil //nolint:nilerr // it went away in the middle
+		}
+		if !d.IsDir() && d.Name() != ".DS_Store" {
+			w.files++
 		}
 		if info.ModTime().After(w.last) {
 			w.last = info.ModTime()

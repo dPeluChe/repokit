@@ -3,6 +3,9 @@
 ## Unreleased
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing
+- `repokit janitor` knows that the work of a branch is in the main branch when a commit there has the same files, also without a pull request or without GitHub. `--apply` deletes those too, and writes the line that brings each one back. A branch with a file back as it was before stays for you to decide, with the name of the file
+- `repokit janitor` lists the folders in `.claude/worktrees` that git no longer knows, with their size. One of them made `repokit janitor --repos` fail for the whole workspace
+- `repokit janitor` no longer takes for a build folder a worktree whose name is `dist`, `target` or another one of those. It gave `rm -rf` for it
 
 ## 0.2.13 (2027-01-01)
 
