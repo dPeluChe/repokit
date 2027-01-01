@@ -13,7 +13,10 @@ The rules for the code of repokit. What belongs here and what does not is in [AG
 - A parser change in `internal/report` comes with real output of that tool in `testdata/`.
 - The guard and the secret scan say what they blocked and what to do instead, and never print
   the secret.
-- Comments say why, at most three lines. Files under 500 lines of code. English everywhere
+- Files under 500 lines of code, and split one by responsibility before it passes 400: `repokit size 400` lists them.
+- What the e2e tests reach: `GOCOVERDIR=<folder> go test ./e2e`, then `go tool covdata percent -i=<folder>`. The numbers of
+  `go test -cover ./internal/...` leave out what the real binary runs.
+- Comments say why, at most three lines. English everywhere
   except `docs/TASK_TODO.md` and `docs/TASK_COMPLETED/`, in the owner's language. No em dashes.
 - No personal identity, client names or secrets: this repo is public.
 - User-facing changes add a line to `CHANGELOG.md`. A release is a `vX.Y.Z` tag on `main` with

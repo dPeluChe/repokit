@@ -21,3 +21,5 @@
 - [ ] **Go 1.27 deja fuera macOS 12**, y repokit se actualiza solo: por eso se compila con 1.26, que recibe parches hasta que salga 1.28 (febrero de 2027). Antes de esa fecha, decidir si se suelta macOS 12 o si `update` avisa y no instala ahí. `added: 2026-12-31`
 - [ ] **`swallowed-errors` en Rust lee texto, no código**: ve un `.ok();` dentro de una cadena o de un comentario de bloque, y solo deja fuera las pruebas internas si `#[cfg(test)]` empieza la línea. Sin caso real todavía. `added: 2027-01-01`
 - [ ] **Una rama puede agregar `elsewhere` y el enlace roto a la vez** sin que nadie lo note. Ver si conviene una nota, como la de una entrada nueva en `allow`. `added: 2027-01-01`
+- [ ] **`--json` en `docs`, `orphans` y `size`**: `gate` y `status` ya lo tienen. Cuando alguien lo necesite en un CI. `added: 2027-01-01`
+- [ ] **`ci-hardening` no mira todo**: no lee `run:` con texto de un PR (`${{ github.event.pull_request.title }}`), ni `secrets: inherit`. Sin caso real todavía. `added: 2027-01-01`
