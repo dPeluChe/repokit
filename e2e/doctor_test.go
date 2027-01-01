@@ -101,10 +101,18 @@ func TestDoctorLintNamesTheTypecheck(t *testing.T) {
 func TestDoctorLintNamesWhatIsOnlyInPublic(t *testing.T) {
 	b := sandbox(t)
 	b.commit("public/widget/v1.js", "let a = 1\n", "x")
-	b.commit("public/lib.min.js", "let a = 1\n", "x")
+	for _, f := range []string{"lib.min.js", "dist/bundle.js", "generated/client.js", ".hidden/x.js", "types.d.ts", "foo.test.js", "foo.spec.jsx", "tool.config.mjs"} {
+		b.write("public/"+f, "let a = 1\n")
+	}
+	b.must("git", "add", "-f", ".")
+	b.must("git", "commit", "-q", "-m", "x")
 	b.commit(".repokit.yml", "checks: {lint: \"! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
 	const note = "note  .js        not tried: 1 files in public/, such as public/widget/v1.js"
-	b.says(b.must("repokit", "doctor", "--lint"), note, "nothing to prove")
+	out := b.must("repokit", "doctor", "--lint")
+	b.says(out, note, "nothing to prove")
+	if n := strings.Count(out, "not tried"); n != 1 {
+		t.Errorf("%d notes:\n%s", n, out)
+	}
 	b.commit("src/a.ts", "let a = 1\n", "x")
 	b.says(b.must("repokit", "doctor", "--lint"), note, "ok    .ts")
 	b.commit("src/b.js", "let a = 1\n", "x")

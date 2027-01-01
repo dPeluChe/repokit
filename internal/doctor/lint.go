@@ -181,9 +181,9 @@ var public = regexp.MustCompile(`(^|/)public/`)
 func untried(files []string, tried []plant) map[string][]string {
 	left := map[string][]string{}
 	for _, f := range files {
-		ext := path.Ext(f)
-		if public.MatchString(f) && !strings.Contains(f, ".min.") && !tree.Borrowed(f) &&
-			slices.ContainsFunc(languages, func(l language) bool { return l.files.MatchString(f) }) &&
+		ext, inside := path.Ext(f), public.ReplaceAllString(f, "$1") // what would be skipped anywhere else is no news here
+		if inside != f && !tree.Borrowed(f) &&
+			slices.ContainsFunc(languages, func(l language) bool { return l.files.MatchString(f) && !l.skip.MatchString(inside) }) &&
 			!slices.ContainsFunc(tried, func(p plant) bool { return p.ext == ext }) {
 			left[ext] = append(left[ext], f)
 		}
