@@ -19,6 +19,7 @@ the part of the command you are about to change.
 | `internal/agent/` | The hook of Claude Code and Codex: its format, its install and the guard |
 | `internal/session/` | What an agent is told when a session starts and when a turn ends |
 | `internal/janitor/` | Local branches and worktrees: what deleting each one would lose |
+| `internal/leftovers/` | What the work on a repo leaves outside git: Docker, build folders, temporary folders of agents. It never deletes |
 | `internal/detect/`, `internal/migrate/` | Propose a config; take flowkit out |
 | `internal/config/`, `internal/gitx/` | Read `.repokit.yml`; talk to git |
 | `internal/doctor/`, `internal/update/` | Prove the hooks work; update the binary |

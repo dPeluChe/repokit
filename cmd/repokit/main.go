@@ -33,8 +33,10 @@ This repo
                    --all reads the whole repo and not a branch, and blocks nothing; --json for a program
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
-  janitor [--all]  local branches and extra worktrees: which ones are already in the main branch,
-                   which ones could lose work. --apply deletes the first branches
+  janitor [--all]  what this repo leaves on the machine: branches and worktrees, and which ones are already
+                   in the main branch; its Docker, build folders and temporary folders of agents, with their
+                   size. --apply deletes those branches and nothing else.
+                   --repos [folder] has one line for each repo in it
   status           what is active here; --json for a program
   trust            let the hooks run this clone's commands
   size [lines]     files with more lines of code than the limit, or than this, in the whole repo
@@ -139,6 +141,14 @@ func run(args []string) error {
 		return noMore(args, func() error { return selfUpdate(background) })
 	case "repos":
 		return repos(args)
+	case "janitor":
+		if flag("--repos") {
+			all, dir := flag("--all"), "."
+			if len(args) > 0 {
+				dir, args = args[0], args[1:]
+			}
+			return noMore(args, func() error { return sweepRepos(dir, all) })
+		}
 	case "skills":
 		update := flag("--update")
 		return noMore(args, func() error { return checkSkills(update) })
@@ -193,7 +203,7 @@ func run(args []string) error {
 		return noMore(args, func() error { return orphans(root, all) })
 	case "janitor":
 		all, apply := flag("--all"), flag("--apply")
-		return noMore(args, func() error { return clearBranches(root, all, apply) })
+		return noMore(args, func() error { return sweep(root, all, apply) })
 	case "init":
 		return noMore(args, func() error { return initRepo(root) })
 	case "trust":
