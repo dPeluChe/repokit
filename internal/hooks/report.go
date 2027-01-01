@@ -10,7 +10,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/tree"
 )
 
-// Report is the gate as data, for `--json`. A nil one takes everything and keeps nothing.
+// Report is the gate as data, for `--json`.
 type Report struct {
 	Version string          `json:"version"`
 	Base    string          `json:"base,omitempty"`
@@ -27,48 +27,37 @@ type Finding struct {
 	Lines  []string `json:"lines,omitempty"`
 }
 
+func (h Hook) newReport() *Report {
+	return &Report{Version: h.Version, Rules: []Finding{}, Checks: []runner.Result{}}
+}
+
 func (r *Report) add(rule, status, why string, lines []string) {
-	if r != nil {
+	if r != nil { // a commit and a push make none
 		r.Rules = append(r.Rules, Finding{rule, status, why, lines})
-	}
-}
-
-func (r *Report) check(results ...runner.Result) {
-	if r != nil {
-		r.Checks = append(r.Checks, results...)
-	}
-}
-
-func (r *Report) against(base string) {
-	if r != nil {
-		r.Base = base
 	}
 }
 
 // end is the last line of the gate, and its result.
 func (h Hook) end(result, line string) {
-	if h.Report != nil {
-		h.Report.Result = result
-	}
+	h.report.Result = result
 	fmt.Fprintln(h.Out, line)
 }
 
 // Audit is what the gate would say about files if a branch added the whole repo. It shows what was there before
 // repokit, so it never fails.
-func (h Hook) Audit() error {
+func (h Hook) Audit() (*Report, error) {
+	h.report = h.newReport()
+	return h.report, h.audit()
+}
+
+func (h Hook) audit() error {
 	cfg, err := config.Load(h.Root, h.Version)
 	if err != nil {
 		return err
 	}
-	all, err := gitx.AllFiles(h.Root)
+	files, err := tree.Own(h.Root)
 	if err != nil {
 		return err
-	}
-	var files []string
-	for _, f := range all {
-		if !tree.Borrowed(f) {
-			files = append(files, f)
-		}
 	}
 	empty, err := gitx.EmptyTree(h.Root)
 	if err != nil {
@@ -87,7 +76,7 @@ func (h Hook) Audit() error {
 	if cfg.Enabled("file-size") {
 		h.found("file-size", fmt.Sprintf("more than %d lines of code: split by responsibility", cfg.FileLines()), rules.Long(h.Root, files, cfg.FileLines()))
 	}
-	if err := h.fileNotes(cfg, empty, diff, files); err != nil {
+	if err := h.fileNotes(cfg, "", diff, files); err != nil {
 		return err
 	}
 	if cfg.Enabled("data-files") {

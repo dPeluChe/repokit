@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -24,9 +25,9 @@ var (
 
 // StopsByName lists the lines that a change adds to a script and that stop whatever has a name or a
 // port: on a machine with more than one session, that is somebody else's work too.
-func StopsByName(diff string) (out []string) {
+func StopsByName(diff string, files []string) (out []string) {
 	for l := range newLines(diff) {
-		if !scriptPath.MatchString(l.File) || testPath.MatchString(l.File) || aComment.MatchString(l.Text) {
+		if !slices.Contains(files, l.File) || !scriptPath.MatchString(l.File) || testPath.MatchString(l.File) || aComment.MatchString(l.Text) {
 			continue
 		}
 		if text := own.ReplaceAllString(l.Text, "own"); byName.MatchString(text) || byPort.MatchString(text) {
@@ -45,8 +46,8 @@ func atFork(root, fork string, files []string, match func(string) bool) (kept []
 			kept, specs = append(kept, f), append(specs, fork+":"+f)
 		}
 	}
-	if len(kept) == 0 {
-		return nil, nil, nil
+	if len(kept) == 0 || fork == "" {
+		return kept, nil, nil
 	}
 	blobs, err := gitx.Blobs(root, specs)
 	if err != nil {

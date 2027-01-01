@@ -98,6 +98,9 @@ type statusJSON struct {
 	Checks    []checkStatus `json:"checks"`
 	FileLines int           `json:"file_lines"`
 	Off       []string      `json:"off"`
+	hookCmd   string
+	commit    []string
+	push      []string
 }
 
 type checkStatus struct {
@@ -109,14 +112,15 @@ type checkStatus struct {
 }
 
 func statusData(root string) (statusJSON, error) {
-	_, hooked := hooks.Installed("pre-push")
-	s := statusJSON{Version: version, Hooks: hooked, Flowkit: migrate.Wired(root), Checks: []checkStatus{}, Off: []string{}}
+	cmd, hooked := hooks.Installed("pre-push")
+	s := statusJSON{Version: version, Hooks: hooked, hookCmd: strings.TrimSuffix(cmd, " hook pre-push"), Flowkit: migrate.Wired(root), Checks: []checkStatus{}, Off: []string{}}
 	cfg, err := config.Load(root, version)
 	s.FileLines = cfg.FileLines()
 	if err != nil || cfg == nil {
 		return s, err
 	}
 	s.Config, s.Off = true, append(s.Off, cfg.Off...)
+	s.commit, s.push = cfg.Commit, cfg.Push
 	s.Trusted = len(cfg.Commit)+len(cfg.Push) == 0 || hooks.Trusted(root, cfg)
 	for _, c := range cfg.Checks {
 		s.Checks = append(s.Checks, checkStatus{c.Name, c.Cmd, c.When, slices.Contains(cfg.Commit, c.Name), slices.Contains(cfg.Push, c.Name)})
@@ -125,38 +129,37 @@ func statusData(root string) (statusJSON, error) {
 }
 
 func status(root string, asJSON bool) error {
+	s, err := statusData(root)
 	if asJSON {
-		s, err := statusData(root)
 		if err != nil {
 			return err
 		}
 		return printJSON(s)
 	}
-	fmt.Println("repokit ", version)
-	if cmd, ok := hooks.Installed("pre-push"); ok {
-		fmt.Println("hooks    registered:", strings.TrimSuffix(cmd, " hook pre-push"))
+	fmt.Println("repokit ", s.Version)
+	if s.Hooks {
+		fmt.Println("hooks    registered:", s.hookCmd)
 	} else {
 		fmt.Println("hooks    NOT registered on this machine: `repokit install`")
 	}
-	if migrate.Wired(root) {
+	if s.Flowkit {
 		fmt.Println("flowkit  still here: `repokit clean`")
 	}
-	cfg, err := config.Load(root, version)
 	if err != nil {
 		return err
 	}
-	if cfg == nil {
+	if !s.Config {
 		fmt.Printf("checks   none: this repo has no %s, only the rules run. Start with: `repokit prompt`\n", config.File)
 		return nil
 	}
-	fmt.Printf("commit   %s\npush     %s\n", list(cfg.Commit), list(cfg.Push))
-	if cfg.Enabled("file-size") {
-		fmt.Printf("limit    %d lines of code per file, comments and blank lines not counted\n", cfg.FileLines())
+	fmt.Printf("commit   %s\npush     %s\n", list(s.commit), list(s.push))
+	if !slices.Contains(s.Off, "file-size") {
+		fmt.Printf("limit    %d lines of code per file, comments and blank lines not counted\n", s.FileLines)
 	}
-	if len(cfg.Off) > 0 {
-		fmt.Printf("off      %s\n", list(cfg.Off))
+	if len(s.Off) > 0 {
+		fmt.Printf("off      %s\n", list(s.Off))
 	}
-	if len(cfg.Commit)+len(cfg.Push) > 0 && !hooks.Trusted(root, cfg) {
+	if !s.Trusted {
 		fmt.Println("trust    NO: nobody approved the commands, so " + hooks.Untrusted + ". Read them, then `repokit trust`")
 	}
 	return nil

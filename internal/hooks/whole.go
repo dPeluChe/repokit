@@ -12,7 +12,7 @@ import (
 // broke: a doc that points at nothing, a file that nobody uses any more.
 func (h Hook) whole(cfg *config.Config, fork string, files []string) error {
 	links, orphans := cfg.Enabled("doc-links"), cfg.Enabled("orphans")
-	if len(files) == 0 || !links && !orphans {
+	if !links && !orphans {
 		return nil
 	}
 	now, err := tree.Read(h.Root)
@@ -46,11 +46,12 @@ func newLinks(before, now *tree.Tree, away []string) (lines []string) {
 	for _, b := range were {
 		old[b.File+"\n"+b.Target] = true
 	}
-	for _, b := range found {
+	found = slices.DeleteFunc(found, func(b tree.Broken) bool {
 		// a path or a command in the text can be a plan: it counts only when it was here
-		if !old[b.File+"\n"+b.Target] && (b.Kind == tree.Link || before.Had(b)) {
-			lines = append(lines, b.String())
-		}
+		return old[b.File+"\n"+b.Target] || b.Kind != tree.Link && !before.Had(b)
+	})
+	for _, b := range now.Unbuilt(found) {
+		lines = append(lines, b.String())
 	}
 	return lines
 }

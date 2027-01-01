@@ -15,7 +15,6 @@ import (
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
-	"github.com/dPeluChe/repokit/internal/runner"
 	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/update"
 )
@@ -214,19 +213,23 @@ func run(args []string) error {
 			base, args = args[0], args[1:]
 		}
 		return noMore(args, func() error {
-			do := func() error { return h.Gate(base, rules, need) }
-			if all {
-				do = func() error { return h.Audit() } // h gets its output below
+			out, said := io.Writer(os.Stdout), (*hooks.Report)(nil)
+			if asJSON {
+				out = io.Discard
 			}
-			if !asJSON {
-				return remember(root, os.Stdout, "repokit gate", func(w io.Writer) error { h.Out = w; return do() })
-			}
-			h.Report = &hooks.Report{Version: version, Rules: []hooks.Finding{}, Checks: []runner.Result{}}
-			err := remember(root, io.Discard, "repokit gate", func(w io.Writer) error { h.Out = w; return do() })
-			if err != nil && !errors.Is(err, hooks.ErrBlocked) {
+			err := remember(root, out, "repokit gate", func(w io.Writer) (err error) {
+				h.Out = w
+				if all {
+					said, err = h.Audit()
+				} else {
+					said, err = h.Gate(base, rules, need)
+				}
 				return err
+			})
+			if asJSON && (err == nil || errors.Is(err, hooks.ErrBlocked)) {
+				return errors.Join(printJSON(said), err)
 			}
-			return errors.Join(printJSON(h.Report), err)
+			return err
 		})
 	}
 	return fmt.Errorf("unknown command %q, see `repokit help`", cmd)

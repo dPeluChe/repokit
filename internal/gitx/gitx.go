@@ -133,6 +133,15 @@ func RemoteName(root string) string {
 	return filepath.Base(root)
 }
 
+// Owner is who has the repo on its server, or nothing when there is no origin.
+func Owner(root string) string {
+	owner, _, ok := strings.Cut(RemoteName(root), "/")
+	if !ok {
+		return ""
+	}
+	return owner
+}
+
 var notRepos = []string{"node_modules", "vendor", "target", "dist", "build", ".git"}
 
 // Below finds dir and the git repos in its folders, down to depth, workspaces included.

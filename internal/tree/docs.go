@@ -158,11 +158,11 @@ func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 			}
 		}
 	}
-	return t.unbuilt(out), seen
+	return out, seen
 }
 
-// unbuilt leaves out the paths that git ignores: `core/target` is right in a clone that has not built it yet.
-func (t *Tree) unbuilt(all []Broken) []Broken {
+// Unbuilt leaves out the paths that git ignores: `core/target` is right in a clone that has not built it yet.
+func (t *Tree) Unbuilt(all []Broken) []Broken {
 	var ask []string
 	for _, b := range all {
 		if b.Kind == Path {

@@ -51,9 +51,9 @@ func workflows(t *testing.T, before, after map[string]string) []string {
 		}
 	}
 	put(t, root, after)
-	got, err := Exposed(root, git("rev-parse", "HEAD"), []string{".github/workflows/ci.yml", ".github/workflows/new.yml"})
+	fs, err := Workflows(root, git("rev-parse", "HEAD"), []string{".github/workflows/ci.yml", ".github/workflows/new.yml"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return fs.Exposed("us")
 }

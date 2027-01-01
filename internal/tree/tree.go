@@ -116,6 +116,12 @@ func (t *Tree) Before(commit string, changed []string) (*Tree, error) {
 // Borrowed is true for a path whose content is not this project's own work.
 func Borrowed(f string) bool { return vendor.MatchString(f) || fixture.MatchString(f) }
 
+// Own are the files of the repo that are its own work, committed or not.
+func Own(root string) ([]string, error) {
+	files, err := gitx.AllFiles(root)
+	return slices.DeleteFunc(files, Borrowed), err
+}
+
 // IsTest is true for a test and for what it reads.
 func IsTest(f string) bool { return tests.MatchString(f) }
 

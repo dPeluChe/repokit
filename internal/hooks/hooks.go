@@ -21,19 +21,19 @@ type Hook struct {
 	Root    string
 	Version string
 	Out     io.Writer
-	Report  *Report // when somebody wants the outcome as data
+	report  *Report // of the gate
 }
 
 func (h Hook) say(format string, a ...any) { fmt.Fprintf(h.Out, "repokit: "+format+"\n", a...) }
 
 func (h Hook) note(rule, why string, lines []string) {
-	h.Report.add(rule, "note", why, lines)
+	h.report.add(rule, "note", why, lines)
 	fmt.Fprintf(h.Out, "note %s  %s\n", rule, why)
 	report.List(h.Out, lines, maxListed)
 }
 
 func (h Hook) block(rule, why string, lines []string) {
-	h.Report.add(rule, "blocked", why, lines)
+	h.report.add(rule, "blocked", why, lines)
 	fmt.Fprintf(h.Out, "BLOCKED %s  %s\n", rule, why)
 	report.List(h.Out, lines, maxListed)
 }

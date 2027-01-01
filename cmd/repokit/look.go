@@ -29,11 +29,10 @@ func size(root, over string) error {
 			return fmt.Errorf("%q is not a number of lines: `repokit size 400`", over)
 		}
 	}
-	files, err := gitx.Files(root, "ls-files", "-co", "--exclude-standard", "-z")
+	files, err := tree.Own(root)
 	if err != nil {
 		return err
 	}
-	files = slices.DeleteFunc(files, func(f string) bool { return tree.Borrowed(f) })
 	long := rules.Long(root, files, n)
 	fmt.Printf("repokit size  %d files with more than %d lines of code; comments and blank lines are not counted\n", len(long), n)
 	report.List(os.Stdout, long, len(long))
@@ -50,6 +49,7 @@ func docs(root string) error {
 		return err
 	}
 	all, seen := tree.Docs(t, cfg.Away()...)
+	all = t.Unbuilt(all)
 	fmt.Printf("repokit docs  looked up %d links, %d paths and %d commands of %d docs\n", seen.Of[tree.Link], seen.Of[tree.Path], seen.Of[tree.Command], seen.Docs)
 	if seen.Of == [3]int{} {
 		fmt.Println("nothing was checked: no doc here has a link, a path or a command to look up. In a workspace, run it inside each repo")

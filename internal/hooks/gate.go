@@ -17,7 +17,12 @@ import (
 
 // Gate is the whole review of a branch: every rule on what it changes, then every check.
 // It runs the same in a terminal and in CI, and one run shows every problem.
-func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
+func (h Hook) Gate(base string, rulesOnly, needChecks bool) (*Report, error) {
+	h.report = h.newReport()
+	return h.report, h.gate(base, rulesOnly, needChecks)
+}
+
+func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	cfg, err := config.Load(h.Root, h.Version)
 	if err != nil {
 		return err
@@ -40,7 +45,7 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 	if err != nil {
 		return err
 	}
-	h.Report.against(base)
+	h.report.Base = base
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
@@ -56,7 +61,7 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 	files = unique(append(files, loose...))
 	if len(files) == 0 {
 		why := "nothing differs from " + base
-		h.Report.add("rules", "skipped", why, nil)
+		h.report.add("rules", "skipped", why, nil)
 		fmt.Fprintf(h.Out, "skip every rule  %s: there is nothing to review. `repokit gate --all` reads the whole repo\n", why)
 	} else if ok, err := h.rules(cfg, fork, files, loose, env, failed); err != nil {
 		return err
@@ -70,11 +75,11 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 	case !rulesOnly:
 		cs, skip := config.Needed(cfg.Checks, files)
 		for _, c := range skip {
-			h.Report.check(runner.Result{Name: c.Name, Status: "skipped", Command: c.Cmd})
+			h.report.Checks = append(h.report.Checks, runner.Result{Name: c.Name, Status: "skipped", Command: c.Cmd})
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
 		results, ok := runner.Run(h.Out, h.Root, cs, cfg.Parallel, true)
-		h.Report.check(results...)
+		h.report.Checks = append(h.report.Checks, results...)
 		ran, failed = len(cs), failed || !ok
 	}
 	if cfg != nil {
@@ -109,7 +114,7 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string, leaked bool) (ok bool, err error) {
 	ok = true
 	if !leaked {
-		h.ok("secrets, env-files")
+		h.ok("secrets", "env-files")
 	}
 	diff, err := rules.BranchDiff(h.Root, fork, env)
 	if err != nil {
@@ -159,21 +164,21 @@ func (h Hook) fileNotes(cfg *config.Config, fork, diff string, files []string) e
 		h.found("swallowed-errors", "handle it, report it, or say in a comment inside why it can be ignored", silent)
 	}
 	if cfg.Enabled("stop-by-name") {
-		h.found("stop-by-name", "this can stop a process of another session: save the PID at the start and stop only that one", rules.StopsByName(diff))
+		h.found("stop-by-name", "this can stop a process of another session: save the PID at the start and stop only that one", rules.StopsByName(diff, files))
 	}
-	if cfg.Enabled("ci-timeout") {
-		endless, err := rules.Endless(h.Root, fork, files)
-		if err != nil {
-			return err
-		}
-		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", endless)
+	endless, exposed := cfg.Enabled("ci-timeout"), cfg.Enabled("ci-hardening")
+	if !endless && !exposed {
+		return nil
 	}
-	if cfg.Enabled("ci-hardening") {
-		open, err := rules.Exposed(h.Root, fork, files)
-		if err != nil {
-			return err
-		}
-		h.found("ci-hardening", "a workflow trusts more than it needs", open)
+	flows, err := rules.Workflows(h.Root, fork, files)
+	if err != nil {
+		return err
+	}
+	if endless {
+		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", flows.Endless())
+	}
+	if exposed {
+		h.found("ci-hardening", "a workflow trusts more than it needs", flows.Exposed(gitx.Owner(h.Root)))
 	}
 	return nil
 }
@@ -199,9 +204,11 @@ func (h Hook) newData(fork string, loose []string) ([]string, error) {
 	return rules.DataFiles(h.Root, unique(append(added, fresh...)), before), nil
 }
 
-func (h Hook) ok(rule string) {
-	h.Report.add(rule, "ok", "", nil)
-	fmt.Fprintf(h.Out, "ok   %s\n", rule)
+func (h Hook) ok(rules ...string) {
+	for _, r := range rules {
+		h.report.add(r, "ok", "", nil)
+	}
+	fmt.Fprintf(h.Out, "ok   %s\n", strings.Join(rules, ", "))
 }
 
 func (h Hook) bar(cfg *config.Config, fork, diff string) bool {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -49,7 +48,7 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 	w = &shared{w: w}
 	defer folder(w, root, share, checks[0].Name, "`repokit doctor --lint` has broken files in this folder")()
 	before, snapErr := gitx.Tree(root)
-	env := noDownloads(root, Env(root))
+	env := Env(root)
 	start := time.Now()
 	var passed []outcome
 	ok, hinted := true, false
@@ -179,14 +178,6 @@ func save(root, name, out string) string {
 // notInstalled is a project with packages that nobody installed in this folder.
 func notInstalled(root string) bool {
 	return detect.HasPackages(root) && !detect.Exists(root, "node_modules") && !detect.Exists(root, ".pnp.cjs")
-}
-
-// noDownloads: with no node_modules, `npx tsc` gets a package from the network that is not TypeScript, and runs it.
-func noDownloads(root string, env []string) []string {
-	if os.Getenv("npm_config_yes") != "" || !notInstalled(root) {
-		return env
-	}
-	return append(env, "npm_config_yes=false")
 }
 
 // noTool is what npm, npx, pnpm, yarn, bun and node say when a package is not here.

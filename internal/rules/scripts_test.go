@@ -52,7 +52,7 @@ func TestStopsByName(t *testing.T) {
 		{"src/a.ts", "pkill -f x", false},
 	} {
 		diff := fmt.Sprintf("+++ b/%s\n@@ -0,0 +1 @@\n+%s\n", c.file, c.text)
-		if got := len(StopsByName(diff)) > 0; got != c.want {
+		if got := len(StopsByName(diff, []string{c.file})) > 0; got != c.want {
 			t.Errorf("%s: %s = %v", c.file, c.text, got)
 		}
 	}

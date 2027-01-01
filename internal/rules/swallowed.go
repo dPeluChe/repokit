@@ -148,8 +148,10 @@ func alone(b []byte, at []int) bool {
 
 // tried is the code whose error is caught: back to its `try`, or the chain of a `.catch(`.
 func tried(b []byte, at []int) []byte {
-	if tries := try.FindAllIndex(b[:at[0]], -1); b[at[0]] != '.' && len(tries) > 0 {
-		return b[tries[len(tries)-1][0]:at[0]]
+	if b[at[0]] != '.' {
+		if tries := try.FindAllIndex(b[:at[0]], -1); len(tries) > 0 {
+			return b[tries[len(tries)-1][0]:at[0]]
+		}
 	}
 	from := at[0]
 	for {

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -94,17 +93,12 @@ func section(event string) string { return "hook.repokit-" + event }
 // NeedsGit is the first version with hooks in its config.
 const NeedsGit = "2.54"
 
-var gitVersion = regexp.MustCompile(`(\d+)\.(\d+)`)
+var gitVersion = regexp.MustCompile(`\d+\.\d+`)
 
 // NewEnough reads what `git version` says.
 func NewEnough(version string) bool {
-	m := gitVersion.FindStringSubmatch(version)
-	if m == nil {
-		return false
-	}
-	major, _ := strconv.Atoi(m[1])
-	minor, _ := strconv.Atoi(m[2])
-	return major > 2 || major == 2 && minor >= 54
+	have := gitVersion.FindString(version)
+	return have != "" && !config.Older(have, NeedsGit)
 }
 
 func supported() error {

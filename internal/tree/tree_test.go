@@ -194,6 +194,7 @@ func TestDocs(t *testing.T) {
 	})
 	var got []string
 	broken, seen := Docs(tr)
+	broken = tr.Unbuilt(broken)
 	for _, b := range broken {
 		got = append(got, b.Kind.String()+" "+b.File+" "+b.Target)
 	}
