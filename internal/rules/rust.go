@@ -90,11 +90,16 @@ func pastComments(b []byte, i int) int {
 
 // explained is a comment on the line, on the one before or in between; mark is how the language writes it.
 func explained(b []byte, line, end int, mark string) bool {
+	return said(b, line, end, b[line:end], mark)
+}
+
+// said is explained when only part of what is in between can hold the reason.
+func said(b []byte, line, end int, between []byte, mark string) bool {
 	rest := b[end:]
 	if i := bytes.IndexByte(rest, '\n'); i >= 0 {
 		rest = rest[:i]
 	}
 	before := bytes.TrimRight(b[:line], "\n")
 	before = bytes.TrimSpace(before[bytes.LastIndexByte(before, '\n')+1:])
-	return bytes.Contains(rest, []byte(mark)) || bytes.HasPrefix(before, []byte(mark)) || bytes.Contains(b[line:end], []byte(mark+" "))
+	return bytes.Contains(rest, []byte(mark)) || bytes.HasPrefix(before, []byte(mark)) || bytes.Contains(between, []byte(mark+" "))
 }

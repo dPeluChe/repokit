@@ -80,6 +80,12 @@ func had(name string, before []flow) bool {
 	return slices.ContainsFunc(before, func(w flow) bool { _, ok := w.Jobs[name]; return ok })
 }
 
+// open is a job whose token can do whatever the repo's default says. One that lost its limit is as open as a new one.
+func (w flow) open(name string) bool {
+	j, ok := w.Jobs[name]
+	return ok && w.Permissions.IsZero() && j.Permissions.IsZero()
+}
+
 // Exposed lists what a change since fork lets into CI: the code of somebody else by a name they can
 // move, a job with whatever the token can do, and the code of a pull request on a machine of the owner.
 // us is the owner of this repo, who is no third party.
@@ -101,7 +107,7 @@ func (fs Flows) Exposed(us string) (out []string) {
 		var open []string
 		for _, name := range slices.Sorted(maps.Keys(w.Jobs)) {
 			j := w.Jobs[name]
-			if w.Permissions.IsZero() && j.Permissions.IsZero() && !had(name, before) {
+			if w.open(name) && !slices.ContainsFunc(before, func(b flow) bool { return b.open(name) }) {
 				open = append(open, name)
 			}
 			if w.lends(j) && !slices.ContainsFunc(before, flow.lent) { // one that did already decided it

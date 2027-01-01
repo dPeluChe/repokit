@@ -23,7 +23,8 @@ var (
 	noop     = regexp.MustCompile(`\b(?:const|let|var)\s+(\w+)(?:\s*:[^=\n]+)?\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>\s*\{\s*\}|\bfunction\s+(\w+)\s*\([^)]*\)[^{\n]*\{\s*\}`)
 	named    = regexp.MustCompile(`\.catch\(\s*(\w+)\s*\)`)
 	returns  = regexp.MustCompile(`\breturn\s+[^;\s}]`)
-	onItsOwn = regexp.MustCompile(`(?s)^\s*((await|void)\s+)?[\w$][\w$.]*\s*([(\[!?].*)?$`)
+	onItsOwn = regexp.MustCompile(`(?s)^\s*((await|void)\s+)?[\w$][\w$.]*(\s*[(\[!?].*|\s+\..*)?\s*$`)
+	body     = regexp.MustCompile(`\{[^{}]*\}`)
 	compiled = regexp.MustCompile(`(^|/)(public|static|dist|build|vendor|assets)/.*\.js$`)
 	// what may fail with nothing to do about it: browser storage, and cleaning up
 	harmless = regexp.MustCompile(`(?i)\b(local|session)Storage\b|removeItem|\bos\.remove\(|\brmtree\(|\b(unlink|rm|rmdir|close|kill|abort|dispose|destroy|disconnect|terminate|cancel|stop)(Sync|All|Recursive)?\(`)
@@ -101,10 +102,15 @@ func silentCatch(b []byte) (out [][]int) {
 	slices.SortFunc(out, func(a, b []int) int { return a[0] - b[0] })
 	return slices.DeleteFunc(out, func(at []int) bool {
 		code, from := tried(b, at), at[0]
+		between := b[bytes.LastIndexByte(b[:from], '\n')+1 : at[1]]
 		if b[from] == '.' {
-			from -= len(code) // a chain is one statement: its reason can be before the first line
+			from -= len(code)      // a chain is one statement: its reason can be before the first line
+			for body.Match(code) { // what a callback does, or says, is about something else
+				code = body.ReplaceAll(code, nil)
+			}
+			between = code
 		}
-		return harmless.Match(code) || explained(b, bytes.LastIndexByte(b[:from], '\n')+1, at[1], "//")
+		return harmless.Match(code) || said(b, bytes.LastIndexByte(b[:from], '\n')+1, at[1], between, "//")
 	})
 }
 
@@ -156,12 +162,23 @@ func tried(b []byte, at []int) []byte {
 			return b[tries[len(tries)-1][0]:at[0]]
 		}
 	}
-	from := at[0]
-	for {
-		line := bytes.LastIndexByte(b[:from], '\n') + 1
-		if line == 0 || !bytes.HasPrefix(bytes.TrimLeft(b[line:], " \t"), []byte(".")) {
+	// up to the line where the chain starts: over the ones that start with a dot, and over what opened a bracket that
+	// is closed below. 200 lines without finding it is a bracket in a text, and then the last line has to do.
+	depth, end := 0, at[0]
+	for range 200 {
+		line := bytes.LastIndexByte(b[:end], '\n') + 1
+		for _, c := range b[line:end] {
+			switch c {
+			case ')', '}', ']':
+				depth++
+			case '(', '{', '[':
+				depth--
+			}
+		}
+		if line == 0 || depth <= 0 && !bytes.HasPrefix(bytes.TrimLeft(b[line:], " \t"), []byte(".")) {
 			return b[line:at[0]]
 		}
-		from = line - 1
+		end = line - 1
 	}
+	return b[bytes.LastIndexByte(b[:at[0]], '\n')+1 : at[0]]
 }
