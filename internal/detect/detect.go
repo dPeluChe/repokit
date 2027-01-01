@@ -138,6 +138,12 @@ type manifestNode struct {
 	DevDependencies map[string]string
 }
 
+// HasPackages is a project that needs an install before its commands work.
+func HasPackages(root string) bool {
+	pkg := readPackage(root)
+	return pkg != nil && len(pkg.Dependencies)+len(pkg.DevDependencies) > 0
+}
+
 func readPackage(root string) *manifestNode {
 	var pkg manifestNode
 	if json.Unmarshal([]byte(Read(root, "package.json")), &pkg) != nil {
@@ -196,9 +202,9 @@ func manager(root string) (run, exec string) {
 	case Exists(root, "yarn.lock"):
 		return "yarn run", "yarn run"
 	case Exists(root, "bun.lock"), Exists(root, "bun.lockb"):
-		return "bun run", "bunx"
+		return "bun run", "bun run" // bunx downloads what is not installed
 	}
-	return "npm run", "npx"
+	return "npm run", "npx --no-install" // without it, `npx tsc` can run a package that is not TypeScript
 }
 
 // InstallCmd is the install that matches the lockfile.

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/config"
+	"github.com/dPeluChe/repokit/internal/gitx"
 )
 
 // Broken is a place in a doc that points at something that is not there.
@@ -45,6 +46,7 @@ func (b Broken) String() string {
 
 var (
 	markdown = regexp.MustCompile(`(?i)\.mdx?$`)
+	study    = regexp.MustCompile(`(?i)(^|/)docs/(.*/)?research/`)           // it cites code as it was that day
 	routed   = regexp.MustCompile(`(^|/)(content|pages|routes|blog|posts)/`) // there a link is a URL
 	// a study, a plan or a skill talks about other repos and about what may come
 	aside     = regexp.MustCompile(`(?i)(^|/)(research|plans?|rfcs?|adrs?|decisions|\.agents|\.claude|\.codex|\.github|skills)/|(^|/)[^/]*(FEEDBACK|REVIEW|PLAN|ROADMAP|BACKLOG|IDEAS?)[^/]*$`)
@@ -148,11 +150,34 @@ func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 				if path.Ext(p) == "" && (routed.MatchString(f) || t.Has(p+".md") || t.Has(p+".mdx")) {
 					continue
 				}
-				add(ref, missing(p), Link)
+				problem := missing(p)
+				if problem != "" && study.MatchString(f) && !markdown.MatchString(p) {
+					continue
+				}
+				add(ref, problem, Link)
 			}
 		}
 	}
-	return out, seen
+	return t.unbuilt(out), seen
+}
+
+// unbuilt leaves out the paths that git ignores: `core/target` is right in a clone that has not built it yet.
+func (t *Tree) unbuilt(all []Broken) []Broken {
+	var ask []string
+	for _, b := range all {
+		if b.Kind == Path {
+			p := path.Clean(b.Target)
+			ask = append(ask, p, p+"/") // a pattern such as `target/` only takes a folder
+		}
+	}
+	if len(ask) == 0 {
+		return all
+	}
+	hidden, _ := gitx.FilesWith(t.root, strings.Join(ask, "\x00")+"\x00", "check-ignore", "-z", "--stdin") // it fails when there is none
+	return slices.DeleteFunc(all, func(b Broken) bool {
+		p := path.Clean(b.Target)
+		return b.Kind == Path && (slices.Contains(hidden, p) || slices.Contains(hidden, p+"/"))
+	})
 }
 
 const otherCase = "exists with other capital letters: it breaks on Linux and on GitHub"

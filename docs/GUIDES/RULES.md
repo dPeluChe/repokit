@@ -18,10 +18,17 @@
 | `swallowed-errors` | gate | Note: this branch adds a `catch` or `except` that says nothing. See below | Yes |
 | `stop-by-name` | gate | Note: this branch adds to a script a `pkill`, a `killall`, or a `kill` of whatever has a port: it can stop the work of another session | Yes |
 | `ci-timeout` | gate | Note: a new job in `.github/workflows/` has no `timeout-minutes`, so one that hangs runs for up to 6 hours | Yes |
+| `ci-hardening` | gate | Note: what this branch lets into CI. See below | Yes |
 | `data-files` | commit, gate | Note: a new archive, database file or backup. See below | Yes |
 | `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
 A note never stops anything. During a merge there are no notes.
+
+Every rule of the gate looks at what the branch changes, except `doc-links` and `orphans`, which read the whole repo and
+name only what the branch broke. So in the main branch there is nothing to review: the gate says `skip every rule`,
+and ends in `NOTHING REVIEWED` when no check ran either. `repokit gate --all` reads every file of the repo with
+`file-size`, `swallowed-errors`, `stop-by-name`, `ci-timeout`, `ci-hardening` and `data-files`. It lists what was already
+there and never fails. Secrets and `lowered-bar` need a branch to compare.
 
 A push looks at every commit that remote does not have, so a secret that was committed and deleted
 later is still found: it would stay in the history. In a merge, only what you wrote to resolve it
@@ -89,11 +96,27 @@ TypeScript, Python, Go, Rust, Swift, Java, Kotlin, C# and Bats.
 ## swallowed-errors
 
 An empty `catch {}` or `.catch(() => {})`, and in Python an `except:` or `except Exception:` with only a
-`pass`. In Rust, a `Result` that is dropped: `let _ = save();`, `save().ok();`, `if let Err(e) = save() {}` or
+`pass`, or a `with suppress(Exception):`. The ways around it count too: `catch { return }`, `catch (e) { void e }`,
+`.catch(noop)` with an empty `noop` in the same file, and `await save().catch(() => undefined)` when nobody takes the result.
+In `const user = await load().catch(() => null)` the code can look at the answer, so it does not count; nor does a
+`return undefined` in a function that returns something else. In Rust, a `Result` that is dropped: `let _ = save();`, `save().ok();`, `if let Err(e) = save() {}` or
 an arm `Err(_) => {}`. With `?`, `unwrap` or `expect` at the end it is not dropped. An error nobody hears about is
 found later, by a user. Handle it, report it, or write in a comment inside why it can be ignored: the comment is enough for the rule. It leaves out tests, compiled files,
-browser storage and cleaning up (`unlink`, `close`, `kill`, `remove_file`), a value sent to a
-channel that nobody may be listening to, and code that only moved. In Rust the comment can be on the line or on the one before.
+browser storage, cleaning up (`unlink`, `close`, `kill`, `remove_file`), a value sent to a
+channel that nobody may be listening to, and code that only moved. The comment can also be on the line or on the one before.
+
+## ci-hardening
+
+Three things in `.github/workflows/` that a branch can add without anybody seeing them:
+
+- **An action of a third party by a tag or a branch**, as in `someone/deploy@v2`. Whoever controls that repo can move the
+  name to other code, and it runs with the secrets of the job. Use the commit, and say the version in a comment: `someone/deploy@<sha> # v2`.
+  The ones of `actions/`, `github/` and the owner of this repo are left out.
+- **A new job with no `permissions:`**, in it or in the workflow. Its token can do what the setting of the repo says, which can
+  be to write. Start with `contents: read`.
+- **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one.
+
+With actions fixed to a commit, something has to say that there is a newer one: Dependabot and Renovate do.
 
 ## Orphans
 
@@ -113,6 +136,9 @@ an agent to decide on, and the command never fails. Go is judged by package, wit
 `go:embed`; one that only the tests of others import is in use when its name says so, such as `testdb` or `mocks`. And Swift and Kotlin by the
 types they declare. In Rust, the modules a test declares are tests, except inside an inline `mod x { }`. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
+
+`repokit docs` does not look up a path that `.gitignore` takes, such as `core/target`: it is right in a clone that has not
+built it. In `docs/RESEARCH/`, a link to code that is gone does not count, because a study cites it as it was that day.
 
 A generated file that quotes the repo, such as a digest for agents, would give broken links and make every
 file look used. Say so in `.gitattributes` with `docs/DIGEST.md linguist-generated`: `docs`, `orphans` and

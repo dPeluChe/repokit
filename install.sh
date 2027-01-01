@@ -1,8 +1,9 @@
 #!/bin/sh
-# Installs the latest repokit in ~/.local/bin (or $REPOKIT_BIN). It changes nothing else.
+# Installs the latest repokit, or $REPOKIT_VERSION, in ~/.local/bin (or $REPOKIT_BIN). It changes nothing else.
 set -eu
 
-repo=https://github.com/dPeluChe/repokit/releases/latest/download
+repo=${REPOKIT_RELEASES:-https://github.com/dPeluChe/repokit/releases}
+if [ -n "${REPOKIT_VERSION:-}" ]; then repo=$repo/download/v${REPOKIT_VERSION#v}; else repo=$repo/latest/download; fi
 bin=${REPOKIT_BIN:-$HOME/.local/bin}
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case $(uname -m) in
@@ -17,15 +18,21 @@ esac
 
 file=repokit_${os}_$arch.tar.gz
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "$repo/$file" -o "$tmp/$file"
+next=
+trap 'rm -rf "$tmp" ${next:+"$next"}' EXIT
+curl -fsSL "$repo/$file" -o "$tmp/$file" || { echo "could not download $repo/$file${REPOKIT_VERSION:+: is there a version $REPOKIT_VERSION?}" >&2; exit 1; }
 curl -fsSL "$repo/SHA256SUMS" -o "$tmp/SHA256SUMS"
 if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
 (cd "$tmp" && grep "  $file\$" SHA256SUMS | $sum -c - >/dev/null) || { echo "the download does not match its checksum" >&2; exit 1; }
 
 mkdir -p "$bin"
 tar -xzf "$tmp/$file" -C "$tmp" repokit
-mv "$tmp/repokit" "$bin/repokit"
+# the hooks of every repo call this file: the copy goes next to it, and the rename is all or nothing
+next=$(mktemp "$bin/.repokit-XXXXXX")
+cat "$tmp/repokit" >"$next"
+chmod 755 "$next"
+mv -f "$next" "$bin/repokit"
+next=
 echo "repokit $("$bin/repokit" version) in $bin"
 case ":$PATH:" in
   *":$bin:"*) echo "Next: repokit install --agents" ;;

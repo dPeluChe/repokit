@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,8 @@ func releases(t *testing.T) *fakeReleases {
 			http.Redirect(w, r, "/releases", http.StatusFound) // what GitHub does with none
 		case r.URL.Path == "/latest":
 			http.Redirect(w, r, "/tag/v"+f.latest, http.StatusFound)
+		case strings.HasPrefix(r.URL.Path, "/download/") && !strings.HasPrefix(r.URL.Path, "/download/v"+f.latest+"/"):
+			http.NotFound(w, r)
 		case path.Base(r.URL.Path) == "SHA256SUMS":
 			_, _ = fmt.Fprint(w, f.sums)
 		case path.Base(r.URL.Path) == asset:

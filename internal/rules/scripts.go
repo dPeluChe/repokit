@@ -3,14 +3,8 @@ package rules
 import (
 	"fmt"
 	"iter"
-	"maps"
-	"os"
-	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
@@ -20,7 +14,6 @@ const Finders = "pgrep|pidof|lsof|fuser|ps"
 
 var (
 	scriptPath = regexp.MustCompile(`(^|/)(package\.json|[^/]*[Mm]akefile|[Jj]ustfile|Taskfile\.ya?ml)$|\.(mk|sh|bash|zsh)$|(^|/)(scripts|bin)/[^/.]+$`)
-	workflow   = regexp.MustCompile(`^\.github/workflows/[^/]+\.ya?ml$`)
 
 	// by its parent, its group or a PID file: those are its own, and `kill -0` or `ps -p` only ask
 	own      = regexp.MustCompile(`\b(pkill|pgrep)\s+(-\S+\s+)*(-[PFg]|--(parent|pidfile|pgroup))\b|\bkill\s+-0\b|\bps\s+(-\S+\s+|\w+=\s+)*-p\b|\bdocker\b[^|;&]*\bps\b`)
@@ -41,29 +34,6 @@ func StopsByName(diff string) (out []string) {
 		}
 	}
 	return out
-}
-
-// Endless lists the CI jobs that are new since fork and have no time limit.
-func Endless(root, fork string, files []string) (out []string, err error) {
-	files, before, err := atFork(root, fork, files, workflow.MatchString)
-	was, now := map[string]map[string]bool{}, map[string]map[string]bool{}
-	moved := map[string]bool{} // the jobs of a file that is gone: they may be in one with a new name
-	for _, f := range files {
-		b, err := os.ReadFile(filepath.Join(root, f))
-		if was[f], now[f] = jobs(before[f]), jobs(string(b)); err != nil {
-			maps.Copy(moved, was[f])
-		}
-	}
-	for _, f := range files {
-		for _, name := range slices.Sorted(maps.Keys(now[f])) {
-			_, old := was[f][name]
-			_, renamed := moved[name]
-			if !old && !renamed && now[f][name] {
-				out = append(out, f+"  "+name)
-			}
-		}
-	}
-	return out, err
 }
 
 // atFork keeps the files that match and gives the text each one had at the fork. A name with a new
@@ -87,25 +57,6 @@ func atFork(root, fork string, files []string, match func(string) bool) (kept []
 		before[f] = blobs[specs[i]]
 	}
 	return kept, before, nil
-}
-
-// jobs are the ones of a workflow, and whether each can run without an end. One that calls another
-// workflow cannot have a limit of its own.
-func jobs(text string) map[string]bool {
-	var w struct {
-		Jobs map[string]struct {
-			Uses    string    `yaml:"uses"`
-			Timeout yaml.Node `yaml:"timeout-minutes"`
-		} `yaml:"jobs"`
-	}
-	if yaml.Unmarshal([]byte(text), &w) != nil { // GitHub says it better
-		return nil
-	}
-	out := map[string]bool{}
-	for name, j := range w.Jobs {
-		out[name] = j.Uses == "" && j.Timeout.IsZero()
-	}
-	return out
 }
 
 // NewlyIgnored are the findings that a change tells the secret scan to leave out.

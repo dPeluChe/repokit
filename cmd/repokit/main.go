@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/feedback"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/hooks"
+	"github.com/dPeluChe/repokit/internal/runner"
 	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/update"
 )
@@ -28,12 +30,13 @@ This repo
   init             write .repokit.yml with the commands this repo already has
   run [check...]   run the checks now (all of them by default)
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
-                   --rules leaves the checks out; --require-checks fails when the repo declares none
+                   --rules leaves the checks out; --require-checks fails when the repo declares none;
+                   --all reads the whole repo and not a branch, and blocks nothing; --json for a program
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
   janitor [--all]  local branches and extra worktrees: which ones are already in the main branch,
                    which ones could lose work. --apply deletes the first branches
-  status           what is active here
+  status           what is active here; --json for a program
   trust            let the hooks run this clone's commands
   size [lines]     files with more lines of code than the limit, or than this, in the whole repo
   doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file, and
@@ -47,7 +50,8 @@ This machine
                        ones (the version alone also comes once a day, on push)
   repos [folder]       which repos use repokit, flowkit or nothing
 
-  skills [--update]    can every agent load its skills, and are their clones up to date?
+  skills [--update]    can every agent load its skills, and are their clones up to date? It asks the
+                       remote of each clone; --update brings what is new
   feedback "text"      write down what repokit got wrong or could do better; it stays on
                        this machine. --skill <name> "text" does the same for a skill
                        feedback list [skill or repo] [--all], show <number>,
@@ -59,7 +63,28 @@ Leaving flowkit
 
 Secrets, .env files and agent signatures are checked in every repo. Lint, types and
 tests come from .repokit.yml.
+
+Exit codes: 0 it passed or there is nothing to say, 1 something failed or was blocked, 2 only from the
+guard of the agents: do not run that command.
 `
+
+// more is what a command needs to say and does not fit in usage.
+var more = map[string]string{"gate": `
+With no base it compares with the main branch of origin, or the local one. Uncommitted files count.
+
+  ok       the rule looked and found nothing
+  note     for a person to read; it does not fail
+  BLOCKED  it fails: fix it, or write the exception in .repokit.yml
+  skip     it did not look: nothing to review, or nothing changed in the files of that check
+
+The last line is the result. PASS: the rules and the checks. RULES ONLY: the repo declares no check, so
+nothing was built or tested. NOTHING REVIEWED: nothing differs from the base and no check ran; try
+--all. FAIL is the only one that exits with 1.
+
+  repokit gate origin/develop      against another branch
+  repokit gate --rules             in a CI that runs the checks in its own steps
+  repokit gate --all --json        what the repo already has, every line of it
+`}
 
 func main() {
 	err := gitx.Plain()
@@ -83,7 +108,7 @@ func run(args []string) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
-	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+	if i := slices.IndexFunc(args, func(a string) bool { return a == "--help" || a == "-h" }); i == 0 || i > 0 && cmd != "feedback" { // there it can be part of the text
 		cmd, args = "help", []string{cmd}
 	}
 	flag := func(name string) bool {
@@ -95,8 +120,9 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "help", "-h", "--help":
-		fmt.Print(helpFor(args))
-		return nil
+		text, err := helpFor(args)
+		fmt.Print(text)
+		return err
 	case "version", "--version":
 		fmt.Println(version)
 		return nil
@@ -174,31 +200,55 @@ func run(args []string) error {
 	case "trust":
 		return noMore(args, func() error { return trust(root) })
 	case "status":
-		return noMore(args, func() error { return status(root) })
+		asJSON := flag("--json")
+		return noMore(args, func() error { return status(root, asJSON) })
 	case "run":
 		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args) })
 	case "gate":
-		rules, need := flag("--rules"), flag("--require-checks")
+		rules, need, all, asJSON := flag("--rules"), flag("--require-checks"), flag("--all"), flag("--json")
+		if all && (rules || need || len(args) > 0) {
+			return errors.New("--all reads the whole repo: it takes no base, no --rules and no --require-checks")
+		}
 		base := ""
 		if len(args) > 0 {
 			base, args = args[0], args[1:]
 		}
 		return noMore(args, func() error {
-			return remember(root, os.Stdout, "repokit gate", func(w io.Writer) error { h.Out = w; return h.Gate(base, rules, need) })
+			do := func() error { return h.Gate(base, rules, need) }
+			if all {
+				do = func() error { return h.Audit() } // h gets its output below
+			}
+			if !asJSON {
+				return remember(root, os.Stdout, "repokit gate", func(w io.Writer) error { h.Out = w; return do() })
+			}
+			h.Report = &hooks.Report{Version: version, Rules: []hooks.Finding{}, Checks: []runner.Result{}}
+			err := remember(root, io.Discard, "repokit gate", func(w io.Writer) error { h.Out = w; return do() })
+			if err != nil && !errors.Is(err, hooks.ErrBlocked) {
+				return err
+			}
+			return errors.Join(printJSON(h.Report), err)
 		})
 	}
 	return fmt.Errorf("unknown command %q, see `repokit help`", cmd)
 }
 
 // helpFor is the part of usage about one command, or all of it.
-func helpFor(args []string) string {
-	if len(args) > 0 {
-		part := regexp.MustCompile("(?m)^  "+regexp.QuoteMeta(args[0])+" .*\n(?:   .*\n)*").FindAllString(usage, -1)
-		if len(part) > 0 {
-			return "repokit " + args[0] + "\n\n" + strings.Join(part, "") + "\nEvery command: `repokit help`\n"
-		}
+func helpFor(args []string) (string, error) {
+	if len(args) == 0 {
+		return usage, nil
 	}
-	return usage
+	part := regexp.MustCompile("(?m)^  "+regexp.QuoteMeta(args[0])+" .*\n(?:   .*\n)*").FindAllString(usage, -1)
+	if len(part) == 0 {
+		return "", fmt.Errorf("unknown command %q, see `repokit help`", args[0])
+	}
+	return "repokit " + args[0] + "\n\n" + strings.Join(part, "") + more[args[0]] + "\nEvery command: `repokit help`\n", nil
+}
+
+func printJSON(v any) error {
+	e := json.NewEncoder(os.Stdout)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", "  ")
+	return e.Encode(v)
 }
 
 // remember keeps what was blocked, for a `repokit feedback` that comes right after.

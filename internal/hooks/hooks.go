@@ -28,16 +28,19 @@ type Hook struct {
 	Root    string
 	Version string
 	Out     io.Writer
+	Report  *Report // when somebody wants the outcome as data
 }
 
 func (h Hook) say(format string, a ...any) { fmt.Fprintf(h.Out, "repokit: "+format+"\n", a...) }
 
 func (h Hook) note(rule, why string, lines []string) {
+	h.Report.add(rule, "note", why, lines)
 	fmt.Fprintf(h.Out, "note %s  %s\n", rule, why)
 	report.List(h.Out, lines, maxListed)
 }
 
 func (h Hook) block(rule, why string, lines []string) {
+	h.Report.add(rule, "blocked", why, lines)
 	fmt.Fprintf(h.Out, "BLOCKED %s  %s\n", rule, why)
 	report.List(h.Out, lines, maxListed)
 }
@@ -447,7 +450,7 @@ func (h Hook) checks(cfg *config.Config, cs []config.Check, pushes []gitx.Push) 
 	if len(pushes) > 0 {
 		h.sayWhatIsRead(cs, pushes)
 	}
-	if !runner.Run(h.Out, h.Root, cs, cfg.Parallel, false) {
+	if _, ok := runner.Run(h.Out, h.Root, cs, cfg.Parallel, false); !ok {
 		return ErrBlocked
 	}
 	return nil

@@ -11,29 +11,37 @@ import (
 	"strings"
 )
 
-// A comment inside says why, so only a block with nothing in it counts. In Python, naming the
-// error is saying which one can be ignored.
+// A comment inside, on the line or on the one before says why. In Python, naming the error is saying
+// which one can be ignored.
 var (
 	emptyCatch  = regexp.MustCompile(`\bcatch\s*(\([^)]*\)\s*)?\{\s*\}|\.catch\(\s*(async\s*)?(\([^)]*\)|\w+)\s*=>\s*\{\s*\}\s*\)`)
 	emptyExcept = regexp.MustCompile(`(?m)^[ \t]*except\b[ \t]*(\(?[^:#\n]*\b(Base)?Exception\b[^:#\n]*)?:[ \t]*(\n[ \t]*)?(pass|\.\.\.)[ \t]*$`)
-	compiled    = regexp.MustCompile(`(^|/)(public|static|dist|build|vendor|assets)/.*\.js$`)
+	suppressed  = regexp.MustCompile(`(?m)^[ \t]*with[ \t]+(contextlib\.)?suppress\([^)\n]*\b(Base)?Exception\b[^)\n]*\):[ \t]*$`)
+	// they do something, and it tells nobody
+	quiet    = regexp.MustCompile(`\bcatch\s*(\([^)]*\)\s*)?\{\s*(return(\s+(undefined|void 0))?|void\s+\w+)\s*;?\s*\}`)
+	dropsIt  = regexp.MustCompile(`\.catch\(\s*(async\s*)?(\([^)]*\)|\w+)\s*=>\s*(undefined|null|void 0|void\s+\w+)\s*\)`)
+	noop     = regexp.MustCompile(`\b(?:const|let|var)\s+(\w+)(?:\s*:[^=\n]+)?\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>\s*\{\s*\}|\bfunction\s+(\w+)\s*\([^)]*\)[^{\n]*\{\s*\}`)
+	named    = regexp.MustCompile(`\.catch\(\s*(\w+)\s*\)`)
+	returns  = regexp.MustCompile(`\breturn\s+[^;\s}]`)
+	onItsOwn = regexp.MustCompile(`(?s)^\s*((await|void)\s+)?[\w$][\w$.]*\s*([(\[!?].*)?$`)
+	compiled = regexp.MustCompile(`(^|/)(public|static|dist|build|vendor|assets)/.*\.js$`)
 	// what may fail with nothing to do about it: browser storage, and cleaning up
 	harmless = regexp.MustCompile(`(?i)\b(local|session)Storage\b|removeItem|\bos\.remove\(|\brmtree\(|\b(unlink|rm|rmdir|close|kill|abort|dispose|destroy|disconnect|terminate|cancel|stop)(Sync|All|Recursive)?\(`)
 	try      = regexp.MustCompile(`\btry\b`)
 	catches  = regexp.MustCompile(`(?i)\.([cm]?[jt]sx?|vue|svelte|astro|java|kt|kts|cs|swift|dart|php|scala|groovy)$`)
 )
 
-// swallows is what to look for in a file, or nil.
-func swallows(file string) *regexp.Regexp {
+// swallows is what finds them in a file, or nil.
+func swallows(file string) func([]byte) [][]int {
 	switch {
 	case testPath.MatchString(file) || notCode.MatchString(file) || compiled.MatchString(file):
 		return nil
 	case path.Ext(file) == ".py":
-		return emptyExcept
+		return silentPython
 	case path.Ext(file) == ".rs":
-		return dropped
+		return silentRust
 	case catches.MatchString(file):
-		return emptyCatch
+		return silentCatch
 	}
 	return nil
 }
@@ -53,8 +61,8 @@ func Swallowed(root, fork, diff string, files []string) ([]string, error) {
 	var out []string
 	for _, f := range files {
 		b, _ := os.ReadFile(filepath.Join(root, f)) // a deleted file has none
-		now := silent(f, b)
-		more += len(now) - len(silent(f, []byte(before[f])))
+		now := swallows(f)(b)
+		more += len(now) - len(swallows(f)([]byte(before[f])))
 		for _, at := range now {
 			first := 1 + strings.Count(string(b[:at[0]]), "\n")
 			last := first + strings.Count(string(b[at[0]:at[1]]), "\n")
@@ -69,12 +77,73 @@ func Swallowed(root, fork, diff string, files []string) ([]string, error) {
 	return out, nil
 }
 
-// silent are the places of a file where an error ends with no one told.
-func silent(file string, b []byte) [][]int {
-	if path.Ext(file) == ".rs" {
-		return silentRust(b)
+func silentCatch(b []byte) (out [][]int) {
+	out = emptyCatch.FindAllIndex(b, -1)
+	for _, at := range quiet.FindAllIndex(b, -1) {
+		if !returns.Match(tried(b, at)) && !returns.Match(rest(b, at[1])) { // then undefined is an answer, and the caller sees it
+			out = append(out, at)
+		}
 	}
-	return slices.DeleteFunc(swallows(file).FindAllIndex(b, -1), func(at []int) bool { return harmless.Match(tried(b, at)) })
+	for _, at := range dropsIt.FindAllIndex(b, -1) {
+		if alone(b, at) {
+			out = append(out, at)
+		}
+	}
+	empty := map[string]bool{}
+	for _, m := range noop.FindAllSubmatch(b, -1) {
+		empty[string(m[1])+string(m[2])] = true
+	}
+	for _, at := range named.FindAllSubmatchIndex(b, -1) {
+		if empty[string(b[at[2]:at[3]])] {
+			out = append(out, at[:2])
+		}
+	}
+	slices.SortFunc(out, func(a, b []int) int { return a[0] - b[0] })
+	return slices.DeleteFunc(out, func(at []int) bool {
+		code := tried(b, at)
+		return harmless.Match(code) || explained(b, bytes.LastIndexByte(b[:at[0]-len(code)], '\n')+1, at[1], "//")
+	})
+}
+
+func silentPython(b []byte) [][]int {
+	out := slices.DeleteFunc(emptyExcept.FindAllIndex(b, -1), func(at []int) bool {
+		return harmless.Match(tried(b, at)) || explained(b, at[0], at[1], "#")
+	})
+	for _, at := range suppressed.FindAllIndex(b, -1) {
+		inside, _, _ := bytes.Cut(bytes.TrimLeft(b[at[1]:], "\r\n"), []byte("\n"))
+		if !harmless.Match(inside) && !bytes.HasPrefix(bytes.TrimSpace(inside), []byte("#")) && !explained(b, at[0], at[1], "#") {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+// rest is what comes after i in the same block.
+func rest(b []byte, i int) []byte {
+	depth := 0
+	for end := i; end < len(b); end++ {
+		switch b[end] {
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth < 0 {
+				return b[i:end]
+			}
+		}
+	}
+	return b[i:]
+}
+
+// alone is a call whose result nobody takes. As a value, `.catch(() => null)` is an answer that the code can look at.
+func alone(b []byte, at []int) bool {
+	call := tried(b, at)
+	if !onItsOwn.Match(call) {
+		return false
+	}
+	before := bytes.TrimRight(b[:at[0]-len(call)], " \t\r\n")
+	after := bytes.TrimLeft(b[at[1]:], " \t\r\n")
+	return (len(before) == 0 || !bytes.ContainsRune([]byte("=(,[?:&|+>"), rune(before[len(before)-1]))) &&
+		(len(after) == 0 || !bytes.ContainsRune([]byte(".,)]?:&|+="), rune(after[0])))
 }
 
 // tried is the code whose error is caught: back to its `try`, or the chain of a `.catch(`.

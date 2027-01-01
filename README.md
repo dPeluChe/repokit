@@ -32,7 +32,7 @@ repokit doctor             # proves that they block, in a throwaway repo
 ```
 
 There is nothing to install in each repo and no version to pin. repokit updates itself at most
-once a day, after a push (`REPOKIT_NO_UPDATE=1` turns that off). Your repo's own hooks, husky and
+once a day, after a push (`REPOKIT_NO_UPDATE=1` turns that off). `REPOKIT_VERSION=0.2.11` in front of `sh` installs that one. Your repo's own hooks, husky and
 lefthook included, keep running.
 
 ## In a repo
@@ -45,7 +45,7 @@ has), with what repokit found, how to prove it, what not to touch and what to re
 ```yaml
 checks:
   lint: npm run lint
-  typecheck: npx tsc --noEmit
+  typecheck: npx --no-install tsc --noEmit
   test: npm test
 push: [lint, typecheck]
 ```
@@ -55,7 +55,7 @@ Then:
 | Command | What it does |
 |---|---|
 | `repokit run [check...]` | Runs the checks now |
-| `repokit gate [base]` | Reviews the whole branch: every rule and every check. It also says when the branch weakens a check, swallows an error or leaves fewer tests. For a PR, and for CI |
+| `repokit gate [base]` | Reviews the whole branch: every rule and every check. It also says when the branch weakens a check, swallows an error or leaves fewer tests. For a PR, and for CI. `--all` reads the whole repo and not a branch, and blocks nothing; `--json` is for a program |
 | `repokit size [lines]` | Files with more lines of code than the limit in the whole repo, the longest first. The gate looks only at the ones a branch made longer |
 | `repokit docs` | Links in the docs that are not there; as a note, paths and commands. In a workspace it also looks in the repos cloned inside the root, or beside it when its `.gitignore` names them, and from them in the root. It says how many it looked up |
 | `repokit janitor` | Local branches and extra worktrees: which ones are already in the main branch, also after a squash if `gh` is logged in, and which ones could lose work. `--apply` deletes the branches in the first group, only in this clone, and never a worktree |
@@ -71,7 +71,7 @@ stops; `repokit run` and `repokit gate` say so before you push.
 
 | Command | What it does |
 |---|---|
-| `repokit skills` | Can every agent load its skills, and are the clones they link to up to date? `--update` brings the latest |
+| `repokit skills` | Can every agent load its skills, and are the clones they link to up to date? It asks the remote of each clone. `--update` brings the latest |
 | `repokit feedback "..."` | Writes down what repokit got wrong or could do better, with the last thing it blocked; `--skill <name>` does it for a skill. It stays in `~/.config/repokit/`. Each one is a thread: `list`, `show`, `reply` and `done`, and the next session of whoever has to read it says so |
 | `repokit repos [folder]` | Which repos use repokit |
 

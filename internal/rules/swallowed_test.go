@@ -17,7 +17,29 @@ func TestSwallowed(t *testing.T) {
 		{"src/a.ts", "try { send() } catch {}\n", true},
 		{"src/a.ts", "send().catch(() => {})\n", true},
 		{"src/a.ts", "send()\n  .catch((e) => { })\n", true},
-		{"src/a.ts", "send().catch(() => null)\n", false},
+		{"src/a.ts", "const a = await send().catch(() => null)\n", false},
+		{"src/a.ts", "const a =\n  await send().catch(() => null)\n", false},
+		{"src/a.ts", "await Promise.all([\n  send().catch(() => null),\n  send().catch(() => null)\n])\n", false},
+		{"src/a.ts", "return send().catch(() => undefined)\n", false},
+		{"src/a.ts", "const f = () => send().catch(() => undefined)\n", false},
+		{"src/a.ts", "if (x) {\n  send()\n    .catch(() => null)\n    .then(next)\n}\n", false},
+		{"src/a.ts", "const x = 1\nawait p.catch(() => undefined)\nnext()\n", true},
+		{"src/a.ts", "void send({ a: 1 }).catch((e) => void e);\n", true},
+		{"src/a.ts", "if (x) {\n  send()\n    .then(next)\n    .catch(() => null)\n}\n", true},
+		{"src/a.ts", "await p.catch(() => undefined) // the next tick sends it\n", false},
+		{"src/a.ts", "// the next tick sends it\nawait p.catch(() => undefined)\n", false},
+		{"src/a.ts", "const noop = () => {}\nconst a = await p.catch(noop)\n", true},
+		{"src/a.ts", "function ignore(e: Error): void {}\np.catch(ignore)\n", true},
+		{"src/a.ts", "const report = (e) => { log(e) }\np.catch(report)\n", false},
+		{"src/a.ts", "try { send() } catch { return undefined }\n", true},
+		{"src/a.ts", "try { send() } catch {\n  return;\n}\n", true},
+		{"src/a.ts", "try { send() } catch (e) { void e }\n", true},
+		{"src/a.ts", "try { return parse(a) } catch { return undefined }\n", false},
+		{"src/a.ts", "try { send() } catch { return null }\n", false},
+		{"src/a.ts", "function f() {\n  try { a = parse(b) } catch { return undefined }\n  return a\n}\n", false},
+		{"src/a.ts", "function f() {\n  try { send() } catch { return }\n  next()\n}\nfunction g() { return 1 }\n", true},
+		{"src/a.ts", "try { send() } catch { throw e }\n", false},
+		{"src/a.ts", "try { send() } catch { return } // nobody waits for it\n", false},
 		{"src/a.ts", "try { send() } catch { /* the next tick retries */ }\n", false},
 		{"src/a.ts", "try { send() } catch (e) { report(e) }\n", false},
 		{"src/a.ts", "try { localStorage.setItem(k, v) } catch {}\n", false},
@@ -37,6 +59,13 @@ func TestSwallowed(t *testing.T) {
 		{"a.py", "try:\n    send()\nexcept (ValueError, Exception) as e: pass\n", true},
 		{"a.py", "try:\n    send()\nexcept FileNotFoundError:\n    pass\n", false},
 		{"a.py", "try:\n    send()\nexcept Exception:\n    pass  # the queue sends it again\n", false},
+		{"a.py", "with contextlib.suppress(Exception):\n    send()\n", true},
+		{"a.py", "with suppress(ValueError, Exception):\n    send()\n", true},
+		{"a.py", "with contextlib.suppress(FileNotFoundError):\n    send()\n", false},
+		{"a.py", "with contextlib.suppress(Exception):\n    os.remove(tmp)\n", false},
+		{"a.py", "with contextlib.suppress(Exception):  # the queue sends it again\n    send()\n", false},
+		{"a.py", "# the queue sends it again\nwith contextlib.suppress(Exception):\n    send()\n", false},
+		{"a.py", "try:\n    send()\n# the queue sends it again\nexcept Exception:\n    pass\n", false},
 		{"a.rs", "fn a() {\n    let _ = fs::write(p, s);\n}\n", true},
 		{"a.rs", "fn a() {\n    save(&state)\n        .await\n        .ok();\n}\n", true},
 		{"a.rs", "fn a() {\n    if let Err(_) = save() {}\n}\n", true},
@@ -62,7 +91,7 @@ func TestSwallowed(t *testing.T) {
 		{"a.rs", "fn a() {\n    match tx.send(1) {\n        Err(_) => {}\n        _ => {}\n    }\n}\n", false},
 		{"tests/a.rs", "fn a() {\n    let _ = save();\n}\n", false},
 	} {
-		if got := swallows(c.file) != nil && len(silent(c.file, []byte(c.text))) > 0; got != c.want {
+		if got := swallows(c.file) != nil && len(swallows(c.file)([]byte(c.text))) > 0; got != c.want {
 			t.Errorf("%s %q: %v", c.file, c.text, got)
 		}
 	}
@@ -81,34 +110,8 @@ func TestSwallowed(t *testing.T) {
 
 func swallowed(t *testing.T, before, after map[string]string) []string {
 	t.Helper()
-	root := t.TempDir()
-	git := func(args ...string) string {
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"}, args...)...)
-		cmd.Dir = root
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-		return string(out)
-	}
-	write := func(files map[string]string) (names []string) {
-		for f, text := range files {
-			names = append(names, f)
-			at := filepath.Join(root, f)
-			if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return names
-	}
-	git("init", "-q")
-	write(before)
-	git("add", ".")
-	git("commit", "-q", "-m", "x")
-	files := write(after)
+	root, _ := repoWith(t, before)
+	files := put(t, root, after)
 	diff, err := BranchDiff(root, "HEAD", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +121,41 @@ func swallowed(t *testing.T, before, after map[string]string) []string {
 		t.Fatal(err)
 	}
 	return got
+}
+
+// repoWith is a repo with these files in its only commit.
+func repoWith(t *testing.T, files map[string]string) (root string, git func(...string) string) {
+	t.Helper()
+	root = t.TempDir()
+	git = func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	put(t, root, files)
+	git("add", ".")
+	git("commit", "-q", "-m", "x")
+	return root, git
+}
+
+func put(t *testing.T, root string, files map[string]string) (names []string) {
+	t.Helper()
+	for f, text := range files {
+		names = append(names, f)
+		at := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return names
 }
 
 func TestFewerTests(t *testing.T) {

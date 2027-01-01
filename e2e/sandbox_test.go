@@ -2,22 +2,41 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dPeluChe/repokit/internal/hooks"
 )
 
 var binDir string
 
+// with it, the binary writes there what the tests reach: `go tool covdata percent -i=<folder>`
+var coverDir = os.Getenv("GOCOVERDIR")
+
+// The hooks of these tests live in the git config, and older versions do not have that.
 func TestMain(m *testing.M) {
+	out, _ := exec.Command("git", "version").Output() // with no git, the version is empty and says so
+	if !hooks.NewEnough(string(out)) {
+		fmt.Printf("e2e needs git %s or newer, found %q: skipping\n", hooks.NeedsGit, strings.TrimSpace(string(out)))
+		if os.Getenv("CI") != "" {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	dir, err := os.MkdirTemp("", "repokit-e2e-")
 	if err != nil {
 		panic(err)
 	}
 	binDir = dir
-	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=1.0.0", "-o", filepath.Join(dir, "repokit"), "../cmd/repokit").CombinedOutput(); err != nil {
+	build := []string{"build", "-ldflags", "-X main.version=1.0.0", "-o", filepath.Join(dir, "repokit")}
+	if coverDir != "" {
+		build = append(build, "-cover", "-coverpkg=github.com/dPeluChe/repokit/...")
+	}
+	if out, err := exec.Command("go", append(build, "../cmd/repokit")...).CombinedOutput(); err != nil {
 		panic(string(out))
 	}
 	code := m.Run()
@@ -57,7 +76,7 @@ func sandbox(t *testing.T) *box {
 	}
 	b := &box{t: t, home: home, dir: filepath.Join(home, "repo")}
 	b.env = []string{"HOME=" + home, "GIT_CONFIG_GLOBAL=" + filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
-		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir()}
+		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir(), "GOCOVERDIR=" + coverDir}
 	b.must("git", "config", "--global", "user.name", "t")
 	b.must("git", "config", "--global", "user.email", "t@example.org")
 	b.must("git", "config", "--global", "init.defaultBranch", "main")

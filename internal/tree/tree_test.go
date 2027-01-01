@@ -188,7 +188,9 @@ func TestDocs(t *testing.T) {
 			"````", "```", "[in code](nope.md)", "```", "[in code](nope.md)", "````", "`[span](nope.md)`",
 		}, "\n"),
 		"docs/JOURNAL/2611.md":   "[old](gone.md)",
-		"docs/RESEARCH/study.md": "`src/theirs.ts` [gone](gone.md)",
+		"docs/RESEARCH/study.md": "`src/theirs.ts` [gone](gone.md) [code as it was](../../src/old.ts)",
+		".gitignore":             "target/\n*.log\n",
+		"docs/BUILD.md":          "`src/target/x` `src/target` `src/run.log`",
 	})
 	var got []string
 	broken, seen := Docs(tr)
@@ -208,7 +210,7 @@ func TestDocs(t *testing.T) {
 	if !tr.Had(Broken{File: "docs/x.md", Kind: Path, Target: "Guide.md"}) || tr.Had(Broken{File: "x.md", Kind: Path, Target: "Guide.md"}) {
 		t.Error("Had does not start a path at its doc")
 	}
-	if want := (Seen{Docs: 6, Of: [3]int{Link: 9, Path: 2, Command: 4}}); seen != want {
+	if want := (Seen{Docs: 7, Of: [3]int{Link: 9, Path: 5, Command: 4}}); seen != want {
 		t.Errorf("seen %+v, want %+v", seen, want)
 	}
 	slices.Sort(got)

@@ -91,19 +91,26 @@ func Installed(event string) (string, bool) {
 
 func section(event string) string { return "hook.repokit-" + event }
 
+// NeedsGit is the first version with hooks in its config.
+const NeedsGit = "2.54"
+
 var gitVersion = regexp.MustCompile(`(\d+)\.(\d+)`)
+
+// NewEnough reads what `git version` says.
+func NewEnough(version string) bool {
+	m := gitVersion.FindStringSubmatch(version)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major > 2 || major == 2 && minor >= 54
+}
 
 func supported() error {
 	out, err := gitx.Run("", "version")
-	if err != nil {
+	if err != nil || NewEnough(out) {
 		return err
 	}
-	if m := gitVersion.FindStringSubmatch(out); m != nil {
-		major, _ := strconv.Atoi(m[1])
-		minor, _ := strconv.Atoi(m[2])
-		if major > 2 || major == 2 && minor >= 54 {
-			return nil
-		}
-	}
-	return fmt.Errorf("global hooks need git 2.54 or newer and this is %q", out)
+	return fmt.Errorf("global hooks need git %s or newer and this is %q", NeedsGit, out)
 }

@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions # they are fixed to a commit, so nothing else says there is a newer one
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      modules: {patterns: ["*"]}

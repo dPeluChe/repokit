@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -80,6 +82,92 @@ func TestGateSaysThatNoCheckRan(t *testing.T) {
 	b.says(b.must("repokit", "gate", "--rules"), "PASS  the rules only: no check ran\n")
 }
 
+func TestGateWithNothingToReview(t *testing.T) {
+	b := sandbox(t)
+	b.write(".github/workflows/ci.yml", "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: them/act@v1\n")
+	b.write("a.ts", "try { send() } catch {}\n")
+	b.commit(".repokit.yml", "checks:\n  lint: \"true\"\nlimits: {file_lines: 1}\npush: []\n", "x")
+	b.write("old.ts", "a()\nb()\n")
+	b.must("git", "add", "-A")
+	b.must("git", "commit", "-m", "y")
+	b.remote()
+	out := b.must("repokit", "gate")
+	b.says(out, "skip every rule  nothing differs from origin/main", "ok   lint", "PASS  the checks only")
+	b.silent(out, "ok   swallowed-errors", "ok   lowered-bar")
+	b.says(b.must("repokit", "gate", "--rules"), "NOTHING REVIEWED")
+
+	out = b.must("repokit", "gate", "--all")
+	b.says(out, "nothing here blocks", "    2  old.ts", "a.ts:1  catch {}", "note ci-timeout", "ci.yml:6  them/act@v1", "ok   data-files", "Not looked at here")
+	b.fails([]string{"takes no base"}, "repokit", "gate", "--all", "origin/main")
+}
+
+func TestGateAsData(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-qc", "work")
+	b.write(".repokit.yml", "checks:\n  good: \"true\"\n  bad: echo no && false\n  web: {run: \"true\", when: \"web/**\"}\npush: []\n")
+	b.commit("a.ts", "try { send() } catch {}\n", "x")
+	read := func(args ...string) (r struct {
+		Version, Base, Result string
+		Rules                 []struct {
+			Rule, Status string
+			Lines        []string
+		}
+		Checks []struct{ Name, Status, Log string }
+	}) {
+		out, err := b.run("repokit", args...)
+		if wrong := json.Unmarshal([]byte(out), &r); wrong != nil || (err != nil) != (r.Result == "fail") {
+			t.Fatalf("%v, %v: %s", wrong, err, out)
+		}
+		return r
+	}
+	r := read("gate", "--json")
+	if r.Version != "1.0.0" || r.Base != "origin/main" || r.Result != "fail" || len(r.Checks) != 3 {
+		t.Fatalf("%+v", r)
+	}
+	status := map[string]string{}
+	for _, c := range r.Checks {
+		status[c.Name] = c.Status
+	}
+	for _, f := range r.Rules {
+		status[f.Rule] = f.Status
+	}
+	for name, want := range map[string]string{"good": "pass", "bad": "fail", "web": "skipped", "swallowed-errors": "note", "file-size": "ok"} {
+		if status[name] != want {
+			t.Errorf("%s: %q, want %q", name, status[name], want)
+		}
+	}
+	if r := read("gate", "--json", "--rules"); r.Result != "rules-only" || len(r.Checks) != 0 {
+		t.Errorf("%+v", r)
+	}
+	if r := read("gate", "--json", "--all"); r.Result != "audit" {
+		t.Errorf("%+v", r)
+	}
+	b.says(b.must("repokit", "status", "--json"), `"config": true`, `"trusted": true`, `"name": "web"`, `"when": "web/**"`)
+}
+
+func TestRunNamesWhatPassed(t *testing.T) {
+	b := sandbox(t)
+	b.write(".repokit.yml", "checks:\n  build: \"true\"\n  lint: \"false\"\npush: []\n")
+	b.silent(b.fails([]string{"FAIL lint", "1 failed, 1 passed: build 0s"}, "repokit", "run"), "repokit ok")
+	b.silent(b.must("repokit", "run", "build"), "passed:")
+}
+
+// npx is a fake one: it says what it was told and never uses the network.
+func TestNoPackageFromTheNetwork(t *testing.T) {
+	b := sandbox(t)
+	b.write("../fake/npx", "#!/bin/sh\n[ \"$npm_config_yes\" = false ] && { echo 'npm error npx canceled due to missing packages and no YES option: [\"tsc@2.0.4\"]'; exit 1; }\necho downloaded\n")
+	b.must("chmod", "+x", filepath.Join(b.home, "fake", "npx"))
+	b.write(".repokit.yml", "checks:\n  typecheck: PATH=\""+filepath.Join(b.home, "fake")+":$PATH\" npx tsc --noEmit\n")
+	b.write("package.json", `{"devDependencies": {"typescript": "^5"}}`)
+	b.says(b.fails([]string{"FAIL typecheck", "Dependencies are not installed here: run `npm install` first"}, "repokit", "run"))
+	b.write("package.json", `{}`) // a tool that no install brings
+	b.must("repokit", "run")
+	b.write("package.json", `{"devDependencies": {"typescript": "^5"}}`)
+	b.write("node_modules/x/a", "x")
+	b.must("repokit", "run")
+}
+
 func TestGateNamesAnAllowThatCoversNothing(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
@@ -121,7 +209,7 @@ func TestACheckWithoutItsTool(t *testing.T) {
 	b.write(".repokit.yml", "checks:\n  lint: no-such-tool-here .\n  test: \"false\"\n")
 	out := b.fails([]string{"lint stopped at a command that is not here (exit 127)"}, "repokit", "run")
 	b.silent(out, "test stopped")
-	b.write("package.json", "{}\n")
+	b.write("package.json", `{"devDependencies": {"eslint": "^9"}}`)
 	out = b.fails([]string{"Dependencies are not installed here"}, "repokit", "run")
 	b.silent(out, "stopped at a command")
 }

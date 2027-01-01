@@ -1,0 +1,59 @@
+package rules
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestExposed(t *testing.T) {
+	const file = ".github/workflows/ci.yml"
+	sha := strings.Repeat("a1", 20)
+	good := "on: [push, pull_request]\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v7\n      - uses: ./here\n      - uses: docker://alpine@sha256:1\n      - uses: them/act@" + sha + " # v2\n"
+	for _, c := range []struct {
+		name, before, after string
+		want                []string
+	}{
+		{"a good one", "", good, nil},
+		{"an action by its tag", "", good + "      - uses: them/act/sub@v2\n", []string{":12  them/act/sub@v2"}},
+		{"one that was there", good + "      - uses: them/act@v2\n", good + "      - uses: them/act@v2\n      - run: x\n", nil},
+		{"a newer tag", good + "      - uses: them/act@v2\n", good + "      - uses: them/act@v3\n", []string{":12  them/act@v3"}},
+		{"a workflow of somebody else", "", "permissions: {}\njobs:\n  a:\n    uses: them/x/.github/workflows/y.yml@main\n", []string{":4  them/x/.github/workflows/y.yml@main"}},
+		{"no permissions", "", "on: push\njobs:\n  a: {runs-on: x}\n  b: {runs-on: x, permissions: {}}\n  c: {runs-on: x}\n", []string{":1  a, c"}},
+		{"jobs that were there", "on: push\njobs:\n  a: {runs-on: x}\n", "on: push\njobs:\n  a: {runs-on: y}\n", nil},
+		{"own machine", "", "on:\n  pull_request:\n    branches: [main]\npermissions: {}\njobs:\n  a:\n    runs-on: [self-hosted, linux]\n", []string{":7  a"}},
+		{"own machine, on push", "", "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: self-hosted\n", nil},
+		{"one more on its own machine", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted}\n", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted}\n  b: {runs-on: self-hosted}\n", nil},
+		{"not YAML", "", "on: [\n", nil},
+	} {
+		got := workflows(t, map[string]string{file: c.before}, map[string]string{file: c.after})
+		if len(got) != len(c.want) || !slices.EqualFunc(got, c.want, func(g, w string) bool { return strings.HasPrefix(g, file+w+"  ") }) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+	old := "on: push\njobs:\n  a:\n    steps:\n      - uses: them/act@v2\n"
+	if got := workflows(t, map[string]string{file: old}, map[string]string{".github/workflows/new.yml": old}); len(got) > 0 {
+		t.Errorf("a new name for the file: %q", got)
+	}
+}
+
+func workflows(t *testing.T, before, after map[string]string) []string {
+	t.Helper()
+	root, git := repoWith(t, before)
+	git("remote", "add", "origin", "https://github.com/us/app.git")
+	for f := range before {
+		if _, still := after[f]; !still {
+			if err := os.Remove(filepath.Join(root, f)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	put(t, root, after)
+	got, err := Exposed(root, git("rev-parse", "HEAD"), []string{".github/workflows/ci.yml", ".github/workflows/new.yml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}

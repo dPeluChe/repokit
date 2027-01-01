@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -77,7 +78,7 @@ func runChecks(w io.Writer, root string, names []string) error {
 	if len(checks) == 0 {
 		return fmt.Errorf("%s has no checks", config.File)
 	}
-	passed := runner.Run(w, root, checks, cfg.Parallel, false)
+	_, passed := runner.Run(w, root, checks, cfg.Parallel, false)
 	if why := hooks.Waiting(root, cfg); why != "" {
 		fmt.Fprintln(w, "note trust ", why)
 	}
@@ -87,7 +88,50 @@ func runChecks(w io.Writer, root string, names []string) error {
 	return nil
 }
 
-func status(root string) error {
+// statusJSON is `status` for a program.
+type statusJSON struct {
+	Version   string        `json:"version"`
+	Hooks     bool          `json:"hooks"`   // registered on this machine
+	Flowkit   bool          `json:"flowkit"` // still wired in this repo
+	Config    bool          `json:"config"`
+	Trusted   bool          `json:"trusted"`
+	Checks    []checkStatus `json:"checks"`
+	FileLines int           `json:"file_lines"`
+	Off       []string      `json:"off"`
+}
+
+type checkStatus struct {
+	Name    string `json:"name"`
+	Command string `json:"command"`
+	When    string `json:"when,omitempty"`
+	Commit  bool   `json:"commit"`
+	Push    bool   `json:"push"`
+}
+
+func statusData(root string) (statusJSON, error) {
+	_, hooked := hooks.Installed("pre-push")
+	s := statusJSON{Version: version, Hooks: hooked, Flowkit: migrate.Wired(root), Checks: []checkStatus{}, Off: []string{}}
+	cfg, err := config.Load(root, version)
+	s.FileLines = cfg.FileLines()
+	if err != nil || cfg == nil {
+		return s, err
+	}
+	s.Config, s.Off = true, append(s.Off, cfg.Off...)
+	s.Trusted = len(cfg.Commit)+len(cfg.Push) == 0 || hooks.Trusted(root, cfg)
+	for _, c := range cfg.Checks {
+		s.Checks = append(s.Checks, checkStatus{c.Name, c.Cmd, c.When, slices.Contains(cfg.Commit, c.Name), slices.Contains(cfg.Push, c.Name)})
+	}
+	return s, nil
+}
+
+func status(root string, asJSON bool) error {
+	if asJSON {
+		s, err := statusData(root)
+		if err != nil {
+			return err
+		}
+		return printJSON(s)
+	}
 	fmt.Println("repokit ", version)
 	if cmd, ok := hooks.Installed("pre-push"); ok {
 		fmt.Println("hooks    registered:", strings.TrimSuffix(cmd, " hook pre-push"))

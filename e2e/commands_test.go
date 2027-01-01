@@ -40,7 +40,7 @@ func TestHelpOfOneCommand(t *testing.T) {
 	}
 	b.says(b.must("repokit", "feedback", "--help"), "feedback \"text\"", "done <number>")
 	b.says(b.must("repokit", "--help"), "clean [--apply]", "janitor")
-	b.says(b.must("repokit", "nope", "--help"), "clean [--apply]", "janitor")
+	b.fails([]string{"unknown command"}, "repokit", "nope", "--help")
 }
 
 func TestGate(t *testing.T) {
@@ -412,6 +412,15 @@ func TestAgentGuardAsks(t *testing.T) {
 			t.Errorf("%s %s: exit %d\n%s", c.command, c.more, code, out)
 		}
 	}
+}
+
+func TestHelpSaysHowItEnds(t *testing.T) {
+	b := sandbox(t)
+	b.says(b.must("repokit", "gate", "--help"), "--require-checks", "NOTHING REVIEWED", "exits with 1")
+	b.says(b.must("repokit", "help"), "Exit codes: 0")
+	b.fails([]string{`unknown command "bogus"`}, "repokit", "help", "bogus")
+	b.says(b.must("repokit", "feedback", "-h"), "write down what repokit got wrong")
+	b.silent(b.fails(nil, "repokit", "feedback", "what does", "-h", "do"), "write down what repokit got wrong")
 }
 
 func TestUpdate(t *testing.T) {

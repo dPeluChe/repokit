@@ -308,7 +308,7 @@ func TestPushFromABareRepo(t *testing.T) {
 func TestGateSeesWhatIsNotCommitted(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
-	b.says(b.must("repokit", "gate"), "nothing differs from origin/main", "RULES ONLY")
+	b.says(b.must("repokit", "gate"), "nothing differs from origin/main", "NOTHING REVIEWED")
 	b.must("git", "switch", "-c", "feat")
 	b.write("new.txt", token+"\n")
 	b.write(".env", "A=1\n")

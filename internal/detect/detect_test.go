@@ -12,9 +12,9 @@ func TestNode(t *testing.T) {
 		want  string
 	}{
 		"a tsconfig that only points to others": {map[string]string{"package.json": "{}",
-			"tsconfig.json": `{"files": [], "references": [{"path": "./tsconfig.app.json"}]}`}, "typecheck: npx tsc -b --noEmit"},
+			"tsconfig.json": `{"files": [], "references": [{"path": "./tsconfig.app.json"}]}`}, "typecheck: npx --no-install tsc -b --noEmit"},
 		"one with code of its own": {map[string]string{"package.json": "{}",
-			"tsconfig.json": `{"include": ["src"], "references": [{"path": "./tsconfig.node.json"}]}`}, "typecheck: npx tsc --noEmit"},
+			"tsconfig.json": `{"include": ["src"], "references": [{"path": "./tsconfig.node.json"}]}`}, "typecheck: npx --no-install tsc --noEmit"},
 		"only a build":                      {map[string]string{"package.json": `{"scripts": {"dev": "vite", "build": "vite build"}}`, "yarn.lock": ""}, "build: yarn run build"},
 		"a build beside other checks":       {map[string]string{"package.json": `{"scripts": {"build": "x", "lint": "y"}}`}, "lint: npm run lint"},
 		"nothing to run":                    {map[string]string{"package.json": `{"scripts": {"dev": "vite"}}`}, ""},
