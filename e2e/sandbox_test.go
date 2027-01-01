@@ -37,6 +37,11 @@ func TestMain(m *testing.M) {
 	if out, err := exec.Command("go", append(build, "../cmd/repokit")...).CombinedOutput(); err != nil {
 		panic(string(out))
 	}
+	if coverDir != "" { // the first run writes what all share: two first runs at once fight over that file
+		if out, err := exec.Command(filepath.Join(dir, "repokit"), "version").CombinedOutput(); err != nil {
+			panic(string(out))
+		}
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
