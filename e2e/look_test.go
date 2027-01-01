@@ -10,7 +10,7 @@ import (
 func TestPrompt(t *testing.T) {
 	b := sandbox(t)
 	b.says(b.must("repokit", "prompt"), "blocks secrets", "No known project here", "keep:", "repokit run",
-		"Goal: give this repo", "1. Write .repokit.yml", "Never go around it", "Then tell the person")
+		"Goal: give this repo", "1. Write .repokit.yml", "Never go around it", "6. repokit janitor", "do not run --apply", "7. Commit", "Then tell the person")
 	b.write("api/go.mod", "module x\n")
 	b.write("web/package.json", `{"scripts":{"lint":"true"}}`)
 	b.says(b.must("repokit", "prompt"), "Found here, from api (go), web (node)", "lint-web:", "run: cd web && npm run lint", "when: web/**")
@@ -46,7 +46,7 @@ func TestPrompt(t *testing.T) {
 	d := sandbox2(b, "root")
 	d.write("lefthook.yml", "pre-commit:\n  jobs:\n    - name: lock-root\n      run: exit 1\n")
 	d.write(".workspace-allowed", "docs\n")
-	d.says(d.must("repokit", "prompt"), "Goal: move this repo from flowkit", "- docs\n", "skip steps 2 and 3", "1. repokit clean ")
+	d.says(d.must("repokit", "prompt"), "Goal: move this repo from flowkit", "- docs\n", "skip steps 2 and 3, and in step 6 run `repokit janitor --repos`", "1. repokit clean ")
 	d.must("repokit", "clean", "--apply")
 }
 

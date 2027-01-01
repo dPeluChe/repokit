@@ -54,13 +54,16 @@ What to do:
   3. repokit doctor --lint    proves that the lint sees the JS, TS, Python, Go, Swift and shell files
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses, for the person to decide
-  6. %s
+  6. repokit janitor          what this repo leaves on the machine: merged branches, Docker, build folders, temporary folders
+     of agents. Only read it: do not run --apply nor the commands it prints
+  7. %s
 
 Then tell the person, in their language:
   - The PR, which checks run on commit, on push and in the gate, and how long the push took
   - What failed, and if it already failed before this job
   - What repokit blocked by mistake, let through or did not run: the command and its exact output
   - From steps 3 to 5, how many findings there are and the ones that deserve a task
+  - From step 6, how much space it takes and what could go first. Keep it out of the PR: it can name other projects
   - What was confusing or slow
 Save each one that is about repokit or a skill, without secrets, so that its repo gets it:
   repokit feedback [--skill <name>] "what happened, and what you expected"
@@ -109,7 +112,7 @@ func prompt(root string) error {
 	}
 	fmt.Printf("repokit prompt  this is the job; reading it changes nothing\n\nRepo: %s\nGoal: %s, and tell the person how it went\n\n%s\n%s", root, goal, always, found)
 	if len(known.Only) > 0 && len(known.Checks) == 0 {
-		fmt.Println("\nThis root only holds other repos, so it needs no checks: skip steps 2 and 3")
+		fmt.Println("\nThis root only holds other repos, so it needs no checks: skip steps 2 and 3, and in step 6 run `repokit janitor --repos`, which reads all of them")
 	}
 	if len(known.Checks) > 0 && !slices.ContainsFunc(known.Checks, config.Check.IsLint) {
 		fmt.Println("\nNo linter found. Look in the README, CI and scripts/. If there is none, skip step 3 and tell the person: adding one is another job")
