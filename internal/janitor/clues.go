@@ -106,7 +106,7 @@ func (c clone) landedElsewhere(sha string) string {
 // remote are the branches on GitHub whose work is in the main branch, as judge says it of the ones here.
 // Nothing deletes them: these are the commands for a person.
 func (c clone) remote() (lines []string) {
-	if len(c.prs) == 0 {
+	if c.prs == nil { // one of them can have a pull request open
 		return nil
 	}
 	for name, sha := range gitx.Heads(c.root, "origin") {

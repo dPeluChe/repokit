@@ -182,6 +182,26 @@ func TestJanitorSameFiles(t *testing.T) {
 		"feat/covered  the same files as ", "and its commits also changed files that it has again as they were: 1, such as work.txt", "Deleted branches: 1.")
 }
 
+// A repo that works with no pull requests has branches left on GitHub too.
+func TestJanitorRemoteWithNoPulls(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "a\n", "x")
+	b.remote()
+	b.must("git", "push", "-q", "origin", "main")
+	b.branch("feat/direct")
+	b.must("git", "merge", "-q", "--squash", "feat/direct")
+	b.must("env", fmt.Sprintf("GIT_COMMITTER_DATE=@%d +0000", time.Now().Add(time.Minute).Unix()), "git", "commit", "-q", "-m", "direct")
+	b.must("git", "branch", "feat/started") // equal to main, and somebody can be about to work there
+	b.must("git", "push", "-q", "origin", "main", "feat/direct", "feat/started")
+	const left = "git push origin --delete 'feat/direct'  # the same files as "
+	b.gh("")
+	out := b.must("repokit", "janitor")
+	b.says(out, "their work is in the main branch", left)
+	b.silent(out, "--delete 'feat/started'")
+	b.gh()
+	b.silent(b.must("repokit", "janitor"), left)
+}
+
 func TestJanitorWithoutGitHub(t *testing.T) {
 	b := sandbox(t)
 	b.commit("a.txt", "a\n", "x")
