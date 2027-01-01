@@ -20,6 +20,7 @@ the part of the command you are about to change.
 | `internal/session/` | What an agent is told when a session starts and when a turn ends |
 | `internal/janitor/` | Local branches and worktrees: what deleting each one would lose |
 | `internal/detect/`, `internal/migrate/` | Propose a config; take flowkit out |
+| `internal/config/`, `internal/gitx/` | Read `.repokit.yml`; talk to git |
 | `internal/doctor/`, `internal/update/` | Prove the hooks work; update the binary |
 | `e2e/` | The real binary through real git, in a home of its own |
 
@@ -53,7 +54,7 @@ the part of the command you are about to change.
 - The guard and the secret scan say what they blocked and what to do instead, and never print
   the secret.
 - Comments say why, at most three lines. Files under 500 lines of code. English everywhere
-  except `docs/TASK_TODO.md`, in the owner's language. No em dashes.
+  except `docs/TASK_TODO.md` and `docs/TASK_COMPLETED/`, in the owner's language. No em dashes.
 - No personal identity, client names or secrets: this repo is public.
 - User-facing changes add a line to `CHANGELOG.md`. A release is a `vX.Y.Z` tag on `main` with
   its section there; every machine takes it within a day, so try it on a real repo first.

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCommitRules(t *testing.T) {
@@ -151,6 +152,19 @@ func TestChecksOnCommitAndPush(t *testing.T) {
 	b.commit("NOTES.md", "x\n", "docs")
 	b.write("lint-bad", "")
 	b.says(b.must("git", "push"), "only .md files")
+}
+
+// A check that starts a server in the background and ends well holds nobody.
+func TestACheckLeavesSomethingRunning(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".repokit.yml", "checks:\n  test: sleep 20 & echo started\n  lint: sleep 20 & false\n", "x")
+	b.must("repokit", "trust")
+	start := time.Now()
+	b.says(b.must("repokit", "run", "test"), "test")
+	b.fails([]string{"FAIL lint"}, "repokit", "run", "lint")
+	if took := time.Since(start); took > 12*time.Second {
+		t.Errorf("took %s", took)
+	}
 }
 
 func TestPushFindsASecretCommittedWithoutHooks(t *testing.T) {

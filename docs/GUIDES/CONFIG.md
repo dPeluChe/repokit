@@ -113,4 +113,5 @@ request:
 | Variable | Effect |
 |---|---|
 | `REPOKIT_NO_UPDATE=1` | No daily update |
+| `REPOKIT_BIN=<folder>` | Where `install.sh` puts the binary, in place of `~/.local/bin` |
 | `REPOKIT_GUARD=off` | In front of one command: a person approved what the agent guard blocks |

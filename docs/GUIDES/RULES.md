@@ -25,8 +25,11 @@ A note never stops anything. During a merge there are no notes.
 
 A push looks at every commit that remote does not have, so a secret that was committed and deleted
 later is still found: it would stay in the history. In a merge, only what you wrote to resolve it
-counts, not what the other branch brought. A push and the gate also read the commit messages, not those of tags. For a remote this clone never fetched, such as a new
-fork, repokit asks it which branches it has.
+counts, not what the other branch brought. A push and the gate also read the commit messages, not those of tags.
+
+For a new branch, and when some of the commits look as if they were there, repokit asks the server which branches it
+has. What the server already has is not judged again, also when the same push takes it out of a branch: a secret there is
+already out, and only a new one in its place helps. With no answer from the server, every commit is judged.
 
 ## Archives and backups
 

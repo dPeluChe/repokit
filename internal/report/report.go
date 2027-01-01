@@ -41,7 +41,7 @@ var (
 	caret  = regexp.MustCompile(`^\s*\^-+\^?\s+(SC\d+ \(\w+\): .+)$`)
 
 	mark     = regexp.MustCompile(`^\s*([!×✖x⚠])\s+(.+)$`)
-	soft     = regexp.MustCompile(`(?i)^(?:SC\d+ \()?(warning|warn|note|info|style)\b`)
+	soft     = regexp.MustCompile(`(?i)^(?:SC\d+ \()?(warning|warn|note|info|style)\b|^\w+Warning:`)
 	multiGap = regexp.MustCompile(`\s{2,}`)
 )
 
@@ -50,17 +50,25 @@ func parse(root, out string) []finding {
 	var fs []finding
 	seen := map[finding]bool{}
 	var path, inPath, inLine, header string
+	var py pytest
 	headerSoft, pending := false, -1
 	add := func(file, line, col, msg string, warning bool) {
 		f := finding{relative(root, file), line, col, clip(multiGap.ReplaceAllString(strings.TrimSpace(msg), "  ")), warning}
-		if !seen[f] {
+		if !seen[f] || file == "" {
 			seen[f] = true
 			fs = append(fs, f)
 		}
 	}
+	failed := func(f *finding) {
+		if f != nil {
+			add(f.File, f.Line, "", f.Msg, false)
+		}
+	}
 	for _, line := range strings.Split(strip(out), "\n") {
 		line = strings.TrimRight(line, " \r")
-		if m := banner.FindStringSubmatch(line); m != nil {
+		if f, own := py.read(line); own {
+			failed(f)
+		} else if m := banner.FindStringSubmatch(line); m != nil {
 			add(m[1], m[2], m[3], m[4], false)
 			pending = len(fs) - 1
 		} else if m := arrow.FindStringSubmatch(line); m != nil {
@@ -90,6 +98,7 @@ func parse(root, out string) []finding {
 			path, header, headerSoft = line, line, soft.MatchString(line)
 		}
 	}
+	failed(py.end())
 	slices.SortStableFunc(fs, func(a, b finding) int { return rank(a) - rank(b) })
 	return fs
 }
@@ -147,6 +156,9 @@ func Failure(name, cmd, seconds, root, out, rerun, log string) string {
 }
 
 func (f finding) at() string {
+	if f.File == "" {
+		return "(no place)"
+	}
 	if f.Col != "" {
 		return f.File + ":" + f.Line + ":" + f.Col
 	}
@@ -161,10 +173,12 @@ func repeated(fs []finding) (out [][]finding) {
 	for _, f := range fs {
 		same[what(f)] = append(same[what(f)], f)
 	}
+	given := map[finding]bool{}
 	for _, f := range fs {
 		if all := same[what(f)]; len(all) <= maxEqual {
 			out = append(out, []finding{f})
-		} else if all[0] == f {
+		} else if !given[what(f)] {
+			given[what(f)] = true
 			out = append(out, all)
 		}
 	}
