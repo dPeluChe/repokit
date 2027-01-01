@@ -28,7 +28,7 @@ This repo
   init             write .repokit.yml with the commands this repo already has
   run [check...]   run the checks now (all of them by default)
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
-                   --rules leaves the checks out
+                   --rules leaves the checks out; --require-checks fails when the repo declares none
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
   janitor [--all]  local branches and extra worktrees: which ones are already in the main branch,
@@ -170,13 +170,13 @@ func run(args []string) error {
 	case "run":
 		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args) })
 	case "gate":
-		rules := flag("--rules")
+		rules, need := flag("--rules"), flag("--require-checks")
 		base := ""
 		if len(args) > 0 {
 			base, args = args[0], args[1:]
 		}
 		return noMore(args, func() error {
-			return remember(root, os.Stdout, "repokit gate", func(w io.Writer) error { h.Out = w; return h.Gate(base, rules) })
+			return remember(root, os.Stdout, "repokit gate", func(w io.Writer) error { h.Out = w; return h.Gate(base, rules, need) })
 		})
 	}
 	return fmt.Errorf("unknown command %q, see `repokit help`", cmd)

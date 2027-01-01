@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `repokit gate` ends in `RULES ONLY` in a repo that declares no check. It said `PASS  the rules only`, and an agent or a CI log could read that as the project having passed. It still exits with 0; `repokit gate --require-checks` fails there
+- A check that stops at a command that is not here (exit 127) says so: it is a tool to install or a wrong path, not a problem in the code
+- `repokit docs` in the root of a workspace follows its links into a repo cloned beside it, when `.gitignore` has the folder of that repo. Each one came out as broken
+- The gate names an `allow` entry that covers nothing, for a misspelt `rule` or a bad pattern
+
 ## 0.2.11 (2026-12-31)
 
 What two reviews of the whole project found, and four notes:

@@ -293,6 +293,9 @@ func Match(pattern, file string) bool {
 	return ok
 }
 
+// Valid is false for a pattern that matches nothing because of how it is written.
+func Valid(pattern string) bool { return doublestar.ValidatePattern(Glob(pattern)) }
+
 // Glob is the pattern as it is matched.
 func Glob(pattern string) string {
 	if strings.HasSuffix(pattern, "/") {

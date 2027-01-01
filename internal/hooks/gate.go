@@ -17,7 +17,7 @@ import (
 
 // Gate is the whole review of a branch: every rule on what it changes, then every check.
 // It runs the same in a terminal and in CI, and one run shows every problem.
-func (h Hook) Gate(base string, rulesOnly bool) error {
+func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 	cfg, err := config.Load(h.Root, h.Version)
 	if err != nil {
 		return err
@@ -121,11 +121,19 @@ func (h Hook) Gate(base string, rulesOnly bool) error {
 			h.note("trust", why, nil)
 		}
 	}
-	if failed {
+	none := cfg == nil || len(cfg.Checks) == 0
+	if none && needChecks {
+		h.block("checks", "--require-checks: "+config.File+" declares none", nil)
+		failed = true
+	}
+	switch {
+	case failed:
 		fmt.Fprintln(h.Out, "FAIL")
 		return ErrBlocked
-	}
-	if ran == 0 {
+	case none && !rulesOnly:
+		fmt.Fprintln(h.Out, "RULES ONLY  they pass, but nothing was built, linted or tested: this repo declares no check")
+		return nil
+	case ran == 0:
 		fmt.Fprintln(h.Out, "PASS  the rules only: no check ran")
 		return nil
 	}
@@ -162,6 +170,9 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 		return true
 	}
 	strict, reasoned, allowed := rules.Judge(cfg, found)
+	if idle := rules.Useless(cfg); len(idle) > 0 {
+		h.note("lowered-bar", "these `allow` entries cover nothing", idle)
+	}
 	if len(reasoned) > 0 {
 		h.note("lowered-bar", "suppressions with a reason, for the reviewer", reasoned)
 	}

@@ -136,6 +136,22 @@ func TestDocsInAWorkspace(t *testing.T) {
 	b.says(w.must("repokit", "docs"), "docs/OLD.md")
 }
 
+// The same workspace, with its repos cloned beside the root and not inside.
+func TestDocsNameReposBesideThisOne(t *testing.T) {
+	b := sandbox(t)
+	api := sandbox2(b, "api")
+	api.write("docs/DEV.md", "x\n")
+	b.write("../plain/README.md", "x\n")
+	b.write("docs/MAP.md", "[a](../api/docs/DEV.md) [b](../api/docs/GONE.md) [c](../plain/README.md) [d](../repo/docs/MAP.md)\n")
+	b.fails([]string{"FAIL docs  4 links", "../api/docs/DEV.md"}, "repokit", "docs") // nothing says that api is a repo of this one
+	b.write(".gitignore", "/api/\n/repo/\n/plain/\n")
+	out := b.fails([]string{"FAIL docs  3 links", "../api/docs/GONE.md", "../plain/README.md", "../repo/docs/MAP.md"}, "repokit", "docs")
+	b.silent(out, "DEV.md")
+	b.write(".gitignore", "")
+	b.write("api/main.go", "package main\n") // now api is a folder of this repo
+	b.fails([]string{"FAIL docs  4 links", "../api/docs/DEV.md"}, "repokit", "docs")
+}
+
 func TestDocsAndOrphans(t *testing.T) {
 	b := sandbox(t)
 	b.write("package.json", `{"main":"src/index.ts"}`)
@@ -176,7 +192,7 @@ func TestGateSaysWhatTheBranchLeftBehind(t *testing.T) {
 	b.must("rm", "src/link.ts", "docs/src/c.txt")
 	b.write("src/link.ts", "export const l = 1\n")
 	out := b.must("repokit", "gate")
-	b.says(out, "note doc-links", "README.md:1  docs/B.md", "README.md:2  npm run dev", "docs/E.md:1  src/c.txt", "note orphans", "  src/a.ts", "  src/link.ts", "PASS")
+	b.says(out, "note doc-links", "README.md:1  docs/B.md", "README.md:2  npm run dev", "docs/E.md:1  src/c.txt", "note orphans", "  src/a.ts", "  src/link.ts", "RULES ONLY")
 	b.silent(out, "older", "docs/C.md", "npm run never")
 	b.write(".repokit.yml", "off: [orphans, doc-links]\n")
 	b.silent(b.must("repokit", "gate"), "note orphans", "note doc-links")

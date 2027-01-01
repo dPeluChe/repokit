@@ -63,16 +63,44 @@ func TestGateSaysThatNoCheckRan(t *testing.T) {
 	b.remote()
 	b.must("git", "switch", "-qc", "work")
 	b.commit("a.ts", "f()\n", "x")
-	b.says(b.must("repokit", "gate"), "PASS  the rules only: no check ran\n")
+	const none = "RULES ONLY  they pass, but nothing was built, linted or tested"
+	need := []string{"BLOCKED checks", "--require-checks", "FAIL\n"}
+	b.silent(b.must("repokit", "gate"), "PASS")
+	b.says(b.must("repokit", "gate"), none)
+	b.fails(need, "repokit", "gate", "--require-checks")
 	b.commit(".repokit.yml", "checks: {}\n", "x")
-	b.says(b.must("repokit", "gate"), "PASS  the rules only: no check ran\n")
+	b.says(b.must("repokit", "gate"), none)
+	b.fails(need, "repokit", "gate", "--require-checks")
 	b.commit(".repokit.yml", "checks:\n  web:\n    run: \"true\"\n    when: \"web/**\"\n", "x")
-	b.says(b.must("repokit", "gate"), "skip web", "PASS  the rules only: no check ran\n")
+	b.says(b.must("repokit", "gate", "--require-checks"), "skip web", "PASS  the rules only: no check ran\n")
 	b.commit(".repokit.yml", "checks:\n  lint: \"true\"\npush: []\n", "x")
 	if out := b.must("repokit", "gate"); !strings.HasSuffix(out, "\nPASS\n") {
 		t.Errorf("a gate with checks ends in PASS:\n%s", out)
 	}
 	b.says(b.must("repokit", "gate", "--rules"), "PASS  the rules only: no check ran\n")
+}
+
+func TestGateNamesAnAllowThatCoversNothing(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-qc", "work")
+	entry := func(rule, files string) string {
+		return "  - {rule: " + rule + ", files: \"" + files + "\", until: 2099-01-01, why: x}\n"
+	}
+	b.commit(".repokit.yml", "allow:\n"+entry("supression", "a/**")+entry("any", "a/[")+entry("any", "b/"), "x")
+	out := b.must("repokit", "gate")
+	b.says(out, "note lowered-bar  these `allow` entries cover nothing", "rule: supression", "files: a/[")
+	b.silent(out, "b/")
+}
+
+func TestACheckWithoutItsTool(t *testing.T) {
+	b := sandbox(t)
+	b.write(".repokit.yml", "checks:\n  lint: no-such-tool-here .\n  test: \"false\"\n")
+	out := b.fails([]string{"lint stopped at a command that is not here (exit 127)"}, "repokit", "run")
+	b.silent(out, "test stopped")
+	b.write("package.json", "{}\n")
+	out = b.fails([]string{"Dependencies are not installed here"}, "repokit", "run")
+	b.silent(out, "stopped at a command")
 }
 
 func TestGateNamesNewIgnoredSecrets(t *testing.T) {

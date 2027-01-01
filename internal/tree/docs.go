@@ -74,6 +74,9 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 		if _, err := os.Lstat(filepath.Join(t.root, p)); err == nil || strings.HasPrefix(p, "../") {
 			return "" // git ignores it, or it is another repo
 		}
+		if t.beside(p) {
+			return ""
+		}
 		return "does not exist"
 	}
 	for i, f := range t.Files {
