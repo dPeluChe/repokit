@@ -149,10 +149,11 @@ func (d *Docker) Of(r Repo) (own, maybe []Thing, causes []string) {
 		}
 		add(claims[i], t)
 	}
+	// a volume or a network says the name of its project and not the folder: two projects can have one name
 	claimOf := func(labels map[string]string) claim {
 		name := labels[projectLabel]
 		if c, ok := projects[name]; ok && name != "" {
-			return c
+			return min(c, clue)
 		}
 		return r.claims("", name)
 	}

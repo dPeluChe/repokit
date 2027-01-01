@@ -84,10 +84,11 @@ func TestJanitorDocker(t *testing.T) {
 		box1("theirs-db", "exited", "repo", other.dir, "theirs_db"),
 		box1("far-db", "exited", "far", filepath.Join(b.home, "far"), "far_db"),
 		box1("by-hand", "exited", "", "", "cccc"),
+		box1("solo-app", "exited", "solo", b.dir),
 	}, []string{
 		vol("repo_db", "repo"), vol("aaaa", "anonymous"), vol("live_db", "live"), vol("bbbb", "anonymous"), vol("copy_db", "copy"), vol("theirs_db", "repo"),
-		vol("far_db", "far"), vol("cccc", "anonymous"), vol("shop_db", "shop"), vol("dddd", "anonymous"), vol("apart_db", "apart"), vol("plain", ""),
-	}, []string{`{"Name":"copy_default","Labels":{"com.docker.compose.project":"copy"}}`, `{"Name":"live_default","Labels":{"com.docker.compose.project":"live"}}`},
+		vol("far_db", "far"), vol("cccc", "anonymous"), vol("shop_db", "shop"), vol("dddd", "anonymous"), vol("apart_db", "apart"), vol("plain", ""), vol("solo_db", "solo"),
+	}, []string{`{"Name":"solo_default","Labels":{"com.docker.compose.project":"solo"}}`, `{"Name":"copy_default","Labels":{"com.docker.compose.project":"copy"}}`, `{"Name":"live_default","Labels":{"com.docker.compose.project":"live"}}`},
 		size("repo_db", "2.5GB"), size("aaaa", "300MB"), size("bbbb", "12MB"), size("copy_db", "98.3kB"), size("cccc", "165MB"), size("dddd", "0B"))
 	out := b.must("repokit", "janitor")
 	own, rest, _ := strings.Cut(out, "nothing proves it")
@@ -95,9 +96,10 @@ func TestJanitorDocker(t *testing.T) {
 	if !ok {
 		t.Fatalf("no group for what has no owner:\n%s", out)
 	}
-	b.says(own, "a volume does not come back, 2.8 GB (3)", "2.5 GB  volume repo_db  used by repo-db-1, to delete first: `docker volume rm repo_db`",
+	b.says(own, "a volume does not come back, 2.8 GB (4)", "2.5 GB  volume repo_db  used by repo-db-1, to delete first: `docker volume rm repo_db`",
 		"300 MB  container repo-cache-1  stopped 5 days ago: `docker rm -v repo-cache-1`", "1 kB  container repo-db-1  stopped 5 days ago: `docker rm -v repo-db-1`")
 	b.says(maybe, "container copy-db  stopped 5 days ago, started from "+gone, "volume copy_db", "network copy_default  nothing runs on it: `docker network rm copy_default`",
+		"volume solo_db  used by nothing", "network solo_default", // only the name of the project says that they are
 		"volume shop_db  used by nothing, created 20 days ago", "note  repo-cache-1 keeps /data in a volume with no name (300 MB)", "note  live-db keeps /data")
 	b.says(loose, "165 MB  container by-hand", "volume dddd", "volume plain")
 	for _, no := range []string{"theirs", "far", "apart", "live_d", "container live", "volume aaaa", "volume bbbb", "volume cccc"} {
@@ -135,7 +137,7 @@ func TestJanitorFolders(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".gitignore", "target/\nnode_modules/\ndist\n.env\n/data/\nbuild/\n", "x")
 	b.gh()
-	for _, f := range []string{"target/a", "web/node_modules/x/index.js", "my app/dist/a.js", "data/local.db", "build/a", ".env"} {
+	for _, f := range []string{"target/a", "web/node_modules/x/index.js", "my app/dist/a.js", "-x/dist/a.js", "data/local.db", "build/a", ".env"} {
 		b.file(f, strings.Repeat("x", 9000))
 	}
 	b.file("out/target/a", "x\n")
@@ -146,6 +148,15 @@ func TestJanitorFolders(t *testing.T) {
 	side := *b
 	side.dir = tree
 	side.file("target/a", strings.Repeat("x", 9000))
+
+	// git still has a worktree there, and it is another project now
+	reused := filepath.Join(b.home, "reused")
+	b.must("git", "worktree", "add", "-q", "--detach", reused)
+	if err := os.RemoveAll(reused); err != nil {
+		t.Fatal(err)
+	}
+	sandbox2(b, "reused").file("dist/theirs", "x")
+	sandbox2(b, "reused").file(".gitignore", "dist\n")
 
 	old := time.Now().Add(-10 * 24 * time.Hour)
 	temp := filepath.Join(b.home, "tmp", fmt.Sprintf("claude-%d", os.Getuid()), "s")
@@ -165,10 +176,10 @@ func TestJanitorFolders(t *testing.T) {
 		}
 	}
 	out := b.must("repokit", "janitor")
-	b.says(out, "makes again, ", "(4)", "  target  written today: `rm -rf target`", "web/node_modules  written today", "`rm -rf 'my app/dist'`", "`rm -rf "+tree+"/target`",
+	b.says(out, "makes again, ", "(5)", "`rm -rf ./-x/dist`", "  target  written today: `rm -rf target`", "web/node_modules  written today", "`rm -rf 'my app/dist'`", "`rm -rf "+tree+"/target`",
 		"/s/4  last written 10 days ago", "with a checkout of this repo in it: look for work that was not pushed",
 		"nothing in them says of which repo", "/s/1  last written 10 days ago, most of it in pg", "/s/2  ")
-	for _, no := range []string{"data", ".env", "build", "out/target", "/s/3"} {
+	for _, no := range []string{"data", ".env", "build", "out/target", reused} {
 		if strings.Contains(out, "  "+no) || strings.Contains(out, temp+"/3") {
 			t.Errorf("%s is in:\n%s", no, out)
 		}

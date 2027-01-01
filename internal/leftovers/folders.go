@@ -22,9 +22,6 @@ var rebuilt = regexp.MustCompile(`^(target|node_modules|dist|DerivedData|\.build
 func (r Repo) Builds() (out []Thing, err error) {
 	var all []string
 	for _, folder := range r.folders {
-		if _, err := os.Stat(folder); err != nil {
-			continue // a worktree whose folder is gone
-		}
 		dirs, err := gitx.Files(folder, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
 		if err != nil {
 			return nil, err
@@ -51,7 +48,10 @@ func (r Repo) Builds() (out []Thing, err error) {
 var plain = regexp.MustCompile(`^[\w./@+-]+$`)
 
 func quote(s string) string {
-	if plain.MatchString(s) && !strings.HasPrefix(s, "-") {
+	if strings.HasPrefix(s, "-") {
+		s = "./" + s // rm reads it as options, quoted or not
+	}
+	if plain.MatchString(s) {
 		return s
 	}
 	return gitx.Quote(s)
