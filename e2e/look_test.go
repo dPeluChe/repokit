@@ -142,11 +142,11 @@ func TestDocsNameReposBesideThisOne(t *testing.T) {
 	api := sandbox2(b, "api")
 	api.write("docs/DEV.md", "x\n")
 	b.write("../plain/README.md", "x\n")
-	b.write("docs/MAP.md", "[a](../api/docs/DEV.md) [b](../api/docs/GONE.md) [c](../plain/README.md)\n")
-	out := b.fails([]string{"FAIL docs  2 links", "../api/docs/GONE.md", "../plain/README.md"}, "repokit", "docs")
+	b.write("docs/MAP.md", "[a](../api/docs/DEV.md) [b](../api/docs/GONE.md) [c](../plain/README.md) [d](../repo/docs/MAP.md)\n")
+	out := b.fails([]string{"FAIL docs  3 links", "../api/docs/GONE.md", "../plain/README.md", "../repo/docs/MAP.md"}, "repokit", "docs")
 	b.silent(out, "DEV.md")
 	b.write("api/main.go", "package main\n") // now api is a folder of this repo
-	b.fails([]string{"FAIL docs  3 links", "../api/docs/DEV.md"}, "repokit", "docs")
+	b.fails([]string{"FAIL docs  4 links", "../api/docs/DEV.md"}, "repokit", "docs")
 }
 
 func TestDocsAndOrphans(t *testing.T) {

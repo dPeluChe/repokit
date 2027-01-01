@@ -54,9 +54,11 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 		}
 		ok = false
 		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, "repokit run "+o.Name, save(root, o.Name, o.out)))
-		if !hinted && missingDeps(root, o.code, o.out) {
+		if missingDeps(root, o.code, o.out) {
+			if !hinted {
+				fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", detect.InstallCmd(root))
+			}
 			hinted = true
-			fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", detect.InstallCmd(root))
 		} else if o.code == 127 {
 			fmt.Fprintf(w, "%s stopped at a command that is not here (exit 127): a tool to install, or a wrong path in the check. It says nothing about the code\n", o.Name)
 		}

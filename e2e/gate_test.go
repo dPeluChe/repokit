@@ -98,6 +98,9 @@ func TestACheckWithoutItsTool(t *testing.T) {
 	b.write(".repokit.yml", "checks:\n  lint: no-such-tool-here .\n  test: \"false\"\n")
 	out := b.fails([]string{"lint stopped at a command that is not here (exit 127)"}, "repokit", "run")
 	b.silent(out, "test stopped")
+	b.write("package.json", "{}\n")
+	out = b.fails([]string{"Dependencies are not installed here"}, "repokit", "run")
+	b.silent(out, "stopped at a command")
 }
 
 func TestGateNamesNewIgnoredSecrets(t *testing.T) {

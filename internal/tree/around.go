@@ -33,10 +33,10 @@ func (t *Tree) Elsewhere(b Broken) bool {
 // folder, and some people clone them as siblings.
 func (t *Tree) beside(p string) bool {
 	name, _, _ := strings.Cut(p, "/")
-	if t.dirs[name] || name == "" {
-		return false // a folder of this repo
+	up, own := filepath.Split(gitx.MainClone(t.root))
+	if t.dirs[name] || name == "" || name == own {
+		return false // it is about this repo
 	}
-	up := filepath.Dir(gitx.MainClone(t.root))
 	if _, err := os.Stat(filepath.Join(up, name, ".git")); err != nil {
 		return false
 	}
