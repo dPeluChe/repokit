@@ -73,7 +73,7 @@ func trustRepos(dir, code string) error {
 		if code != "" {
 			return errors.New("nothing waits for an approval in " + dir)
 		}
-		fmt.Printf("ok    no command waits for an approval in the %d repos of %s, %d folders down\n", len(roots), dir, repoDepth)
+		fmt.Printf("ok    no command waits for an approval in the %d repos of %s, %s\n", len(roots), dir, reach)
 		return nil
 	}
 	now := fmt.Sprintf("%x", sha256.Sum256([]byte(ids)))[:8]

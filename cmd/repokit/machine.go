@@ -183,8 +183,8 @@ func repos(args []string) error {
 				fmt.Printf("%-8s %s\n", state, r)
 			}
 		}
-		fmt.Printf("\n%d repokit, %d flowkit, %d with both, %d with neither (their secrets are still checked), looking %d folders down\n",
-			count["repokit"], count["flowkit"], count["both"], count["none"], repoDepth)
+		fmt.Printf("\n%d repokit, %d flowkit, %d with both, %d with neither (their secrets are still checked); %s\n",
+			count["repokit"], count["flowkit"], count["both"], count["none"], reach)
 		return nil
 	})
 }

@@ -48,11 +48,13 @@ func (s swept) String() string {
 	return strings.Join(parts, ", ")
 }
 
-// repoDepth is how far down a repo is looked for. What prints a list says it: one further in is not in it.
-const repoDepth = 3
+const (
+	repoDepth = 3
+	reach     = "3 folders down, links not followed" // what prints a list says it: a repo further in is not there
+)
 
-// clonesIn are the clones under a folder, by its real path. A worktree comes with its clone, and one that git cannot
-// read does not stop the rest.
+// clonesIn are the clones with a checkout under a folder, by its real path, each one once. A clone that is somewhere
+// else, or has no files of its own, stands there by one of its worktrees.
 func clonesIn(dir string) (real string, roots []string, err error) {
 	if dir, err = filepath.Abs(dir); err != nil {
 		return "", nil, err
@@ -60,15 +62,21 @@ func clonesIn(dir string) (real string, roots []string, err error) {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return "", nil, err
 	}
+	at := map[string]int{}
 	for _, root := range gitx.Below(dir, repoDepth) {
-		if _, err := gitx.CommonDir(root); err != nil {
+		common, err := gitx.CommonDir(root)
+		i, seen := at[common]
+		switch {
+		case err != nil: // one must not stop the rest
 			fmt.Printf("note  git cannot read %s, so it is not in the list\n", root)
-		} else if gitx.MainClone(root) == root {
-			roots = append(roots, root)
+		case !seen:
+			at[common], roots = len(roots), append(roots, root)
+		case gitx.MainClone(root) == root:
+			roots[i] = root
 		}
 	}
 	if len(roots) == 0 {
-		return "", nil, fmt.Errorf("no git repo in %s, %d folders down", dir, repoDepth)
+		return "", nil, fmt.Errorf("no git repo in %s, %s", dir, reach)
 	}
 	return dir, roots, nil
 }
@@ -85,7 +93,7 @@ func sweepRepos(dir string, all bool) error {
 			return fmt.Errorf("%s: %w", root, err)
 		}
 	}
-	fmt.Printf("repokit janitor  %d repos in %s, %d folders down\n", len(repos), dir, repoDepth)
+	fmt.Printf("repokit janitor  %d repos in %s, %s\n", len(repos), dir, reach)
 	docker := readDocker()
 	sessions := leftovers.ReadSessions(repos)
 	rows := make([]swept, len(repos))

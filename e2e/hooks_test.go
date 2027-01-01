@@ -190,7 +190,30 @@ func TestTrustReposReadsWorktrees(t *testing.T) {
 	for _, r := range []*box{one, loose, dirty} {
 		r.silent(r.must("repokit", "status"), "nobody approved")
 	}
-	ws.says(ws.must("repokit", "trust", "--repos"), "in the 1 repos of "+ws.dir+", 3 folders down")
+	ws.says(ws.must("repokit", "trust", "--repos"), "in the 1 repos of "+ws.dir+", 3 folders down, links not followed")
+
+	// only worktrees here: their clone is somewhere else, or is bare
+	trees := *b
+	trees.dir = filepath.Join(b.home, "trees")
+	dirty.write(".repokit.yml", config("only-here"))
+	for _, from := range []*box{&trees, dirty} {
+		out = from.must("repokit", "trust", "--repos")
+		from.says(out, "lint: echo only-here")
+		if n := strings.Count(out, "echo only-here"); n != 1 {
+			t.Errorf("%d times:\n%s", n, out)
+		}
+	}
+	b.gh()
+	trees.says(trees.must("repokit", "janitor", "--repos"), "1 repos in ")
+	bare := filepath.Join(b.home, "bare.git")
+	b.must("git", "clone", "-q", "--bare", one.dir, bare)
+	for _, name := range []string{"x", "y"} {
+		b.must("git", "-C", bare, "worktree", "add", "-q", "-b", name, filepath.Join(b.home, "of-bare", name))
+	}
+	b.file("../of-bare/y/.repokit.yml", config("in-y"))
+	out = b.must("repokit", "trust", "--repos", filepath.Join(b.home, "of-bare"))
+	b.says(out, "lint: echo main-now", "lint: echo in-y")
+	b.says(b.must("repokit", "janitor", "--repos", filepath.Join(b.home, "of-bare")), "1 repos in ")
 	ws.must("mkdir", "-p", filepath.Join(b.home, "far/a/b/c"))
 	ws.must("git", "init", "-q", filepath.Join(b.home, "far/a/b/c/repo"))
 	ws.fails([]string{"no git repo in " + filepath.Join(b.home, "far") + ", 3 folders down"}, "repokit", "trust", "--repos", filepath.Join(b.home, "far"))

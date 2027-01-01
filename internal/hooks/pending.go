@@ -45,8 +45,11 @@ func PendingOf(root, version string) (all []Pending, bad []string, err error) {
 			continue
 		}
 		where := "worktree " + folder
-		if folder == root {
+		switch {
+		case folder == root:
 			where = "this folder"
+		case folder == gitx.MainClone(root):
+			where = "its clone " + folder
 		}
 		cfg, err := config.Load(folder, version)
 		add(where, cfg, err)

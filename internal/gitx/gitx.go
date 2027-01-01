@@ -89,13 +89,15 @@ func CommonDir(dir string) (string, error) {
 	return Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
-// Worktrees are the folders of a clone that git has written down, the clone first. One can be gone, or be another
-// repo by now.
+// Worktrees are the folders with files of a clone that git has written down, its own first unless it is bare. One can
+// be gone, or be another repo by now.
 func Worktrees(root string) (all []string, err error) {
 	lines, err := Files(root, "worktree", "list", "--porcelain", "-z")
 	for _, l := range lines {
 		if folder, ok := strings.CutPrefix(l, "worktree "); ok {
 			all = append(all, folder)
+		} else if l == "bare" {
+			all = all[:len(all)-1]
 		}
 	}
 	return all, err

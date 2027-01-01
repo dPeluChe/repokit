@@ -7,7 +7,7 @@
 - `repokit janitor` lists the folders in `.claude/worktrees` that git no longer knows, with their size. One of them made `repokit janitor --repos` fail for the whole workspace
 - `repokit janitor` no longer takes for a build folder a worktree whose name is `dist`, `target` or another one of those. It gave `rm -rf` for it
 - `repokit trust --repos [folder]` shows the commands that wait for an approval in every repo of a workspace, in its worktrees and in the branches not merged yet, and a person approves all of them with one command. It carries a code of what was shown: if something changes in between, nothing is approved
-- `janitor --repos` and `repos` see a repo whose folder is named `dist`, `build` or `target`, and say how many folders down they look
+- `janitor --repos` and `repos` see a repo whose folder is named `dist`, `build` or `target`, and say how many folders down they look. `janitor --repos` also takes a folder of worktrees whose clone is somewhere else or is bare
 - When a push stops because nobody approved the commands, it says which file to read, and the exact command with its folder
 - `repokit doctor --lint` says when `typecheck` reads the files that no lint sees, and then it does not suggest another name for it
 
