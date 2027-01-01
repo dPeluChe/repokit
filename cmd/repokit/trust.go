@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -42,7 +41,7 @@ func plainly(s string) string {
 // trustRepos shows every command that waits under a folder. The code of the second call is of exactly what the first
 // one printed: a pull in between changes it, and nothing is approved.
 func trustRepos(dir, code string) error {
-	dir, err := filepath.Abs(dir)
+	dir, roots, err := clonesIn(dir)
 	if err != nil {
 		return err
 	}
@@ -52,11 +51,7 @@ func trustRepos(dir, code string) error {
 	}
 	var all []one
 	ids := ""
-	roots := gitx.Below(dir, 3)
-	for _, root := range roots {
-		if gitx.MainClone(root) != root {
-			continue // a worktree shares the approvals of its clone, and its branch is in the list of the clone
-		}
+	for _, root := range roots { // a worktree shares the approvals of its clone, and its branch is in that list
 		pending, bad, err := hooks.PendingOf(root, version)
 		if err != nil {
 			return fmt.Errorf("%s: %w", root, err)

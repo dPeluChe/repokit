@@ -135,7 +135,12 @@ git branch broken $(git commit-tree -p main -m x $tree)`)
 	}
 	_, code, _ := strings.Cut(out, "--approve ")
 	code, _, _ = strings.Cut(code, "\n")
-	all.says(all.must("repokit", "trust", "--repos"), "Nothing is approved yet")
+	link := filepath.Join(b.home, "link")
+	if err := os.Symlink(all.dir, link); err != nil {
+		t.Fatal(err)
+	}
+	all.file("gone/.git", "gitdir: /nowhere\n")
+	all.says(all.must("repokit", "trust", "--repos", link), "Nothing is approved yet", "note  git cannot read "+filepath.Join(all.dir, "gone"), "--approve "+code)
 	all.fails([]string{"needs the code"}, "repokit", "trust", "--repos", "--approve")
 
 	two.commit(".repokit.yml", "checks: {lint: echo changed}\n", "a pull in between")
