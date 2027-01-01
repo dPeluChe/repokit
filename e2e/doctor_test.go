@@ -65,3 +65,12 @@ func TestChecksWaitForDoctorLint(t *testing.T) {
 	b.says(out, "wait doctor  a check is reading this folder", "its turn came after")
 	b.says(<-first, "repokit ok: slow")
 }
+
+func TestDoctorLintStrict(t *testing.T) {
+	b := sandbox(t)
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	b.commit("scripts/a.py", "a = 1\n", "x")
+	b.commit(".repokit.yml", "checks: {lint: \"! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
+	b.says(b.must("repokit", "doctor", "--lint"), "ok    .ts", ".py", "NOT linted, tried in scripts/")
+	b.fails([]string{"FAIL  .py"}, "repokit", "doctor", "--lint", "--strict")
+}

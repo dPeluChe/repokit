@@ -2,6 +2,7 @@
 package rules
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path"
@@ -70,6 +71,32 @@ lines:
 		code++
 	}
 	return code
+}
+
+// Long lists the files on disk with more lines of code than this, the longest first.
+func Long(root string, files []string, over int) (out []string) {
+	type long struct {
+		file  string
+		lines int
+	}
+	var all []long
+	for _, f := range files {
+		if notCode.MatchString(f) {
+			continue
+		}
+		b, _ := os.ReadFile(filepath.Join(root, f)) // a deleted file has no lines
+		if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
+			continue
+		}
+		if n := codeLines(f, string(b)); n > over {
+			all = append(all, long{f, n})
+		}
+	}
+	slices.SortStableFunc(all, func(a, b long) int { return b.lines - a.lines })
+	for _, l := range all {
+		out = append(out, fmt.Sprintf("%5d  %s", l.lines, l.file))
+	}
+	return out
 }
 
 // WorkTree, as the after of Grown, is the files on disk.

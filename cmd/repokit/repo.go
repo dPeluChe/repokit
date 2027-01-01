@@ -106,6 +106,9 @@ func status(root string) error {
 		return nil
 	}
 	fmt.Printf("commit   %s\npush     %s\n", list(cfg.Commit), list(cfg.Push))
+	if cfg.Enabled("file-size") {
+		fmt.Printf("limit    %d lines of code per file, comments and blank lines not counted\n", cfg.FileLines())
+	}
 	if len(cfg.Off) > 0 {
 		fmt.Printf("off      %s\n", list(cfg.Off))
 	}
@@ -122,13 +125,13 @@ func list(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-func diagnose(lint bool) error {
+func diagnose(lint, strict bool) error {
 	root, inRepo := gitx.Root(".")
 	if lint {
 		if inRepo != nil {
 			return inRepo
 		}
-		return doctor.Lint(os.Stdout, root, version)
+		return doctor.Lint(os.Stdout, root, version, strict)
 	}
 	err := doctor.Machine(os.Stdout)
 	if inRepo == nil {

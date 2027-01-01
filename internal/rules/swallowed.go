@@ -30,6 +30,8 @@ func swallows(file string) *regexp.Regexp {
 		return nil
 	case path.Ext(file) == ".py":
 		return emptyExcept
+	case path.Ext(file) == ".rs":
+		return dropped
 	case catches.MatchString(file):
 		return emptyCatch
 	}
@@ -57,7 +59,7 @@ func Swallowed(root, fork, diff string, files []string) ([]string, error) {
 			first := 1 + strings.Count(string(b[:at[0]]), "\n")
 			last := first + strings.Count(string(b[at[0]:at[1]]), "\n")
 			if slices.ContainsFunc(fresh[f], func(l int) bool { return first <= l && l <= last }) {
-				out = append(out, fmt.Sprintf("%s:%d  %s", f, first, strings.Join(strings.Fields(string(b[at[0]:at[1]])), " ")))
+				out = append(out, fmt.Sprintf("%s:%d  %s", f, first, short(strings.Join(strings.Fields(string(b[at[0]:at[1]])), " "))))
 			}
 		}
 	}
@@ -69,6 +71,9 @@ func Swallowed(root, fork, diff string, files []string) ([]string, error) {
 
 // silent are the places of a file where an error ends with no one told.
 func silent(file string, b []byte) [][]int {
+	if path.Ext(file) == ".rs" {
+		return silentRust(b)
+	}
 	return slices.DeleteFunc(swallows(file).FindAllIndex(b, -1), func(at []int) bool { return harmless.Match(tried(b, at)) })
 }
 

@@ -37,6 +37,17 @@ func TestSwallowed(t *testing.T) {
 		{"a.py", "try:\n    send()\nexcept (ValueError, Exception) as e: pass\n", true},
 		{"a.py", "try:\n    send()\nexcept FileNotFoundError:\n    pass\n", false},
 		{"a.py", "try:\n    send()\nexcept Exception:\n    pass  # the queue sends it again\n", false},
+		{"a.rs", "fn a() {\n    let _ = fs::write(p, s);\n}\n", true},
+		{"a.rs", "fn a() {\n    save(&state)\n        .await\n        .ok();\n}\n", true},
+		{"a.rs", "fn a() {\n    if let Err(_) = save() {}\n}\n", true},
+		{"a.rs", "fn a() {\n    conn.run(|r| { r.x; }).ok();\n}\n", true},
+		{"a.rs", "fn a() {\n    let n = s\n        .parse()\n        .ok();\n}\n", false},
+		{"a.rs", "fn a() {\n    pid = s.parse().ok();\n    self.pid = s.parse().ok();\n    return s.parse().ok();\n}\n", false},
+		{"a.rs", "fn a() {\n    let _ = save(); // best effort: the next run writes it\n}\n", false},
+		{"a.rs", "fn a() {\n    // the cache can be old\n    save().ok();\n}\n", false},
+		{"a.rs", "fn a() {\n    let _ = tx.send(1);\n    let _ = fs::remove_file(tmp);\n    let _ = guard;\n}\n", false},
+		{"a.rs", "fn a() {}\n\n#[cfg(test)]\nmod tests {\n    fn b() { let _ = save(); }\n}\n", false},
+		{"tests/a.rs", "fn a() {\n    let _ = save();\n}\n", false},
 	} {
 		if got := swallows(c.file) != nil && len(silent(c.file, []byte(c.text))) > 0; got != c.want {
 			t.Errorf("%s %q: %v", c.file, c.text, got)

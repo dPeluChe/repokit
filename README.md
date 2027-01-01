@@ -56,6 +56,7 @@ Then:
 |---|---|
 | `repokit run [check...]` | Runs the checks now |
 | `repokit gate [base]` | Reviews the whole branch: every rule and every check. It also says when the branch weakens a check, swallows an error or leaves fewer tests. For a PR, and for CI |
+| `repokit size [lines]` | Files with more lines of code than the limit in the whole repo, the longest first. The gate looks only at the ones a branch made longer |
 | `repokit docs` | Links in the docs that are not there; as a note, paths and commands. In a workspace it also looks in the repos cloned inside the root, or beside it when its `.gitignore` names them, and from them in the root. It says how many it looked up |
 | `repokit janitor` | Local branches and extra worktrees: which ones are already in the main branch, also after a squash if `gh` is logged in, and which ones could lose work. `--apply` deletes the branches in the first group, only in this clone, and never a worktree |
 | `repokit orphans` | Files nobody names, imports or loads, with what to check before deleting one. Also the archives, databases and backups in git |

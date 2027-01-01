@@ -6,6 +6,12 @@
 - A check that stops at a command that is not here (exit 127) says so: it is a tool to install or a wrong path, not a problem in the code
 - `repokit docs` in the root of a workspace follows its links into a repo cloned beside it, when `.gitignore` has the folder of that repo. Each one came out as broken
 - The gate names an `allow` entry that covers nothing, for a misspelt `rule` or a bad pattern
+- `repokit size` lists the files over the limit in the whole repo, and `repokit size 400` the ones that are close. With `limits: {enforce: true}` the gate fails for a long file that the branch made longer. `repokit status` says that the limit counts lines of code
+- `swallowed-errors` reads Rust: a statement that drops a `Result` with no comment, as in `let _ = save();`
+- `elsewhere` in `.repokit.yml`: paths that the docs name and that are not in this repo on purpose, so `repokit docs` and the gate do not look them up
+- `repokit doctor --lint --strict` also fails for a kind of file that is only helpers and that no lint reads
+- A Rust link that fails shows its error, and not the command of the linker, which is hundreds of files long
+- `repokit docs` no longer takes `make -C <folder>` for a target, and `orphans` leaves `robots.txt` and the like in `docs/` alone
 
 ## 0.2.11 (2026-12-31)
 

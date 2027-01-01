@@ -44,6 +44,7 @@ var (
 		`(^|/)(_layout|_app|_document|\+html|\+not-found|\[[^/]+\])\.[jt]sx?$`,
 		`(^|/)convex/(schema|http|crons)\.[jt]s$|(^|/)(supabase|netlify|functions|edge-functions)/functions/|^api/.*\.[jt]s$`,
 		`(^|/)public/(favicon|apple-touch|android-chrome|icon|robots|sitemap|manifest|site|browserconfig|sw|service-worker|og|_|CNAME|llms|humans|ads|google|BingSite|mstile|safari-pinned)[^/]*$`,
+		`^(docs|site|www|static)/(robots\.txt|sitemap\.xml|llms(-full)?\.txt|humans\.txt|favicon\.\w+)$`,
 		`\.d\.[cm]?ts$|\.min\.(js|css)$|\.stories\.[^/]+$|(^|/)AndroidManifest\.xml$|(^|/)Package\.swift$|(^|/)(requirements[^/]*|repos)\.txt$|(^|/)[^/]*-lock\.(json|yaml)$|\d+x\d+(@\dx)?\.png$`,
 	}, "|"))
 )

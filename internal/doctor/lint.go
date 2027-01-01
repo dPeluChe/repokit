@@ -179,7 +179,7 @@ const rename = ". If another check lints them, name it `lint-<something>`"
 
 // Lint plants a broken file next to the real ones of each kind and runs the repo's own lint:
 // a kind it does not complain about is a kind nobody is checking.
-func Lint(out io.Writer, root, version string) error {
+func Lint(out io.Writer, root, version string, strict bool) error {
 	cfg, err := config.Load(root, version)
 	if err != nil {
 		return err
@@ -316,7 +316,7 @@ func Lint(out io.Writer, root, version string) error {
 			where = "the root"
 		}
 		seen := named(k.file)
-		if !seen && k.side {
+		if !seen && k.side && !strict {
 			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code%s", where, k.files, rename))
 			continue
 		}

@@ -35,7 +35,9 @@ This repo
                    which ones could lose work. --apply deletes the first branches
   status           what is active here
   trust            let the hooks run this clone's commands
-  doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file
+  size [lines]     files with more lines of code than the limit, or than this, in the whole repo
+  doctor [--lint]  prove the hooks block; --lint proves the lint sees every kind of file, and
+                   with --strict it also fails for the ones that are only helpers
 
 This machine
   install [--agents]   register the git hooks for every repo; --agents also adds the
@@ -124,8 +126,8 @@ func run(args []string) error {
 		}
 		return noMore(args, func() error { return cleanRepo(apply) })
 	case "doctor":
-		lint := flag("--lint")
-		return noMore(args, func() error { return diagnose(lint) })
+		lint, strict := flag("--lint"), flag("--strict")
+		return noMore(args, func() error { return diagnose(lint || strict, strict) })
 	}
 	folder := "."
 	if cmd == "setup" { // its name until 0.2.1
@@ -155,6 +157,12 @@ func run(args []string) error {
 		return noMore(args, func() error { return prompt(root) })
 	case "docs":
 		return noMore(args, func() error { return docs(root) })
+	case "size":
+		over := ""
+		if len(args) > 0 {
+			over, args = args[0], args[1:]
+		}
+		return noMore(args, func() error { return size(root, over) })
 	case "orphans":
 		all := flag("--all")
 		return noMore(args, func() error { return orphans(root, all) })

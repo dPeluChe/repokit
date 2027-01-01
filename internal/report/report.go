@@ -40,9 +40,12 @@ var (
 	inFile = regexp.MustCompile(`^In (.+) line (\d+):$`)
 	caret  = regexp.MustCompile(`^\s*\^-+\^?\s+(SC\d+ \(\w+\): .+)$`)
 
-	mark     = regexp.MustCompile(`^\s*([!×✖x⚠])\s+(.+)$`)
-	soft     = regexp.MustCompile(`(?i)^(?:SC\d+ \()?(warning|warn|note|info|style)\b|^\w+Warning:`)
-	multiGap = regexp.MustCompile(`\s{2,}`)
+	mark  = regexp.MustCompile(`^\s*([!×✖x⚠])\s+(.+)$`)
+	soft  = regexp.MustCompile(`(?i)^(?:SC\d+ \()?(warning|warn|note|info|style)\b|^\w+Warning:`)
+	cause = regexp.MustCompile(`^(error(\[\w+\])?|fatal error):`)
+	// rustc prints the whole command of a link that failed: hundreds of object files
+	linkerCall = regexp.MustCompile(`^\s*(= note:\s+)?(\w+="[^"]*" )*"[^" ]*" "[^"]*" "`)
+	multiGap   = regexp.MustCompile(`\s{2,}`)
 )
 
 // parse finds the problems in out, errors first. Paths inside root become relative.
@@ -198,11 +201,15 @@ func count(n int, what string) string {
 func Tail(out string) []string {
 	var ls []string
 	for _, l := range strings.Split(strip(out), "\n") {
-		if l = strings.TrimRight(l, " \r"); l != "" {
+		if l = strings.TrimRight(l, " \r"); l != "" && !linkerCall.MatchString(l) {
 			ls = append(ls, clip(l))
 		}
 	}
-	return ls[max(0, len(ls)-tailLines):]
+	rest := max(0, len(ls)-tailLines)
+	if i := slices.IndexFunc(ls[:rest], cause.MatchString); i >= 0 { // what came first is why
+		return append([]string{ls[i]}, ls[rest+1:]...)
+	}
+	return ls[rest:]
 }
 
 // strip removes terminal colors and links.
