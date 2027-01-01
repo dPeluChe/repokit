@@ -23,3 +23,4 @@
 - [ ] **Una rama puede agregar `elsewhere` y el enlace roto a la vez** sin que nadie lo note. Ver si conviene una nota, como la de una entrada nueva en `allow`. `added: 2027-01-01`
 - [ ] **`--json` en `docs`, `orphans` y `size`**: `gate` y `status` ya lo tienen. Cuando alguien lo necesite en un CI. `added: 2027-01-01`
 - [ ] **`ci-hardening` no mira todo**: no lee `run:` con texto de un PR (`${{ github.event.pull_request.title }}`), ni `secrets: inherit`. Sin caso real todavía. `added: 2027-01-01`
+- [ ] **Lo menor de la revisión de 0.2.12**: `gate --json` y `status --json` no imprimen un objeto cuando `.repokit.yml` no carga (solo el error y salida 1); `feedback list --help` toma `--help` como filtro; en un conflicto de merge `gate --all` lista tres veces cada archivo; `bunx tsc` en un config existente no lo cubre la variable de npm. `added: 2027-01-01`

@@ -207,6 +207,11 @@ func TestSecretInACommitMessage(t *testing.T) {
 	print, _, _ = strings.Cut(print, "\n")
 	b.commit(".gitleaksignore", print+"\n", "x")
 	b.must("git", "push")
+	b.must("git", "commit", "--allow-empty", "-m", "fix: start the build again")
+	b.must("git", "push")
+	b.must("git", "commit", "--allow-empty", "-m", "fix: start the build with "+token)
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "push")
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "repokit", "gate")
 }
 
 func TestForkAndPushByURL(t *testing.T) {

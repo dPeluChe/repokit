@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,10 +49,9 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 	w = &shared{w: w}
 	defer folder(w, root, share, checks[0].Name, "`repokit doctor --lint` has broken files in this folder")()
 	before, snapErr := gitx.Tree(root)
-	env := Env(root)
 	start := time.Now()
 	var passed []outcome
-	ok, hinted := true, false
+	ok, hinted := true, []string{}
 	say := func(o outcome) {
 		r := Result{Name: o.Name, Status: "pass", Command: o.Cmd, Seconds: o.took.Round(time.Millisecond).Seconds()}
 		if o.err != nil {
@@ -67,11 +67,11 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 		}
 		ok = false
 		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, "repokit run "+o.Name, r.Log))
-		if missingDeps(root, o.code, o.out) {
-			if !hinted {
-				fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", detect.InstallCmd(root))
+		if with := install(root, o); with != "" {
+			if !slices.Contains(hinted, with) {
+				fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", with)
 			}
-			hinted = true
+			hinted = append(hinted, with)
 		} else if o.code == 127 {
 			fmt.Fprintf(w, "%s stopped at a command that is not here (exit 127): a tool to install, or a wrong path in the check. It says nothing about the code\n", o.Name)
 		}
@@ -87,13 +87,13 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 	ends := make([]chan outcome, len(group))
 	for i, c := range group {
 		ends[i] = make(chan outcome, 1)
-		go func() { ends[i] <- one(w, root, env, c) }()
+		go func() { ends[i] <- one(w, root, c) }()
 	}
 	for _, end := range ends {
 		say(<-end)
 	}
 	for _, c := range rest {
-		o := one(w, root, env, c)
+		o := one(w, root, c)
 		start = start.Add(o.waited)
 		say(o)
 	}
@@ -115,16 +115,16 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 	return results, ok
 }
 
-func one(w io.Writer, root string, env []string, c config.Check) outcome {
+func one(w io.Writer, root string, c config.Check) outcome {
 	o := outcome{Check: c}
 	done := func() {}
 	cmd := exec.Command("sh", "-c", c.Cmd)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, 2*time.Second // for what it leaves running
+	cmd.Dir, cmd.Env, cmd.WaitDelay = root, Env(root, c.Cmd), 2*time.Second // for what it leaves running
 	if c.Heavy {
 		asked := time.Now()
 		done = turn(w, root, c.Name)
 		o.waited = time.Since(asked)
-		cmd.Env = append(slices.Clip(env), inTurn+"=1")
+		cmd.Env = append(cmd.Env, inTurn+"=1")
 	}
 	t := time.Now()
 	out, err := cmd.CombinedOutput()
@@ -175,14 +175,45 @@ func save(root, name, out string) string {
 	return p
 }
 
-// notInstalled is a project with packages that nobody installed in this folder.
-func notInstalled(root string) bool {
-	return detect.HasPackages(root) && !detect.Exists(root, "node_modules") && !detect.Exists(root, ".pnp.cjs")
+var intoFolder = regexp.MustCompile(`(?:^|[;&|(]\s*)cd\s+["']?([^\s"';&|)]+)`)
+
+// notInstalled is the folder of a project with packages that nobody installed: the root, or one that command enters.
+func notInstalled(root, command string) (folder string, missing bool) {
+	folders := []string{"."}
+	for _, m := range intoFolder.FindAllStringSubmatch(command, -1) {
+		folders = append(folders, filepath.Clean(m[1]))
+	}
+	for _, f := range folders {
+		if filepath.IsLocal(f) && detect.HasPackages(filepath.Join(root, f)) && !installed(root, f) {
+			return f, true
+		}
+	}
+	return "", false
+}
+
+// installed looks up to the root: a workspace has its packages there.
+func installed(root, folder string) bool {
+	for ; ; folder = filepath.Dir(folder) {
+		if at := filepath.Join(root, folder); detect.Exists(at, "node_modules") || detect.Exists(at, ".pnp.cjs") {
+			return true
+		}
+		if folder == "." {
+			return false
+		}
+	}
 }
 
 // noTool is what npm, npx, pnpm, yarn, bun and node say when a package is not here.
-var noTool = regexp.MustCompile(`command not found|npx canceled due to missing packages|Command "[^"]+" not found|Script not found "|to get access to the TypeScript compiler|Cannot find module`)
+var noTool = regexp.MustCompile(`command not found|npx canceled due to missing packages|Command "[^"]+" not found|Script not found "|(?i:to get access to the TypeScript compiler)|Cannot find module`)
 
-func missingDeps(root string, code int, out string) bool {
-	return notInstalled(root) && (code == 127 || noTool.MatchString(out))
+// install is the command that brings what o did not find, or nothing when that is not why it failed.
+func install(root string, o outcome) string {
+	folder, missing := notInstalled(root, o.Cmd)
+	if !missing || o.code != 127 && !noTool.MatchString(o.out) {
+		return ""
+	}
+	if folder != "." {
+		return "cd " + folder + " && " + detect.InstallCmd(filepath.Join(root, folder))
+	}
+	return detect.InstallCmd(root)
 }

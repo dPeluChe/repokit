@@ -26,6 +26,8 @@ func TestExposed(t *testing.T) {
 		{"own machine", "", "on:\n  pull_request:\n    branches: [main]\npermissions: {}\njobs:\n  a:\n    runs-on: [self-hosted, linux]\n", []string{":7  a"}},
 		{"own machine, on push", "", "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: self-hosted\n", nil},
 		{"one more on its own machine", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted}\n", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted}\n  b: {runs-on: self-hosted}\n", nil},
+		{"a job that moves to its own machine", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: x}\n", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted}\n", []string{":4  a"}},
+		{"its own machine opens to pull requests", "on: push\njobs:\n  a: {runs-on: self-hosted}\n", "on: [push, pull_request]\njobs:\n  a: {runs-on: self-hosted}\n", []string{":3  a"}},
 		{"not YAML", "", "on: [\n", nil},
 	} {
 		got := workflows(t, map[string]string{file: c.before}, map[string]string{file: c.after})

@@ -33,8 +33,11 @@ min_version: 0.2.7            # only if this file uses a key that older versions
 ```
 
 With no `node_modules`, `npx tsc` downloads a package called `tsc` that is not TypeScript, and runs it. `--no-install` stops
-there, and so does repokit for any check while a project with dependencies has none installed. A check that needs a
-tool from the network says so: `npx --yes tool@1.2.3`.
+that download, and so does repokit for any check with `npx` while the project, or the folder that the check enters
+(`cd web && ...`), has dependencies and none installed. If that package is already in the cache of `npx`, it still runs:
+the check fails, and repokit names the install that is missing. A check that needs a tool from the network says so:
+`npx --yes tool@1.2.3`. To change `npx tsc` into `npx --no-install tsc` in a repo that had it is to change a check,
+and `lowered-bar` stops it like any other: it goes with an `allow`.
 
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
 either, and `docs/` is everything below it.

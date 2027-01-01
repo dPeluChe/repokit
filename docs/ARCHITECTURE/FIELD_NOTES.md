@@ -44,6 +44,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | `npx tsc` in a clone with nothing installed ran a package from the network that is not TypeScript | 0.2.12 tells npm not to install while a check runs there, and `init` writes `--no-install` |
 | Review | A new workflow with somebody else's action by its tag, no `permissions:` and pull requests on an own machine gave one note, about the time limit | 0.2.12 has `ci-hardening`. In 239 local repos, 114 had at least one of them |
 | Review | `swallowed-errors` missed the ways around it, such as `catch { return }` and `.catch(() => undefined)` | 0.2.12 sees them. `.catch(() => null)` counts only when nobody takes the result: as a value it is an answer |
+| Review | The message of a commit with no files was not read for secrets | 0.2.12 reads it in the push and in the gate |
 
 ## docs
 

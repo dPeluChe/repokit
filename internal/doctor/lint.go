@@ -279,10 +279,9 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 			return err
 		}
 		defer done()
-		env := append(runner.Env(root), index...)
 		for _, lint := range lints {
 			cmd := exec.CommandContext(ctx, "sh", "-c", lint)
-			cmd.Dir, cmd.Env, cmd.WaitDelay = root, env, time.Second
+			cmd.Dir, cmd.Env, cmd.WaitDelay = root, append(runner.Env(root, lint), index...), time.Second
 			// it has to fail and to name the file: a command that passes may only be listing it
 			if b, err := cmd.CombinedOutput(); err != nil {
 				log = append(append(log, b...), '\n')

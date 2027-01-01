@@ -21,11 +21,9 @@ var coverDir = os.Getenv("GOCOVERDIR")
 func TestMain(m *testing.M) {
 	out, _ := exec.Command("git", "version").Output() // with no git, the version is empty and says so
 	if !hooks.NewEnough(string(out)) {
-		fmt.Printf("e2e needs git %s or newer, found %q: skipping\n", hooks.NeedsGit, strings.TrimSpace(string(out)))
-		if os.Getenv("CI") != "" {
-			os.Exit(1)
-		}
-		os.Exit(0)
+		// it fails: `go test` hides what a package that passes prints, and nothing ran
+		fmt.Printf("not run: e2e needs git %s or newer and this is %q. The rest: go test ./internal/... ./cmd/...\n", hooks.NeedsGit, strings.TrimSpace(string(out)))
+		os.Exit(1)
 	}
 	dir, err := os.MkdirTemp("", "repokit-e2e-")
 	if err != nil {

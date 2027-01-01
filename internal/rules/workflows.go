@@ -101,10 +101,7 @@ func (fs Flows) Exposed(us string) (out []string) {
 		var open []string
 		for _, name := range slices.Sorted(maps.Keys(w.Jobs)) {
 			j := w.Jobs[name]
-			if had(name, before) {
-				continue
-			}
-			if w.Permissions.IsZero() && j.Permissions.IsZero() {
+			if w.Permissions.IsZero() && j.Permissions.IsZero() && !had(name, before) {
 				open = append(open, name)
 			}
 			if w.lends(j) && !slices.ContainsFunc(before, flow.lent) { // one that did already decided it

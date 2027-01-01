@@ -4,8 +4,8 @@ The rules for the code of repokit. What belongs here and what does not is in [AG
 
 - Pull requests only; `main` is protected. Evidence in the PR: commands and their output.
 - `go test ./...` and `golangci-lint run ./...` pass, with no new `nolint` without a reason.
-- The tests in `e2e/` need git 2.54 or newer, because the hooks live in its config. With an older one they say so and are
-  skipped; in CI they fail.
+- The tests in `e2e/` need git 2.54 or newer, because the hooks live in its config. With an older one that
+  package fails with one message and runs nothing. The rest does not need it: `go test ./internal/... ./cmd/...`.
 - `govulncheck` runs with the Go of `go.mod`, as CI does: `GOTOOLCHAIN=go1.26.12 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...`.
   A newer Go on your machine reports flaws of its own library, not of this repo.
 - Tests never touch the real home: use `sandbox(t)` in `e2e/`. Do not run `repokit install`,

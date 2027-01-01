@@ -217,15 +217,15 @@ func run(args []string) error {
 			if asJSON {
 				out = io.Discard
 			}
-			err := remember(root, out, "repokit gate", func(w io.Writer) (err error) {
-				h.Out = w
-				if all {
-					said, err = h.Audit()
-				} else {
-					said, err = h.Gate(base, rules, need)
-				}
-				return err
-			})
+			review := func(w io.Writer) (err error) { h.Out = w; said, err = h.Gate(base, rules, need); return err }
+			if all { // it blocks nothing, and says nothing about what the gate blocked before
+				review = func(w io.Writer) (err error) { h.Out = w; said, err = h.Audit(); return err }
+			}
+			name := "repokit gate"
+			if all {
+				name += " --all"
+			}
+			err := remember(root, out, name, review)
 			if asJSON && (err == nil || errors.Is(err, hooks.ErrBlocked)) {
 				return errors.Join(printJSON(said), err)
 			}
@@ -237,7 +237,7 @@ func run(args []string) error {
 
 // helpFor is the part of usage about one command, or all of it.
 func helpFor(args []string) (string, error) {
-	if len(args) == 0 {
+	if len(args) == 0 || slices.Contains([]string{"help", "-h", "--help", "version", "--version", "setup", "hook", "agent"}, args[0]) {
 		return usage, nil
 	}
 	part := regexp.MustCompile("(?m)^  "+regexp.QuoteMeta(args[0])+" .*\n(?:   .*\n)*").FindAllString(usage, -1)

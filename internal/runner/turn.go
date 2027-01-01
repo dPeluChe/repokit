@@ -76,11 +76,11 @@ func hold(w io.Writer, file string, take func(*os.File) bool, most time.Duration
 // inFolder tells a repokit that a check starts that the one above it already has the folder.
 const inFolder = "REPOKIT_IN_FOLDER"
 
-// Env is for the commands of a check. With no node_modules, `npx tsc` gets a package from the network that is not
+// Env is for the command of a check. With no node_modules, `npx tsc` gets a package from the network that is not
 // TypeScript, and runs it: there npm may not install.
-func Env(root string) []string {
+func Env(root, command string) []string {
 	env := append(gitx.CleanEnv(root), "NO_COLOR=1", inFolder+"=1")
-	if os.Getenv("npm_config_yes") == "" && notInstalled(root) {
+	if _, missing := notInstalled(root, command); missing && os.Getenv("npm_config_yes") == "" {
 		env = append(env, "npm_config_yes=false")
 	}
 	return env

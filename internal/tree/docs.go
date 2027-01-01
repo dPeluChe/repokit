@@ -165,8 +165,7 @@ func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 func (t *Tree) Unbuilt(all []Broken) []Broken {
 	var ask []string
 	for _, b := range all {
-		if b.Kind == Path {
-			p := path.Clean(b.Target)
+		if p := path.Clean(b.Target); b.Kind == Path && !t.behindLink(p) { // git stops at the first of those
 			ask = append(ask, p, p+"/") // a pattern such as `target/` only takes a folder
 		}
 	}
@@ -178,6 +177,15 @@ func (t *Tree) Unbuilt(all []Broken) []Broken {
 		p := path.Clean(b.Target)
 		return b.Kind == Path && (slices.Contains(hidden, p) || slices.Contains(hidden, p+"/"))
 	})
+}
+
+func (t *Tree) behindLink(p string) bool {
+	for d := path.Dir(p); d != "." && d != "/"; d = path.Dir(d) {
+		if i, err := os.Lstat(filepath.Join(t.root, d)); err == nil && i.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 const otherCase = "exists with other capital letters: it breaks on Linux and on GitHub"

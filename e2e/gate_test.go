@@ -161,11 +161,24 @@ func TestNoPackageFromTheNetwork(t *testing.T) {
 	b.write(".repokit.yml", "checks:\n  typecheck: PATH=\""+filepath.Join(b.home, "fake")+":$PATH\" npx tsc --noEmit\n")
 	b.write("package.json", `{"devDependencies": {"typescript": "^5"}}`)
 	b.says(b.fails([]string{"FAIL typecheck", "Dependencies are not installed here: run `npm install` first"}, "repokit", "run"))
+	b.write("package.json", `{"workspaces": ["apps/*"]}`)
+	b.says(b.fails([]string{"FAIL typecheck", "run `npm install` first"}, "repokit", "run"))
 	b.write("package.json", `{}`) // a tool that no install brings
 	b.must("repokit", "run")
 	b.write("package.json", `{"devDependencies": {"typescript": "^5"}}`)
 	b.write("node_modules/x/a", "x")
 	b.must("repokit", "run")
+	b.must("rm", "-r", "node_modules", "package.json")
+	b.write(".repokit.yml", "checks:\n  typecheck: cd apps/web && PATH=\""+filepath.Join(b.home, "fake")+":$PATH\" npx tsc --noEmit\n")
+	b.write("apps/web/package.json", `{"devDependencies": {"typescript": "^5"}}`)
+	b.says(b.fails([]string{"FAIL typecheck", "run `cd apps/web && npm install` first"}, "repokit", "run"))
+	b.write("package.json", `{"workspaces": ["apps/*"]}`) // installed from the root
+	b.write("node_modules/x/a", "x")
+	b.must("repokit", "run")
+	// the package that is not TypeScript, already in the cache of npx: it runs, and the reason is the same
+	b.must("rm", "-r", "node_modules")
+	b.write("../fake/npx", "#!/bin/sh\necho 'This is not the tsc command you are looking for'\necho 'To get access to the TypeScript compiler, tsc, from the command line'\nexit 1\n")
+	b.says(b.fails([]string{"FAIL typecheck", "Dependencies are not installed here"}, "repokit", "run"))
 }
 
 func TestGateNamesAnAllowThatCoversNothing(t *testing.T) {

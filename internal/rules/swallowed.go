@@ -100,8 +100,11 @@ func silentCatch(b []byte) (out [][]int) {
 	}
 	slices.SortFunc(out, func(a, b []int) int { return a[0] - b[0] })
 	return slices.DeleteFunc(out, func(at []int) bool {
-		code := tried(b, at)
-		return harmless.Match(code) || explained(b, bytes.LastIndexByte(b[:at[0]-len(code)], '\n')+1, at[1], "//")
+		code, from := tried(b, at), at[0]
+		if b[from] == '.' {
+			from -= len(code) // a chain is one statement: its reason can be before the first line
+		}
+		return harmless.Match(code) || explained(b, bytes.LastIndexByte(b[:from], '\n')+1, at[1], "//")
 	})
 }
 

@@ -220,3 +220,15 @@ func TestDocs(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// git check-ignore stops at the first path behind a link and answers for none.
+func TestUnbuiltWithAPathBehindALink(t *testing.T) {
+	tr := repo(t, map[string]string{".gitignore": "target/\n", "agents/a.md": "a", "README.md": "`src/target` `linked/skills/gone`\n", "src/a.ts": "a"})
+	if err := os.Symlink(filepath.Join(tr.root, "agents"), filepath.Join(tr.root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	left := tr.Unbuilt([]Broken{{Kind: Path, Target: "src/target"}, {Kind: Path, Target: "linked/skills/gone"}})
+	if len(left) != 1 || left[0].Target != "linked/skills/gone" {
+		t.Errorf("%v", left)
+	}
+}

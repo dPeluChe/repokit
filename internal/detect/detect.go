@@ -136,12 +136,13 @@ type manifestNode struct {
 	Scripts         map[string]string
 	Dependencies    map[string]string
 	DevDependencies map[string]string
+	Workspaces      json.RawMessage
 }
 
 // HasPackages is a project that needs an install before its commands work.
 func HasPackages(root string) bool {
 	pkg := readPackage(root)
-	return pkg != nil && len(pkg.Dependencies)+len(pkg.DevDependencies) > 0
+	return pkg != nil && (len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 || len(pkg.Workspaces) > 0)
 }
 
 func readPackage(root string) *manifestNode {

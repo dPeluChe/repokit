@@ -63,8 +63,14 @@ func (h Hook) guardCommits(cfg *config.Config, commits gitx.Commits, left func([
 		return unique(files), err
 	}
 	all, err := list("-m")
-	if err != nil || len(all) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(all) == 0 { // a commit with no files still has a message
+		last, err := gitx.RunWith(h.Root, nil, commits.Stdin, slices.Concat([]string{"log", "-1", "--format=%H"}, commits.Args, []string{"--"})...)
+		if err != nil || last == "" {
+			return nil, err
+		}
 	}
 	added, err := list("--remerge-diff", "--diff-filter=ACMRT")
 	if err != nil {
