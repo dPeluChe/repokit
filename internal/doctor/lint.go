@@ -174,7 +174,7 @@ func most(ext string, dirs map[string]int, side bool) plant {
 	return p
 }
 
-var public = regexp.MustCompile(`(^|/)public/`)
+var public = regexp.MustCompile(`(?i)(^|/)public/`)
 
 // untried are, by kind, the files in public/ of a kind that gets no probe. Most are copies or builds,
 // but a project can write one by hand there, and silence reads as a pass.
@@ -240,7 +240,7 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 	away := untried(files, kinds)
 	for _, ext := range slices.Sorted(maps.Keys(away)) {
 		some := away[ext]
-		r.note(ext, fmt.Sprintf("not tried: %d files in public/, such as %s. If somebody writes them by hand, check that a lint reads them", len(some), some[0]))
+		r.note(ext, fmt.Sprintf("not tried: in public/ (%d), such as %s. If somebody writes them by hand, check that a lint reads them", len(some), some[0]))
 	}
 	for i, k := range kinds {
 		ids = append(ids, strconv.Itoa(i))
