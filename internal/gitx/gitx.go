@@ -89,6 +89,20 @@ func CommonDir(dir string) (string, error) {
 	return Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
+// Worktrees are the folders with files of a clone that git has written down, its own first unless it is bare. One can
+// be gone, or be another repo by now.
+func Worktrees(root string) (all []string, err error) {
+	lines, err := Files(root, "worktree", "list", "--porcelain", "-z")
+	for _, l := range lines {
+		if folder, ok := strings.CutPrefix(l, "worktree "); ok {
+			all = append(all, folder)
+		} else if l == "bare" {
+			all = all[:len(all)-1]
+		}
+	}
+	return all, err
+}
+
 // MainClone is the folder a worktree was made from, or root itself.
 func MainClone(root string) string {
 	if common, err := CommonDir(root); err == nil && filepath.Base(common) == ".git" {
@@ -154,8 +168,12 @@ func Below(dir string, depth int) (out []string) {
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if e.IsDir() && !slices.Contains(notRepos, e.Name()) {
-			out = append(out, Below(filepath.Join(dir, e.Name()), depth-1)...)
+		switch sub := filepath.Join(dir, e.Name()); {
+		case !e.IsDir():
+		case slices.Contains(notRepos, e.Name()):
+			out = append(out, Below(sub, 0)...) // it can be a repo with that name, and holds none
+		default:
+			out = append(out, Below(sub, depth-1)...)
 		}
 	}
 	return out
@@ -187,6 +205,7 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	out += "\n" // RunWith takes the last line breaks, and they can be of the last file
 	blobs := map[string]string{}
 	for _, spec := range specs {
 		header, rest, _ := strings.Cut(out, "\n")
@@ -199,7 +218,7 @@ func Blobs(root string, specs []string) (map[string]string, error) {
 		if err != nil {
 			continue // "<name with spaces> missing"
 		}
-		size = min(size, len(out))
+		out += strings.Repeat("\n", max(0, size-len(out)))
 		blobs[spec] = out[:size]
 		out = strings.TrimPrefix(out[size:], "\n")
 	}

@@ -22,6 +22,8 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 7 | A push was stopped by a lint error in a file nobody had committed | 0.2.3 names the uncommitted files. It still checks the folder: a clean copy of the commit would have no `node_modules`. So a broken commit whose fix is not committed can pass, and that line is the warning |
 | 9 | A push that only changed config ran every check | On purpose: it proves that the commands of a new config work. For the rest there is `when` |
 | 13 | After an edit to `.repokit.yml` a push went out with no check run, and exit 0 | 0.2.4 stops the push until a person reads the commands and runs `repokit trust` |
+| 56 | Adopting repokit in a workspace was one switch, read, trust and switch back for each repo | `trust --repos` shows what waits in every repo, in its worktrees and in the branches not merged yet, and one command approves what was shown |
+| 57 | The push of the branch that adds `.repokit.yml` stops, and an agent could only leave it there: the message did not say what to read nor where | It names the file, the folder and the command for the person |
 | 20 | A token inside a `.zip` was committed, and a database export stayed in git for weeks without a word | 0.2.7 looks inside archives, and `data-files` names each new archive, database or backup |
 | 21 | `run` gave only the total time, so nobody could tell which check was slow | 0.2.7 prints the time of each one |
 | 30 | The gate ran four slow checks one after another: five minutes instead of one | 0.2.7 has `parallel`. It is not the default: two checks that build in the same folder break each other |
@@ -112,6 +114,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 22 | `repokit <command> --help` printed the help of everything | 0.2.7 prints that command only |
 | 45 | A lint that ran at the same time as `doctor --lint` failed on its broken files | 0.2.10 makes the checks of repokit wait, and says it when it starts. A copy of the folder would have no `node_modules` |
 | 47 | `doctor --lint` said that `.js` had no lint, and the lint had stopped before, at the broken `.ts` | 0.2.10 tries alone each kind that the first try did not name |
+| 59 | `doctor --lint` said that `.ts` had no lint, and nothing of the `typecheck` that does stop a broken one | It says so, and does not suggest to rename it. It still fails: most repos have both, and a lint whose globs miss `.ts` would pass |
 | 49 | A lint that compiles left its copy of the broken files, ignored by git, and the next lint failed on them | 0.2.10 takes out every file with that name that was not there before |
 | 55 | `status` in a repo with no `.repokit.yml` did not say how to start | 0.2.11 names `repokit prompt` |
 | Review | One blocked command with a line of 2 MB made `feedback list` fail for good | 0.2.12 reads lines of any length, and cuts what it attaches |

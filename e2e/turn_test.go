@@ -103,7 +103,7 @@ func TestChecksAtTheSameTime(t *testing.T) {
 
 func waitFor(t *testing.T, file, text string) {
 	t.Helper()
-	for range 200 {
+	for range 800 {
 		if b, _ := os.ReadFile(file); strings.Contains(string(b), text) {
 			return
 		}

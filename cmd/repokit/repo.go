@@ -47,18 +47,6 @@ func load(root string) (*config.Config, error) {
 	return cfg, err
 }
 
-func trust(root string) error {
-	cfg, err := load(root)
-	if err != nil {
-		return err
-	}
-	fmt.Println("The hooks can now run these commands in this clone:")
-	for _, c := range cfg.Checks {
-		fmt.Printf("  %s: %s\n", c.Name, c.Cmd)
-	}
-	return hooks.Trust(root, cfg)
-}
-
 func runChecks(w io.Writer, root string, names []string) error {
 	cfg, err := load(root)
 	if err != nil {

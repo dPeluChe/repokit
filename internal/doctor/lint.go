@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -185,8 +186,12 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 		return err
 	}
 	var lints, whens []string
+	var types []config.Check
 	if cfg != nil {
 		for _, c := range cfg.Checks {
+			if strings.HasPrefix(c.Name, "typecheck") {
+				types = append(types, c)
+			}
 			if !c.IsLint() {
 				continue
 			}
@@ -265,42 +270,49 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 		_, err = f.WriteString(text)
 		return errors.Join(err, f.Close())
 	}
-	var log []byte
-	other := map[string][]string{} // the lints that failed for a reason of their own
-	try := func(kinds []probe) (err error) {
+	type failure struct{ cmd, out string }
+	try := func(kinds []probe, cmds []string) (failed []failure, err error) {
 		defer func() { err = errors.Join(err, sweep()) }()
 		for _, k := range kinds {
 			if err := errors.Join(put(k.dir, k.file, broken(k.ext)), put(k.dir, "rules_"+k.file, sloppy(k.ext))); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		index, done, err := gitx.WithNewFiles(root) // a lint may ask git for its files
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer done()
-		for _, lint := range lints {
-			cmd := exec.CommandContext(ctx, "sh", "-c", lint)
-			cmd.Dir, cmd.Env, cmd.WaitDelay = root, append(runner.Env(root, lint), index...), time.Second
+		for _, c := range cmds {
+			cmd := exec.CommandContext(ctx, "sh", "-c", c)
+			cmd.Dir, cmd.Env, cmd.WaitDelay = root, append(runner.Env(root, c), index...), time.Second
 			// it has to fail and to name the file: a command that passes may only be listing it
 			if b, err := cmd.CombinedOutput(); err != nil {
-				log = append(append(log, b...), '\n')
-				if len(kinds) == len(found) && !strings.Contains(string(b), probeName) {
-					other[lint] = report.Tail(string(b))
-				}
+				failed = append(failed, failure{c, string(b)})
 			}
 		}
 		if ctx.Err() != nil {
-			return errors.New("stopped")
+			return nil, errors.New("stopped")
 		}
-		return nil
+		return failed, nil
 	}
-	named := func(file string) bool {
-		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).Match(log)
+	in := func(log, file string) bool {
+		return regexp.MustCompile(`(^|[^\w])` + regexp.QuoteMeta(file) + `([^\w]|$)`).MatchString(log)
 	}
-	for left := found; len(left) > 0; { // `tsc && eslint` stops at the first: what it did not reach gets another try
-		if err := try(left); err != nil {
+	log := ""
+	named := func(file string) bool { return in(log, file) }
+	other := map[string][]string{} // the lints that failed for a reason of their own
+	left := found
+	for len(left) > 0 { // `tsc && eslint` stops at the first: what it did not reach gets another try
+		failed, err := try(left, lints)
+		if err != nil {
 			return err
+		}
+		for _, f := range failed {
+			log += f.out + "\n"
+			if len(left) == len(found) && !strings.Contains(f.out, probeName) {
+				other[f.cmd] = report.Tail(f.out)
+			}
 		}
 		still := slices.DeleteFunc(slices.Clone(left), func(k probe) bool { return named(k.file) })
 		if len(still) == len(left) {
@@ -308,22 +320,37 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 		}
 		left = still
 	}
+	typed := map[string]string{} // what no lint sees, and the check of types that does
+	for _, c := range types {
+		if len(left) == 0 {
+			break
+		}
+		failed, err := try(left, []string{c.Cmd})
+		if err != nil {
+			return err
+		}
+		for _, k := range left {
+			if len(failed) > 0 && in(failed[0].out, k.file) {
+				typed[k.file] = ". `" + c.Name + "` does read them, so code that does not compile stops there, and no lint rule looks at it"
+			}
+		}
+	}
 	r := &proof{out: out}
 	for _, k := range found {
 		where := k.dir + "/"
 		if k.dir == "." {
 			where = "the root"
 		}
-		seen := named(k.file)
+		seen, hint := named(k.file), cmp.Or(typed[k.file], rename)
 		if !seen && k.side && !strict {
-			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code%s", where, k.files, rename))
+			r.note(k.ext, fmt.Sprintf("NOT linted, tried in %s: %d files, only helpers or a small part of the code%s", where, k.files, hint))
 			continue
 		}
 		if seen && sloppy(k.ext) != "" && !named("rules_"+k.file) {
 			r.note(k.ext, fmt.Sprintf("only the syntax: in %s, no rule complained about `debugger` and an unknown name. Its config may have no rules for %s, unless it stops at the first error", where, k.ext))
 			continue
 		}
-		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`"+rename)
+		r.line(seen, k.ext, "the lint sees them in "+where, "NOT linted: a broken file in "+where+" passed. Check the globs and the parser of `"+strings.Join(lints, "`, `")+"`"+hint)
 	}
 	if r.failed {
 		for _, lint := range slices.Sorted(maps.Keys(other)) {

@@ -106,6 +106,119 @@ func TestRepoAndMachineSecretRules(t *testing.T) {
 	}
 }
 
+// A workspace where several repos adopted it, each in a branch that is not checked out.
+func TestTrustRepos(t *testing.T) {
+	b := sandbox(t)
+	one, two, all := sandbox2(b, "apps/one"), sandbox2(b, "apps/two"), sandbox2(b, "none")
+	all.dir = filepath.Join(b.home, "apps")
+	for _, r := range []*box{one, two} {
+		r.commit("a.txt", "a\n", "x")
+		r.must("git", "switch", "-q", "-c", "chore/repokit")
+		r.commit(".repokit.yml", "checks:\n  lint: echo "+filepath.Base(r.dir)+"\n  test: |\n    echo first\n    echo second\n", "x")
+		r.must("git", "branch", "copy")
+	}
+	one.must("git", "switch", "-q", "main")
+	one.must("git", "switch", "-q", "-c", "odd")
+	one.commit(".repokit.yml", "checks: {lint: \"echo ok \\e[8m; rm x\"}\n", "it hides a part")
+	// with no hook: repokit does not let anybody commit this one
+	one.must("sh", "-c", `blob=$(echo 'checks: [' | git hash-object -w --stdin)
+tree=$(printf "100644 blob $blob\t.repokit.yml\n" | git mktree)
+git branch broken $(git commit-tree -p main -m x $tree)`)
+	one.must("git", "switch", "-q", "main")
+
+	out := all.must("repokit", "trust", "--repos")
+	all.says(out, one.dir+"\n", "chore/repokit", "copy", "    lint: echo one\n", "    test: echo first\n        echo second\n", "lint: \"echo ok \\x1b[8m; rm x\"",
+		"does not load in: broken", two.dir+"\n  this folder, ", "lint: echo two", "Nothing is approved yet")
+	all.silent(out, "\x1b")
+	if n := strings.Count(out, "echo one"); n != 1 {
+		t.Errorf("the same commands %d times:\n%s", n, out)
+	}
+	_, code, _ := strings.Cut(out, "--approve ")
+	code, _, _ = strings.Cut(code, "\n")
+	link := filepath.Join(b.home, "link")
+	if err := os.Symlink(all.dir, link); err != nil {
+		t.Fatal(err)
+	}
+	all.file("gone/.git", "gitdir: /nowhere\n")
+	all.says(all.must("repokit", "trust", "--repos", link), "Nothing is approved yet", "note  git cannot read "+filepath.Join(all.dir, "gone"), "--approve "+code)
+	all.fails([]string{"needs the code"}, "repokit", "trust", "--repos", "--approve")
+
+	two.commit(".repokit.yml", "checks: {lint: echo changed}\n", "a pull in between")
+	all.fails([]string{"nothing was approved", "their code is"}, "repokit", "trust", "--repos", "--approve", code)
+	two.says(two.must("repokit", "status"), "nobody approved")
+	two.must("git", "reset", "-q", "--hard", "HEAD~1")
+	all.says(all.must("repokit", "trust", "--repos", ".", "--approve", code), "Approved", "3 sets")
+	two.silent(two.must("repokit", "status"), "nobody approved")
+	one.must("git", "switch", "-q", "chore/repokit")
+	one.silent(one.must("repokit", "status"), "nobody approved")
+	all.says(all.must("repokit", "trust", "--repos"), "no command waits for an approval in the 2 repos", "does not load in: broken")
+	all.fails([]string{"nothing waits"}, "repokit", "trust", "--repos", "--approve", code)
+}
+
+// A hook in a worktree reads the file that is there, whatever its branch says.
+func TestTrustReposReadsWorktrees(t *testing.T) {
+	b := sandbox(t)
+	ws := *b
+	ws.dir = filepath.Join(b.home, "ws")
+	one := sandbox2(b, "ws/dist") // a repo with the name of a build folder
+	config := func(says string) string { return "checks: {lint: echo " + says + "}\n" }
+	one.commit(".repokit.yml", config("merged-before"), "x")
+	tree := func(name string, args ...string) *box {
+		c := *b
+		c.dir = filepath.Join(b.home, "trees", name)
+		one.must("git", append([]string{"worktree", "add", "-q", c.dir}, args...)...)
+		return &c
+	}
+	tree("merged", "-b", "merged")
+	tree("merged-2", "-b", "merged-2")
+	loose := tree("detached", "--detach")
+	loose.commit(".repokit.yml", config("in-no-branch"), "x")
+	dirty := tree("dirty", "-b", "dirty")
+	dirty.write(".repokit.yml", config("not-committed"))
+	gone := tree("gone", "-b", "gone")
+	if err := os.RemoveAll(gone.dir); err != nil {
+		t.Fatal(err)
+	}
+	one.commit(".repokit.yml", config("main-now"), "x")
+
+	out := ws.must("repokit", "trust", "--repos")
+	ws.says(out, "  this folder, main\n    lint: echo main-now", "worktree "+loose.dir+"\n    lint: echo in-no-branch", "worktree "+dirty.dir+"\n    lint: echo not-committed",
+		"trees/merged, worktree ", "trees/merged-2\n    lint: echo merged-before")
+	_, code, _ := strings.Cut(out, "--approve ")
+	code, _, _ = strings.Cut(code, "\n")
+	ws.says(ws.must("repokit", "trust", "--repos", "--approve", code), "4 sets")
+	for _, r := range []*box{one, loose, dirty} {
+		r.silent(r.must("repokit", "status"), "nobody approved")
+	}
+	ws.says(ws.must("repokit", "trust", "--repos"), "in the 1 repos of "+ws.dir+", 3 folders down, links not followed")
+
+	// only worktrees here: their clone is somewhere else, or is bare
+	trees := *b
+	trees.dir = filepath.Join(b.home, "trees")
+	dirty.write(".repokit.yml", config("only-here"))
+	for _, from := range []*box{&trees, dirty} {
+		out = from.must("repokit", "trust", "--repos")
+		from.says(out, "lint: echo only-here")
+		if n := strings.Count(out, "echo only-here"); n != 1 {
+			t.Errorf("%d times:\n%s", n, out)
+		}
+	}
+	b.gh()
+	trees.says(trees.must("repokit", "janitor", "--repos"), "1 repos in ")
+	bare := filepath.Join(b.home, "bare.git")
+	b.must("git", "clone", "-q", "--bare", one.dir, bare)
+	for _, name := range []string{"x", "y"} {
+		b.must("git", "-C", bare, "worktree", "add", "-q", "-b", name, filepath.Join(b.home, "of-bare", name))
+	}
+	b.file("../of-bare/y/.repokit.yml", config("in-y"))
+	out = b.must("repokit", "trust", "--repos", filepath.Join(b.home, "of-bare"))
+	b.says(out, "lint: echo main-now", "lint: echo in-y")
+	b.says(b.must("repokit", "janitor", "--repos", filepath.Join(b.home, "of-bare")), "1 repos in ")
+	ws.must("mkdir", "-p", filepath.Join(b.home, "far/a/b/c"))
+	ws.must("git", "init", "-q", filepath.Join(b.home, "far/a/b/c/repo"))
+	ws.fails([]string{"no git repo in " + filepath.Join(b.home, "far") + ", 3 folders down"}, "repokit", "trust", "--repos", filepath.Join(b.home, "far"))
+}
+
 func TestChecksOnCommitAndPush(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
@@ -116,7 +229,7 @@ func TestChecksOnCommitAndPush(t *testing.T) {
 	b.says(out, "quick did NOT run", "repokit trust")
 	b.says(b.must("repokit", "run", "quick"), "note trust", "a push that needs them stops")
 	b.says(b.must("repokit", "gate", "--rules"), "note trust", "PASS")
-	b.fails([]string{"BLOCKED trust  lint did NOT run", "repokit trust"}, "git", "push", "-u", "origin", "feat")
+	b.fails([]string{"BLOCKED trust  lint did NOT run", "reads " + b.dir + "/.repokit.yml and runs:", "cd '" + b.dir + "' && repokit trust"}, "git", "push", "-u", "origin", "feat")
 	b.must("git", "switch", "-q", "-c", "unneeded", "main")
 	b.commit(".repokit.yml", "checks: {api: {run: 'false', when: 'api/**'}}\npush: [api]\n", "no check applies")
 	b.must("git", "push", "-u", "origin", "unneeded")

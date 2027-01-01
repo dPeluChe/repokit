@@ -78,20 +78,15 @@ var (
 // Open reads what says that something belongs to the repo.
 func Open(root string) (Repo, error) {
 	r := Repo{Root: root, remote: origin(root)}
-	lines, err := gitx.Files(root, "worktree", "list", "--porcelain", "-z")
+	trees, err := gitx.Worktrees(root)
 	mine, err2 := gitx.CommonDir(root)
 	if err = errors.Join(err, err2); err != nil {
 		return r, err
 	}
-	for _, l := range lines {
-		folder, ok := strings.CutPrefix(l, "worktree ")
-		if !ok {
-			continue
-		}
+	for _, folder := range trees {
 		if r.projects == nil {
 			r.projects = []string{project(folder)} // the first one is the clone
 		}
-		// git remembers a worktree that somebody deleted by hand, and the folder can be another repo by now
 		if common, err := gitx.CommonDir(folder); err == nil && common == mine {
 			r.folders = append(r.folders, folder)
 		}

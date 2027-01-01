@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -152,7 +153,8 @@ func (h Hook) checks(cfg *config.Config, cs []config.Check, pushes []gitx.Push) 
 			return nil
 		}
 		h.block("trust", why, nil)
-		fmt.Fprintln(h.Out, "Read them, then run `repokit trust` and push again. If somebody else changed them, ask the person first.")
+		fmt.Fprintf(h.Out, "An agent stops here and asks the person, who reads %s and runs:\n  cd %s && repokit trust\nThen push again. For several repos at once: `repokit trust --repos <folder>`\n",
+			filepath.Join(h.Root, config.File), gitx.Quote(h.Root))
 		return ErrBlocked
 	}
 	if len(pushes) > 0 {

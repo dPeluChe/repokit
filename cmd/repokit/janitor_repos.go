@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -49,38 +48,52 @@ func (s swept) String() string {
 	return strings.Join(parts, ", ")
 }
 
+const (
+	repoDepth = 3
+	reach     = "3 folders down, links not followed" // what prints a list says it: a repo further in is not there
+)
+
+// clonesIn are the clones with a checkout under a folder, by its real path, each one once. A clone that is somewhere
+// else, or has no files of its own, stands there by one of its worktrees.
+func clonesIn(dir string) (real string, roots []string, err error) {
+	if dir, err = filepath.Abs(dir); err != nil {
+		return "", nil, err
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", nil, err
+	}
+	at := map[string]int{}
+	for _, root := range gitx.Below(dir, repoDepth) {
+		common, err := gitx.CommonDir(root)
+		i, seen := at[common]
+		switch {
+		case err != nil: // one must not stop the rest
+			fmt.Printf("note  git cannot read %s, so it is not in the list\n", root)
+		case !seen:
+			at[common], roots = len(roots), append(roots, root)
+		case gitx.MainClone(root) == root:
+			roots[i] = root
+		}
+	}
+	if len(roots) == 0 {
+		return "", nil, fmt.Errorf("no git repo in %s, %s", dir, reach)
+	}
+	return dir, roots, nil
+}
+
 // sweepRepos is one line for each repo under a folder, and one total.
 func sweepRepos(dir string, all bool) error {
-	dir, err := filepath.Abs(dir)
+	dir, roots, err := clonesIn(dir)
 	if err != nil {
 		return err
 	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return err
-	}
-	var repos []leftovers.Repo
-	var broken []string
-	for _, root := range gitx.Below(dir, 3) {
-		if _, err := gitx.CommonDir(root); err != nil { // a worktree that its clone forgot: one must not stop the rest
-			broken = append(broken, root)
-			continue
-		}
-		if gitx.MainClone(root) != root {
-			continue // a worktree comes with its clone
-		}
-		r, err := leftovers.Open(root)
-		if err != nil {
+	repos := make([]leftovers.Repo, len(roots))
+	for i, root := range roots {
+		if repos[i], err = leftovers.Open(root); err != nil {
 			return fmt.Errorf("%s: %w", root, err)
 		}
-		repos = append(repos, r)
 	}
-	if len(repos) == 0 {
-		return errors.New("no git repo in " + dir)
-	}
-	fmt.Printf("repokit janitor  %d repos in %s\n", len(repos), dir)
-	for _, root := range broken {
-		fmt.Printf("note  git cannot read %s, so it is not in the list\n", root)
-	}
+	fmt.Printf("repokit janitor  %d repos in %s, %s\n", len(repos), dir, reach)
 	docker := readDocker()
 	sessions := leftovers.ReadSessions(repos)
 	rows := make([]swept, len(repos))

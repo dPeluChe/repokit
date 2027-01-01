@@ -66,7 +66,9 @@ Then:
 
 A repo you just cloned cannot run its commands from the hooks until you say so with
 `repokit trust`. It asks again when those commands change. Until then a commit skips them and a push
-stops; `repokit run` and `repokit gate` say so before you push.
+stops; `repokit run` and `repokit gate` say so before you push. In a workspace, `repokit trust --repos [folder]`
+shows the ones that wait in every repo up to 3 folders down, in its worktrees and in the branches not merged yet, to
+read and approve in one go.
 
 ## On your machine
 
