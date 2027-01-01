@@ -163,8 +163,12 @@ func (d *Docker) Of(r Repo) (own, maybe []Thing, causes []string) {
 		alive := false
 		for i, u := range d.containers {
 			if u.uses(v.Name) { // who uses it says more than its name, and one of somebody else is enough to leave it
-				if len(by) == 0 || claims[i] < c {
-					c = claims[i]
+				says := claims[i]
+				if name := v.Labels[projectLabel]; name == "" || name != u.Config.Labels[projectLabel] {
+					says = min(says, clue) // made by another project, or by hand: to use it is not to own it
+				}
+				if len(by) == 0 || says < c {
+					c = says
 				}
 				by, alive = append(by, strings.TrimPrefix(u.Name, "/")), alive || u.alive()
 			}
@@ -177,6 +181,9 @@ func (d *Docker) Of(r Repo) (own, maybe []Thing, causes []string) {
 			continue
 		}
 		t := Thing{Name: "volume " + v.Name, Size: v.size, Command: "docker volume rm " + v.Name, Why: v.use(by)}
+		if c == clue {
+			t.Why += from(v.Labels)
+		}
 		add(c, t)
 	}
 	for _, n := range d.networks {

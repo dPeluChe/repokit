@@ -77,7 +77,7 @@ func TestJanitorDocker(t *testing.T) {
 	other := sandbox2(b, "other/repo") // the same folder name, another project
 	gone := filepath.Join(b.home, "gone", "repo")
 	b.docker([]string{
-		box1("repo-db-1", "exited", "repo", b.dir, "repo_db"),
+		box1("repo-db-1", "exited", "repo", b.dir, "repo_db", "lent_db", "hand_db"),
 		box1("repo-cache-1", "exited", "repo", filepath.Join(b.dir, "deploy"), "aaaa"),
 		box1("live-db", "running", "live", b.dir, "live_db", "bbbb"),
 		box1("copy-db", "exited", "copy", gone, "copy_db"),
@@ -88,6 +88,7 @@ func TestJanitorDocker(t *testing.T) {
 	}, []string{
 		vol("repo_db", "repo"), vol("aaaa", "anonymous"), vol("live_db", "live"), vol("bbbb", "anonymous"), vol("copy_db", "copy"), vol("theirs_db", "repo"),
 		vol("far_db", "far"), vol("cccc", "anonymous"), vol("shop_db", "shop"), vol("dddd", "anonymous"), vol("apart_db", "apart"), vol("plain", ""), vol("solo_db", "solo"),
+		vol("lent_db", "lender"), vol("hand_db", ""),
 	}, []string{`{"Name":"solo_default","Labels":{"com.docker.compose.project":"solo"}}`, `{"Name":"copy_default","Labels":{"com.docker.compose.project":"copy"}}`, `{"Name":"live_default","Labels":{"com.docker.compose.project":"live"}}`},
 		size("repo_db", "2.5GB"), size("aaaa", "300MB"), size("bbbb", "12MB"), size("copy_db", "98.3kB"), size("cccc", "165MB"), size("dddd", "0B"))
 	out := b.must("repokit", "janitor")
@@ -99,6 +100,7 @@ func TestJanitorDocker(t *testing.T) {
 	b.says(own, "a volume does not come back, 2.8 GB (4)", "2.5 GB  volume repo_db  used by repo-db-1, to delete first: `docker volume rm repo_db`",
 		"300 MB  container repo-cache-1  stopped 5 days ago: `docker rm -v repo-cache-1`", "1 kB  container repo-db-1  stopped 5 days ago: `docker rm -v repo-db-1`")
 	b.says(maybe, "container copy-db  stopped 5 days ago, started from "+gone, "volume copy_db", "network copy_default  nothing runs on it: `docker network rm copy_default`",
+		"volume lent_db  used by repo-db-1, to delete first, of the compose project lender", "volume hand_db  used by repo-db-1",
 		"volume solo_db  used by nothing", "network solo_default", // only the name of the project says that they are
 		"volume shop_db  used by nothing, created 20 days ago", "note  repo-cache-1 keeps /data in a volume with no name (300 MB)", "note  live-db keeps /data")
 	b.says(loose, "165 MB  container by-hand", "volume dddd", "volume plain")
