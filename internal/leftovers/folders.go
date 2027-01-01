@@ -35,9 +35,7 @@ func (r Repo) Builds() (out []Thing, err error) {
 	}
 	lost := r.forgotten() // their size has a list of its own
 	all = slices.DeleteFunc(all, func(dir string) bool {
-		_, err := os.Lstat(filepath.Join(dir, ".git")) // a checkout with the name of a build: git ignores that one too
-		return err == nil || slices.ContainsFunc(lost, func(l string) bool { return strings.HasPrefix(dir, l+"/") }) ||
-			slices.ContainsFunc(r.folders, func(f string) bool { return strings.HasPrefix(f, dir+"/") })
+		return holdsWork(dir) || slices.ContainsFunc(lost, func(l string) bool { return strings.HasPrefix(dir, l+"/") })
 	})
 	for i, m := range measure(all) {
 		if name := r.name(all[i]); m.size > 0 {
@@ -56,10 +54,21 @@ func (r Repo) name(path string) string {
 	return path
 }
 
+// holdsWork is true when a worktree, of any clone, is in a folder with the name of a build. A clone further in is a
+// dependency that Swift downloads, except where agents work.
+func holdsWork(dir string) bool {
+	return slices.ContainsFunc(checkouts(dir), func(c string) bool {
+		info, err := os.Lstat(filepath.Join(c, ".git"))
+		return c == dir || err != nil || !info.IsDir() || strings.Contains(dir, "/"+agentTrees+"/")
+	})
+}
+
+const agentTrees = ".claude/worktrees" // where Claude Code makes them
+
 // forgotten are the folders of agents' worktrees that no clone knows: their .git points nowhere, or there is none.
 func (r Repo) forgotten() (all []string) {
 	for _, folder := range r.folders {
-		in := filepath.Join(folder, ".claude/worktrees") // where Claude Code makes them
+		in := filepath.Join(folder, agentTrees)
 		entries, _ := os.ReadDir(in)
 		for _, e := range entries {
 			if !e.IsDir() {

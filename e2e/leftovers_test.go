@@ -196,7 +196,7 @@ func TestJanitorFolders(t *testing.T) {
 // Git forgets a worktree when its entry goes, and its folder stays.
 func TestJanitorForgottenWorktrees(t *testing.T) {
 	b := sandbox(t)
-	b.commit(".gitignore", "node_modules/\ndist\ntarget/\n", "x")
+	b.commit(".gitignore", "node_modules/\ndist\ntarget/\n.build/\n.next/\n.turbo/\n", "x")
 	b.gh()
 	in, out := filepath.Join(b.dir, ".claude/worktrees"), filepath.Join(b.home, "elsewhere")
 	if err := errors.Join(os.MkdirAll(filepath.Dir(in), 0o755), os.Mkdir(out, 0o755), os.Symlink(out, in)); err != nil {
@@ -213,7 +213,9 @@ func TestJanitorForgottenWorktrees(t *testing.T) {
 	other := sandbox2(b, "other")
 	other.commit("a.txt", "a\n", "x")
 	other.must("git", "worktree", "add", "-q", "--detach", filepath.Join(in, "foreign-live"))
+	other.must("git", "worktree", "add", "-q", "--detach", filepath.Join(in, ".turbo/foreign-live"))
 	b.must("git", "clone", "-q", b.dir, filepath.Join(in, "cloned-live"))
+	b.must("git", "clone", "-q", b.dir, filepath.Join(in, ".next/cloned-live"))
 	b.file(".claude/worktrees/lost-a/node_modules/x/a.js", strings.Repeat("x", 9000))
 	b.file(".claude/worktrees/hollow/.DS_Store", "x")
 	b.file(".claude/worktrees/node_modules/y/a.js", "x")
@@ -228,11 +230,11 @@ func TestJanitorForgottenWorktrees(t *testing.T) {
 	if err := errors.Join(os.Remove(in), os.Rename(out, in)); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"live", "group/live", "deep/a/b/dist/live", "dist", "target/live"} {
-		b.must("git", "worktree", "repair", filepath.Join(in, name))
-	}
+	// where nobody made worktrees, and Swift has its dependencies
+	other.must("git", "worktree", "add", "-q", "--detach", filepath.Join(b.dir, "target/foreign-live"))
+	b.must("git", "clone", "-q", b.dir, filepath.Join(b.dir, ".build/checkouts/dependency"))
 	said = b.must("repokit", "janitor")
-	b.says(said, "`rm -rf .claude/worktrees/node_modules`", "  .claude/worktrees/lost-a  written today\n")
-	b.silent(said, "lost-a/node_modules", "rm -rf .claude/worktrees/dist", "rm -rf .claude/worktrees/target")
+	b.says(said, "`rm -rf .claude/worktrees/node_modules`", "`rm -rf .build`", "  .claude/worktrees/lost-a  written today\n")
+	b.silent(said, "lost-a/node_modules", "rm -rf .claude/worktrees/dist", "rm -rf .claude/worktrees/target", "rm -rf .claude/worktrees/.", "rm -rf target")
 	b.says(b.must("repokit", "janitor", "--repos"), "agent folders ", "note  git cannot read "+filepath.Join(in, "lost-a"))
 }

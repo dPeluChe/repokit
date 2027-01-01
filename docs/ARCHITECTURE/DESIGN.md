@@ -58,7 +58,8 @@ last one that person writes. Teammates on other machines use the issues of the r
 **Janitor deletes only what it can prove.** A branch merged with a squash looks unmerged to git, so branches
 pile up by the hundred, and the guard stops an agent that tries `git branch -D`. `repokit janitor` asks GitHub:
 a branch is done when its commits are in the main branch, or in the last commit of a pull request that was merged
-into it, or when a newer commit of the main branch has exactly its files and the branch did not take back any of its work. Without an answer from GitHub
+into it, or when a newer commit of the main branch has exactly its files and the branch has no file back as it was before. (One case is left: a branch that edits a file and then takes
+the version of main, when somebody later writes that commit of main again.) Without an answer from GitHub
 the second does not count. Every doubt goes to the person, with its reason. `--apply` deletes only those branches, only in this
 clone, and first writes the line that brings each one back. A worktree it only names, because its folder can
 hold files that git does not have. The branches left on GitHub it only names too, with the same proof: they are
