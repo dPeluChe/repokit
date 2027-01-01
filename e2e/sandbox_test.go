@@ -37,6 +37,11 @@ func TestMain(m *testing.M) {
 	if out, err := exec.Command("go", append(build, "../cmd/repokit")...).CombinedOutput(); err != nil {
 		panic(string(out))
 	}
+	// never the Docker of this machine: it answers what a test leaves in its home, or nothing
+	docker := "#!/bin/sh\n[ -d \"$HOME/docker\" ] || exit 1\necho \"$*\" >> \"$HOME/docker/log\"\ncat \"$HOME/docker/$1-$2\" 2>/dev/null\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o755); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
@@ -74,7 +79,7 @@ func sandbox(t *testing.T) *box {
 	}
 	b := &box{t: t, home: home, dir: filepath.Join(home, "repo")}
 	b.env = []string{"HOME=" + home, "GIT_CONFIG_GLOBAL=" + filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
-		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir(), "GOCOVERDIR=" + coverDir}
+		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir(), "CLAUDE_CODE_TMPDIR=" + filepath.Join(home, "tmp"), "GOCOVERDIR=" + coverDir}
 	b.must("git", "config", "--global", "user.name", "t")
 	b.must("git", "config", "--global", "user.email", "t@example.org")
 	b.must("git", "config", "--global", "init.defaultBranch", "main")
