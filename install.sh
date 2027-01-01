@@ -23,7 +23,10 @@ trap 'rm -rf "$tmp" ${next:+"$next"}' EXIT
 curl -fsSL "$repo/$file" -o "$tmp/$file" || { echo "could not download $repo/$file${REPOKIT_VERSION:+: is there a version $REPOKIT_VERSION?}" >&2; exit 1; }
 curl -fsSL "$repo/SHA256SUMS" -o "$tmp/SHA256SUMS"
 if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
-(cd "$tmp" && grep "  $file\$" SHA256SUMS | $sum -c - >/dev/null) || { echo "the download does not match its checksum" >&2; exit 1; }
+# compared here and not with -c: the sha256sum of macOS accepts a line that it cannot read
+want=$(awk -v f="$file" '$2 == f { print $1; exit }' "$tmp/SHA256SUMS")
+got=$($sum <"$tmp/$file")
+[ -n "$want" ] && [ "${got%% *}" = "$want" ] || { echo "the download does not match its checksum" >&2; exit 1; }
 
 mkdir -p "$bin"
 tar -xzf "$tmp/$file" -C "$tmp" repokit

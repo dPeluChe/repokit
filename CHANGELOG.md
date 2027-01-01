@@ -21,6 +21,7 @@
 - A check with `npx` no longer runs a package from the network when the dependencies are not installed: `npx tsc` got one that is not TypeScript. `init` writes `npx --no-install`, or `bun run` in place of `bunx`
 - `repokit feedback` works again after a block with a line of more than 1 MB, which made the whole list unreadable
 - `repokit docs` leaves out paths that `.gitignore` takes, as `core/target` before a build, and links from `docs/RESEARCH/` to code that is gone
+- `install.sh` on macOS accepted a download when `SHA256SUMS` had a line for it that could not be read: the `sha256sum` of the system only warns. It compares the checksum itself now. `repokit update` always did
 - `install.sh` leaves the binary whole or as it was if something stops it, and `REPOKIT_VERSION=0.2.11` installs that version
 - `repokit update` says when GitHub did not answer; it said that there was no release. `repokit help <command>` fails for one that does not exist, and the exit codes are in `repokit help`
 
