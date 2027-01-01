@@ -59,7 +59,12 @@ func sweepRepos(dir string, all bool) error {
 		return err
 	}
 	var repos []leftovers.Repo
+	var broken []string
 	for _, root := range gitx.Below(dir, 3) {
+		if _, err := gitx.CommonDir(root); err != nil { // a worktree that its clone forgot: one must not stop the rest
+			broken = append(broken, root)
+			continue
+		}
 		if gitx.MainClone(root) != root {
 			continue // a worktree comes with its clone
 		}
@@ -73,6 +78,9 @@ func sweepRepos(dir string, all bool) error {
 		return errors.New("no git repo in " + dir)
 	}
 	fmt.Printf("repokit janitor  %d repos in %s\n", len(repos), dir)
+	for _, root := range broken {
+		fmt.Printf("note  git cannot read %s, so it is not in the list\n", root)
+	}
 	docker := readDocker()
 	sessions := leftovers.ReadSessions(repos)
 	rows := make([]swept, len(repos))
@@ -86,7 +94,7 @@ func sweepRepos(dir string, all bool) error {
 		if err != nil {
 			return err
 		}
-		rows[i] = swept{name: name, builds: leftovers.Total(l.builds), docker: leftovers.Total(l.own, l.maybe), sessions: leftovers.Total(l.sessions)}
+		rows[i] = swept{name: name, builds: leftovers.Total(l.builds), docker: leftovers.Total(l.own, l.maybe), sessions: leftovers.Total(l.sessions, l.forgotten)}
 		causes = append(causes, l.causes...)
 	}
 	var wg sync.WaitGroup

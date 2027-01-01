@@ -34,6 +34,31 @@ func (c clone) readTitles() map[string]string {
 	return from
 }
 
+func (c clone) readTrees() map[string][]string {
+	out, _ := gitx.Run(c.root, "log", "--format=%T %H", c.base)
+	commits := map[string][]string{}
+	for l := range strings.SplitSeq(out, "\n") {
+		if tree, sha, ok := strings.Cut(l, " "); ok {
+			commits[tree] = append(commits[tree], sha)
+		}
+	}
+	return commits
+}
+
+// sameFiles is the commit of the main branch that left every file as this one has them: a squash, or a copy of it.
+// One from before the branch proves the opposite: the branch went back to it, and what it tried is nowhere else.
+func (c clone) sameFiles(sha string) string {
+	tree, err := gitx.Run(c.root, "rev-parse", sha+"^{tree}")
+	if err != nil {
+		return ""
+	}
+	same := c.trees()[tree]
+	if len(same) == 0 || slices.ContainsFunc(same, func(s string) bool { return c.within(s, sha) }) {
+		return ""
+	}
+	return same[len(same)-1] // the first one that had them
+}
+
 // landedElsewhere is a clue and no proof, for a branch whose work went in through other pull requests.
 func (c clone) landedElsewhere(sha string) string {
 	out, _ := gitx.Run(c.root, "log", "--no-merges", "--format=%s", c.base+".."+sha)

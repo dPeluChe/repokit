@@ -191,3 +191,28 @@ func TestJanitorFolders(t *testing.T) {
 		t.Error("it deleted something")
 	}
 }
+
+// Git forgets a worktree when its entry goes, and its folder stays.
+func TestJanitorForgottenWorktrees(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".gitignore", "node_modules/\n", "x")
+	b.gh()
+	in := filepath.Join(b.dir, ".claude/worktrees")
+	for _, name := range []string{"known", "group/known", "lost"} {
+		b.must("git", "worktree", "add", "-q", "--detach", filepath.Join(in, name))
+	}
+	b.file(".claude/worktrees/lost/node_modules/x/a.js", strings.Repeat("x", 9000))
+	if err := os.RemoveAll(filepath.Join(b.dir, ".git/worktrees/lost")); err != nil {
+		t.Fatal(err)
+	}
+	b.file(".claude/worktrees/hollow/.DS_Store", "x")
+	b.file(".claude/worktrees/node_modules/y/a.js", "x")
+	b.must("git", "clone", "-q", b.dir, filepath.Join(in, "cloned"))
+	out := b.must("repokit", "janitor")
+	_, rest, _ := strings.Cut(out, "git no longer knows")
+	b.says(rest, "(3)", "  .claude/worktrees/lost  written today\n", ".claude/worktrees/hollow  no file in it: `rm -rf .claude/worktrees/hollow`", ".claude/worktrees/cloned  written today, a clone of its own")
+	b.silent(rest, "known", "node_modules")
+	b.says(out, "makes again, ", "`rm -rf .claude/worktrees/node_modules`")
+	b.silent(out, "lost/node_modules")
+	b.says(b.must("repokit", "janitor", "--repos"), "agent folders ", "note  git cannot read "+filepath.Join(in, "lost"))
+}
