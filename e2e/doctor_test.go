@@ -97,6 +97,20 @@ func TestDoctorLintNamesTheTypecheck(t *testing.T) {
 	}
 }
 
+// Silence about a kind reads as a pass.
+func TestDoctorLintNamesWhatIsOnlyInPublic(t *testing.T) {
+	b := sandbox(t)
+	b.commit("public/widget/v1.js", "let a = 1\n", "x")
+	b.commit("public/lib.min.js", "let a = 1\n", "x")
+	b.commit(".repokit.yml", "checks: {lint: \"! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
+	const note = "note  .js        not tried: 1 files in public/, such as public/widget/v1.js"
+	b.says(b.must("repokit", "doctor", "--lint"), note, "nothing to prove")
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	b.says(b.must("repokit", "doctor", "--lint"), note, "ok    .ts")
+	b.commit("src/b.js", "let a = 1\n", "x")
+	b.silent(b.fails([]string{"FAIL  .js"}, "repokit", "doctor", "--lint"), "not tried")
+}
+
 func TestDoctorLintStrict(t *testing.T) {
 	b := sandbox(t)
 	b.commit("src/a.ts", "let a = 1\n", "x")

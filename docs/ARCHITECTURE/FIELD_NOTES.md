@@ -115,6 +115,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 45 | A lint that ran at the same time as `doctor --lint` failed on its broken files | 0.2.10 makes the checks of repokit wait, and says it when it starts. A copy of the folder would have no `node_modules` |
 | 47 | `doctor --lint` said that `.js` had no lint, and the lint had stopped before, at the broken `.ts` | 0.2.10 tries alone each kind that the first try did not name |
 | 59 | `doctor --lint` said that `.ts` had no lint, and nothing of the `typecheck` that does stop a broken one | It says so, and does not suggest to rename it. It still fails: most repos have both, and a lint whose globs miss `.ts` would pass |
+| 61 | `doctor --lint` printed nothing for `.js`: the only one was in `public/`, written by hand for customers, and no lint read it | It says that it did not try them, with the name of one. It plants nothing there: most of what is in `public/` is a copy or a build |
 | 49 | A lint that compiles left its copy of the broken files, ignored by git, and the next lint failed on them | 0.2.10 takes out every file with that name that was not there before |
 | 55 | `status` in a repo with no `.repokit.yml` did not say how to start | 0.2.11 names `repokit prompt` |
 | Review | One blocked command with a line of 2 MB made `feedback list` fail for good | 0.2.12 reads lines of any length, and cuts what it attaches |

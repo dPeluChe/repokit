@@ -9,7 +9,7 @@
 - `repokit trust --repos [folder]` shows the commands that wait for an approval in every repo of a workspace, in its worktrees and in the branches not merged yet, and a person approves all of them with one command. It carries a code of what was shown: if something changes in between, nothing is approved
 - `janitor --repos` and `repos` see a repo whose folder is named `dist`, `build` or `target`, and say how many folders down they look. `janitor --repos` also takes a folder of worktrees whose clone is somewhere else or is bare
 - When a push stops because nobody approved the commands, it says which file to read, and the exact command with its folder
-- `repokit doctor --lint` says when `typecheck` reads the files that no lint sees, and then it does not suggest another name for it
+- `repokit doctor --lint` says when `typecheck` reads the files that no lint sees, and then it does not suggest another name for it. It also names a kind of file that is only in `public/`, which it does not try
 
 ## 0.2.13 (2027-01-01)
 
