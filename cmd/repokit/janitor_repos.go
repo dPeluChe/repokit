@@ -30,7 +30,7 @@ func (s swept) String() string {
 	for _, p := range []struct {
 		n    int
 		what string
-	}{{s.branches, "branches in main"}, {s.trees, "worktrees in main"}, {s.decide, "to decide"}, {s.remote, "merged on GitHub"}} {
+	}{{s.branches, "branches in main"}, {s.trees, "worktrees in main"}, {s.decide, "to decide"}, {s.remote, "in main, left on GitHub"}} {
 		if p.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
 		}

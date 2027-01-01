@@ -141,7 +141,7 @@ func TestJanitorClues(t *testing.T) {
 	out := b.must("repokit", "janitor", "--apply")
 	b.says(out, "feat/split  commits in no PR and not in main: 4. Their titles that are in main: 3 of 4 (#21, #22),",
 		"fix/alone  commits in no PR and not in main: 1, last commit",
-		"a person runs or approves these (1)", "git push origin --delete 'fix/landed'  # PR #1 merged", "Deleted branches: 1.")
+		"a person runs or approves these (1)", "git push origin --delete 'fix/landed'  # PR #1 merged; it was at "+landed[:8], "Deleted branches: 1.")
 	b.silent(out, "--delete 'fix/again'", "--delete 'fix/open'", "--delete 'prod'")
 	b.says(b.must("git", "ls-remote", "--heads", "origin"), again, "refs/heads/fix/landed")
 }

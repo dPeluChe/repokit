@@ -68,7 +68,7 @@ func showBranches(r janitor.Report, all bool) {
 		report.List(os.Stdout, folders, len(folders))
 	}
 	if len(r.Remote) > 0 {
-		group("Left on GitHub, and their PR is merged. repokit never deletes them: a person runs or approves these", len(r.Remote), r.Remote, all)
+		group("Left on GitHub, and their work is in the main branch. repokit never deletes them: a person runs or approves these", len(r.Remote), r.Remote, all)
 	}
 }
 

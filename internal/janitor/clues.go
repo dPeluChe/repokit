@@ -55,7 +55,8 @@ func (c clone) readTrees() map[string][]landing {
 }
 
 // sameFiles is the commit of the main branch that left every file as this one has them: a squash, or a copy of it.
-// One that is not newer proves nothing: the branch can have taken the files of main over its own work.
+// One that is not newer proves nothing: the branch can have taken the files of main over its own work. What this
+// cannot see is in DESIGN.md.
 func (c clone) sameFiles(sha string) string {
 	out, _ := gitx.Run(c.root, "log", "-1", "--format=%T %ct", sha)
 	tree, when, _ := strings.Cut(out, " ")
@@ -110,7 +111,7 @@ func (c clone) remote() (lines []string) {
 	}
 	for name, sha := range gitx.Heads(c.root, "origin") {
 		if i := c.judge(Item{Branch: name, SHA: sha}); name != c.main && i.Fate == Done {
-			lines = append(lines, fmt.Sprintf("git push origin --delete %s  # %s", gitx.Quote(name), i.Why))
+			lines = append(lines, fmt.Sprintf("git push origin --delete %s  # %s; it was at %s", gitx.Quote(name), i.Why, sha[:min(len(sha), 8)]))
 		}
 	}
 	slices.Sort(lines)
