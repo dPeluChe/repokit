@@ -54,7 +54,7 @@ func parse(root, out string) []finding {
 	headerSoft, pending := false, -1
 	add := func(file, line, col, msg string, warning bool) {
 		f := finding{relative(root, file), line, col, clip(multiGap.ReplaceAllString(strings.TrimSpace(msg), "  ")), warning}
-		if !seen[f] {
+		if !seen[f] || file == "" {
 			seen[f] = true
 			fs = append(fs, f)
 		}

@@ -1,0 +1,229 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0
+benchmark: 5.3.1 (defaults: timer=time.perf_counter disable_gc=False min_rounds=5 min_time=0.000005 max_time=1.0 calibration_precision=10 warmup=False warmup_iterations=100000)
+rootdir: /repo
+plugins: benchmark-5.3.1, cov-7.1.0, timeout-2.4.0, metadata-3.1.1, hypothesis-6.179.0, html-4.2.0, rerunfailures-16.7
+collected 12 items
+
+test_a.py Fx.FFFFEFuuFFF                                                 [100%]
+
+==================================== ERRORS ====================================
+__________________________ ERROR at setup of test_fix __________________________
+file /repo/test_a.py, line 24
+  def test_fix(nofix): pass
+E       fixture 'nofix' not found
+>       available fixtures: benchmark, benchmark_weave, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, cov, doctest_namespace, extra, extras, include_metadata_in_junit_xml, metadata, monkeypatch, no_cover, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+>       use 'pytest --fixtures [testpath]' for help on them.
+
+/repo/test_a.py:24
+=================================== FAILURES ===================================
+__________________________________ test_plain __________________________________
+
+    def test_plain():
+        print("src/gen.py:9: error: printed")
+>       assert 1 == 2
+E       assert 1 == 2
+
+test_a.py:4: AssertionError
+----------------------------- Captured stdout call -----------------------------
+src/gen.py:9: error: printed
+__________________________________ test_group __________________________________
+  + Exception Group Traceback (most recent call last):
+  |   File "/repo/test_a.py", line 16, in test_group
+  |     asyncio.run(main())
+  |     ~~~~~~~~~~~^^^^^^^^
+  |   File "/usr/lib/python3/asyncio/runners.py", line 196, in run
+  |     return runner.run(main)
+  |            ~~~~~~~~~~^^^^^^
+  |   File "/usr/lib/python3/asyncio/runners.py", line 119, in run
+  |     return self._loop.run_until_complete(task)
+  |            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  |   File "/usr/lib/python3/asyncio/base_events.py", line 725, in run_until_complete
+  |     return future.result()
+  |            ~~~~~~~~~~~~~^^
+  |   File "/repo/test_a.py", line 14, in main
+  |     async with asyncio.TaskGroup() as tg:
+  |                ~~~~~~~~~~~~~~~~~^^
+  |   File "/usr/lib/python3/asyncio/taskgroups.py", line 71, in __aexit__
+  |     return await self._aexit(et, exc)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/usr/lib/python3/asyncio/taskgroups.py", line 173, in _aexit
+  |     raise BaseExceptionGroup(
+  |     ...<2 lines>...
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/repo/test_a.py", line 12, in bad
+    |     async def bad(): raise ValueError("boom inner")
+    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    | ValueError: boom inner
+    +------------------------------------
+_________________________________ test_nofail __________________________________
+plain message
+___________________________________ test_sub ___________________________________
+
+    def test_sub():
+        r = subprocess.run([sys.executable, "-c", "def f():\n  raise KeyError('zz')\nf()"], capture_output=True, text=True)
+>       assert r.returncode == 0, r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "<string>", line 3, in <module>
+E             f()
+E             ~^^
+E           File "<string>", line 2, in f
+E             raise KeyError('zz')
+E         KeyError: 'zz'
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python', '-c', "def f():\n  rais...ine 3, in <module>\n    f()\n    ~^^\n  File "<string>", line 2, in f\n    raise KeyError(\'zz\')\nKeyError: \'zz\'\n').returncode
+
+test_a.py:21: AssertionError
+___________________________________ test_rec ___________________________________
+
+>   def test_rec(): rec(1)
+                    ^^^^^^
+
+test_a.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+test_a.py:22: in rec
+    def rec(n): return rec(n+1)
+                       ^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+n = 969
+
+>   def rec(n): return rec(n+1)
+                       ^^^^^^^^
+E   RecursionError: maximum recursion depth exceeded
+
+test_a.py:22: RecursionError
+!!! Recursion error detected, but the origin of the recursion could not be located.
+  Displaying first and last 10 stack frames out of 970.
+  Pass `--full-trace` to see all frames.
+__________________________________ test_chain __________________________________
+
+    def test_chain():
+>       try: {}['k']
+             ^^^^^^^
+E       KeyError: 'k'
+
+test_a.py:26: KeyError
+
+The above exception was the direct cause of the following exception:
+
+    def test_chain():
+        try: {}['k']
+>       except KeyError as e: raise RuntimeError("outer") from e
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       RuntimeError: outer
+
+test_a.py:27: RuntimeError
+___________________________ test_subtests [m] (i=0) ____________________________
+
+subtests = <_pytest.subtests.Subtests object at 0x10b3b2cf0>
+
+    def test_subtests(subtests):
+        for i in range(3):
+>           with subtests.test("m", i=i): assert i == 1
+                                          ^^^^^^^^^^^^^
+E           assert 0 == 1
+
+test_a.py:30: AssertionError
+___________________________ test_subtests [m] (i=2) ____________________________
+
+subtests = <_pytest.subtests.Subtests object at 0x10b3b2cf0>
+
+    def test_subtests(subtests):
+        for i in range(3):
+>           with subtests.test("m", i=i): assert i == 1
+                                          ^^^^^^^^^^^^^
+E           assert 2 == 1
+
+test_a.py:30: AssertionError
+________________________________ test_subtests _________________________________
+contains 2 failed subtests
+__________________________________ test_retry __________________________________
+
+    def test_retry():
+        print("src/afterend.py:9: error: printed")
+>       assert 5 == 6
+E       assert 5 == 6
+
+test_a.py:33: AssertionError
+----------------------------- Captured stdout call -----------------------------
+src/afterend.py:9: error: printed
+__________________________________ test_xpass __________________________________
+[XPASS(strict)] bug 12
+================================ tests coverage ================================
+______________ coverage: platform darwin, python 3.13.14-final-0 _______________
+
+Name        Stmts   Miss  Cover
+-------------------------------
+test_a.py      35      0   100%
+-------------------------------
+TOTAL          35      0   100%
+=========================== short test summary info ============================
+FAILED test_a.py::test_plain - assert 1 == 2
+FAILED test_a.py::test_group - ValueError('boom inner') [single exception in ...
+FAILED test_a.py::test_nofail - Failed: plain message
+FAILED test_a.py::test_sub - AssertionError: Traceback (most recent call last):
+FAILED test_a.py::test_rec - RecursionError: maximum recursion depth exceeded
+FAILED test_a.py::test_chain - RuntimeError: outer
+SUBFAILED[m] (i=0) test_a.py::test_subtests - assert 0 == 1
+SUBFAILED[m] (i=2) test_a.py::test_subtests - assert 2 == 1
+FAILED test_a.py::test_subtests - contains 2 failed subtests
+FAILED test_a.py::test_retry - assert 5 == 6
+FAILED test_a.py::test_xpass - [XPASS(strict)] bug 12
+ERROR test_a.py::test_fix
+=============== 11 failed, 1 passed, 1 xfailed, 1 error in 0.14s ===============

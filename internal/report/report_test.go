@@ -26,6 +26,7 @@ func TestParseRealOutput(t *testing.T) {
 		"mypy":        {2, 2, "a.py:5 error: Incompatible return value type (got \"int\", expected \"str\")  [return-value]"},
 		"oxlint":      {3, 0, "src/pago.js:1 eslint(no-unused-vars): Variable 'total' is declared but never used. Unused variables should start with a '_'."},
 		"pytest":      {3, 2, "tests/test_cart.py:16 test_total: AssertionError: assert 5 == 6"},
+		"pytestcov":   {13, 13, "test_a.py:24 ERROR at setup of test_fix: fixture 'nofix' not found"},
 		"pytestlong":  {25, 25, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
 		"pytestshort": {25, 25, "tests/test_import.py:1 ERROR collecting tests/test_import.py: ModuleNotFoundError: No module named 'nope'"},
 		"ruff":        {4, 4, "a.py:1 F401 [*] `os` imported but unused"},
@@ -80,13 +81,25 @@ func TestEveryPytestFailureHasItsName(t *testing.T) {
 	}
 }
 
-func TestWhatATestPrintsIsNotAFailure(t *testing.T) {
+func TestOnlyWhatFailedIsAFailure(t *testing.T) {
 	line := strings.Repeat("=", 35)
-	out := line + " FAILURES " + line + "\n" + strings.Repeat("_", 37) + " a " + strings.Repeat("_", 40) + "\nE   assert 0\na_test.py:2: AssertionError\n" +
-		"---- Captured stdout call ----\nb.go:3:1: printed\n___ part ___\n=== mine ===\nE   printed\n1 failed in 0.1s\nc.go:4:1: after pytest\n"
-	fs := parse("/repo", out)
-	if len(fs) != 2 || fs[0].Msg != "a: assert 0" || fs[1].File != "c.go" {
-		t.Errorf("got %+v", fs)
+	failures := line + " FAILURES " + line + "\n" + strings.Repeat("_", 38) + " a " + strings.Repeat("_", 39) + "\nE   assert 0\na_test.py:2: AssertionError\n"
+	captured := "---- Captured stdout call ----\nb.go:3:1: printed\n___ part ___\n=== mine ===\nE   printed\n3 failed in 5s\nb.go:3:1: printed\n"
+	for name, c := range map[string]struct{ out, want string }{
+		"what it prints":           {failures + captured + "1 failed in 0.10s\nc.go:4:1: after\n", "a: assert 0|after"},
+		"a part of a plugin":       {failures + line + " coverage " + line + "\nc.go:4:1: after\n", "a: assert 0|after"},
+		"what passing tests print": {line + "= PASSES =" + line + "\n" + captured + "2 passed, 1 error in 61.10s (0:01:01)\nc.go:4:1: after\n", "after"},
+		"an exception group": {line + " FAILURES " + line + "\n" + strings.Repeat("_", 38) + " g " + strings.Repeat("_", 39) + "\n  | ExceptionGroup: 1 sub-exception\n  +-+------- 1 -------\n" +
+			"    |   File \"/repo/g.py\", line 3, in f\n    | ValueError: inner\n    +-------------\n", "g: ValueError: inner"},
+		"a conftest": {"ImportError while loading conftest '/repo/conftest.py'.\nconftest.py:1: in <module>\n    import x\nE   ModuleNotFoundError: x\nc.go:4:1: after\n", "ImportError while loading conftest: ModuleNotFoundError: x|after"},
+	} {
+		var got []string
+		for _, f := range parse("/repo", c.out) {
+			got = append(got, f.Msg)
+		}
+		if strings.Join(got, "|") != c.want {
+			t.Errorf("%s: got %q", name, got)
+		}
 	}
 }
 

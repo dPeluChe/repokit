@@ -8,11 +8,14 @@ import (
 )
 
 var (
-	pyPart  = regexp.MustCompile(`^=+ (?:ERRORS|FAILURES) =+$`)
-	pyEnd   = regexp.MustCompile(`^(?:=+ (?:X?PASSES|XFAILURES|warnings summary.*|slowest .*|short test summary info) =+|(?:=+ )?\d+ (?:failed|passed|errors?)\b.* in \d.*)$`)
+	pyPart  = regexp.MustCompile(`^=+ (?:(ERRORS|FAILURES)|X?PASSES|XFAILURES|RERUNS) =+$`)
+	pyEnd   = regexp.MustCompile(`^\d+ [a-z]+(?:, \d+ [a-z]+)* in \d+\.\d\ds(?: \(.+\))?$`) // with -q it has no banner
+	pyOther = regexp.MustCompile(`^=+ (.+?) =+$`)
+	pyConf  = regexp.MustCompile(`^(ImportError while loading conftest) '.+'\.$`)
 	pyTest  = regexp.MustCompile(`^_+ (.+?) _+$`)
 	pyGap   = regexp.MustCompile(`^_( _)+$`)
-	pyOut   = regexp.MustCompile(`^-+ Captured .+ -+$`)
+	pyOut   = regexp.MustCompile(`^-+ .+ -+$`)
+	pyGroup = regexp.MustCompile(`^ +\| `)
 	pyWhy   = regexp.MustCompile(`^E(\s{2,})(\S.*)$`)
 	pyFile  = regexp.MustCompile(`^(?:E(\s{2,})|  )File "(.+)", line (\d+)(?:, in .+)?$`)
 	pyAt    = regexp.MustCompile(`^(\S[^:]*):(\d+)(?:: (.+)|:)?$`)
@@ -23,7 +26,9 @@ var (
 // place; a short one, which import errors always have, says the places and then the reason.
 // Every heading gives a failure, also one whose lines say neither.
 type pytest struct {
-	width           int // of the lines that pytest draws; 0 outside its failures
+	width           int  // of the lines that pytest draws; 0 outside its parts
+	passed          bool // a part with what passing tests print
+	conftest        bool // it has no part around it: it ends with its reason
 	test, why, last string
 	at              *finding // the last place of a short traceback
 	deep            int      // how far in the code of a SyntaxError is: its reason comes after, less far in
@@ -32,18 +37,25 @@ type pytest struct {
 
 // read says whether the line is pytest's own, and the failure that it completes.
 func (p *pytest) read(line string) (found *finding, own bool) {
-	if pyPart.MatchString(line) {
-		found, *p = p.end(), pytest{width: len(line)}
+	if m := pyPart.FindStringSubmatch(line); m != nil {
+		found, *p = p.end(), pytest{width: len(line), passed: m[1] == ""}
 		return found, true
+	}
+	if m := pyConf.FindStringSubmatch(line); m != nil && p.width == 0 {
+		*p = pytest{width: len(line), conftest: true, test: m[1]}
+		return nil, true
 	}
 	if p.width == 0 {
 		return nil, false
 	}
-	if pyEnd.MatchString(line) {
+	if pyEnd.MatchString(line) || p.title(pyOther, line) != "" {
 		found, *p = p.end(), pytest{}
 		return found, true
 	}
-	if test := p.heading(line); test != "" {
+	if p.passed {
+		return nil, true
+	}
+	if test := p.title(pyTest, line); test != "" && !pyGap.MatchString(line) {
 		found, *p = p.end(), pytest{width: p.width, test: test}
 		return found, true
 	}
@@ -53,13 +65,16 @@ func (p *pytest) read(line string) (found *finding, own bool) {
 	if !p.printed {
 		found = p.body(line)
 	}
+	if p.conftest && found != nil {
+		*p = pytest{}
+	}
 	return found, true
 }
 
-// heading is the name of the test, if the line is as wide as pytest draws them, or wider for a long name.
-func (p *pytest) heading(line string) string {
-	m := pyTest.FindStringSubmatch(line)
-	if m == nil || pyGap.MatchString(line) {
+// title is what the line says, if it is as wide as pytest draws them, or wider for a long text.
+func (p *pytest) title(shape *regexp.Regexp, line string) string {
+	m := shape.FindStringSubmatch(line)
+	if m == nil {
 		return ""
 	}
 	if n := utf8.RuneCountInString(line); n == p.width || n > p.width && n == utf8.RuneCountInString(m[1])+4 {
@@ -69,12 +84,13 @@ func (p *pytest) heading(line string) string {
 }
 
 func (p *pytest) body(line string) *finding {
+	line = pyGroup.ReplaceAllString(line, "")
 	if pyOut.MatchString(line) {
 		p.printed = true
 	} else if pyGap.MatchString(line) { // a long part follows
 		p.at = nil
-	} else if m := pyFile.FindStringSubmatch(line); m != nil {
-		p.at, p.why, p.deep = &finding{File: m[2], Line: m[3]}, "", len(m[1])
+	} else if m := pyFile.FindStringSubmatch(line); m != nil && p.why == "" {
+		p.at, p.deep = &finding{File: m[2], Line: m[3]}, len(m[1])
 	} else if m := pyWhy.FindStringSubmatch(line); m != nil {
 		if p.why == "" && (p.deep == 0 || len(m[1]) < p.deep) {
 			p.why, p.deep = m[2], 0
