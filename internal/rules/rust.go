@@ -13,8 +13,9 @@ var (
 	arm      = regexp.MustCompile(`\bmatch\b`)
 	isValue  = regexp.MustCompile(`^\s*(return|break|let|static|const)\b|^[^("]*[^=!<>]=[^=>]`)
 	unitTest = regexp.MustCompile(`(?m)^#\[cfg\(test\)\]`)
-	// what comes between a client and its send and gives the same client: a clone, a lock, a reference
-	sameValue = `(\s*\??\s*\.\s*(await|(clone|as_ref|as_mut|by_ref|to_owned|borrow|borrow_mut|lock|read|write|unwrap|expect)\s*\([^()]*\)))*\??`
+	// what comes between a client and its send and gives the same client: a clone, a lock, a reference, a cell. A get
+	// with something in it is a request
+	sameValue = `(\s*\??\s*\.\s*(await|(cloned?|(as|by|to)_(ref|mut|deref|deref_mut|owned)|(try_)?borrow(_mut)?|((try|blocking)_)?(lock|read|write)(_owned)?|unwrap|expect|get_or_(try_)?init)\s*\([^()]*\)|(get(_mut)?|load(_full)?|deref(_mut)?)\s*\(\s*\)))*\??`
 	// nobody is listening any more: a channel has any name, and the clients that take the request as a value have a few
 	toChannel = regexp.MustCompile(`\b(try_)?send\(\s*[^)\s]`)
 	toClient  = regexp.MustCompile(`(?i)(client|http|agent|mailer|transport|api)(::(new|default))?\s*(\(\))?` + sameValue + `\s*\.\s*send\(`)
