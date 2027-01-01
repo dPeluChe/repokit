@@ -3,6 +3,7 @@
 package leftovers
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
+	"github.com/dPeluChe/repokit/internal/janitor"
 )
 
 // Thing is one of them. Command deletes it, for a person to run, and is empty when nothing should be deleted yet.
@@ -55,22 +57,10 @@ func Human(n int64) string {
 }
 
 func bySize(a, b Thing) int {
-	if a.Size != b.Size {
-		return int(min(max(b.Size-a.Size, -1), 1))
-	}
-	return strings.Compare(a.Name, b.Name)
+	return cmp.Or(cmp.Compare(b.Size, a.Size), strings.Compare(a.Name, b.Name))
 }
 
-func ago(t time.Time) string {
-	switch days := int(time.Since(t).Hours() / 24); days {
-	case 0:
-		return "today"
-	case 1:
-		return "yesterday"
-	default:
-		return fmt.Sprintf("%d days ago", days)
-	}
-}
+func ago(t time.Time) string { return janitor.Ago(int(time.Since(t).Hours() / 24)) }
 
 // Repo is a clone with its extra worktrees.
 type Repo struct {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -18,6 +19,7 @@ type swept struct {
 	name                            string
 	branches, decide, trees, remote int
 	builds, docker, sessions        int64
+	unread                          bool // GitHub did not answer, or not all
 	err                             error
 }
 
@@ -89,31 +91,36 @@ func sweepRepos(dir string, all bool) error {
 	}
 	var wg sync.WaitGroup
 	turns := make(chan struct{}, 6) // each one asks GitHub
-	unread := make([]int, len(repos))
 	for i, r := range repos {
 		wg.Go(func() {
 			turns <- struct{}{}
 			defer func() { <-turns }()
-			unread[i] = rows[i].read(r.Root)
+			rows[i].read(r.Root)
 		})
 	}
 	wg.Wait()
+	unread := 0
+	for _, s := range rows {
+		if s.unread {
+			unread++
+		}
+	}
 	showRows(rows, all)
 	for _, c := range causes {
 		fmt.Println("note  " + c)
 	}
-	if n := sum(unread); n > 0 {
-		fmt.Printf("note  the pull requests could not be read, or not all of them, in %d of %d repos (`gh auth status`): a branch merged with a squash may not be recognized there\n", n, len(repos))
+	if unread > 0 {
+		fmt.Printf("note  the pull requests could not be read, or not all of them, in %d of %d repos (`gh auth status`): a branch merged with a squash may not be recognized there\n", unread, len(repos))
 	}
 	showNobody(docker, sessions, true, all)
 	fmt.Println("\nNothing changed. `repokit janitor` in one of them says each thing by its name, and how to delete it")
 	return nil
 }
 
-// read counts the branches, and returns 1 when GitHub did not answer.
-func (s *swept) read(root string) int {
+// read counts the branches.
+func (s *swept) read(root string) {
 	r, err := janitor.Read(root)
-	s.err, s.remote = err, len(r.Remote)
+	s.err, s.remote, s.unread = err, len(r.Remote), r.Note != ""
 	for _, i := range r.Items {
 		switch {
 		case i.Fate == janitor.Decide:
@@ -124,10 +131,6 @@ func (s *swept) read(root string) int {
 			s.branches++
 		}
 	}
-	if r.Note != "" {
-		return 1
-	}
-	return 0
 }
 
 func showRows(rows []swept, all bool) {
@@ -143,18 +146,11 @@ func showRows(rows []swept, all bool) {
 		fmt.Println("ok    nothing of these repos to clean")
 		return
 	}
-	slices.SortStableFunc(rows, func(a, b swept) int { return int(min(max(b.size()-a.size(), -1), 1)) })
+	slices.SortStableFunc(rows, func(a, b swept) int { return cmp.Compare(b.size(), a.size()) })
 	lines := make([]string, len(rows))
 	for i, s := range rows {
 		lines[i] = fmt.Sprintf("%8s  %-*s  %s", leftovers.Human(s.size()), wide, s.name, s)
 	}
 	group("With something to clean, the largest first", len(rows), lines, all)
 	fmt.Printf("  total: %s, %s\n", leftovers.Human(total.size()), total)
-}
-
-func sum(ns []int) (total int) {
-	for _, n := range ns {
-		total += n
-	}
-	return total
 }
