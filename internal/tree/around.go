@@ -29,8 +29,8 @@ func (t *Tree) Elsewhere(b Broken) bool {
 	})
 }
 
-// beside is true for a path into a repo cloned next to this one: docs of a workspace name its repos by
-// folder, and some people clone them as siblings.
+// beside is true for a path into a repo of this workspace that is cloned next to its root and not inside.
+// The root keeps its repos out of git: without that, the same link is just broken.
 func (t *Tree) beside(p string) bool {
 	name, _, _ := strings.Cut(p, "/")
 	up, own := filepath.Split(gitx.MainClone(t.root))
@@ -40,7 +40,10 @@ func (t *Tree) beside(p string) bool {
 	if _, err := os.Stat(filepath.Join(up, name, ".git")); err != nil {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(up, p))
+	if _, err := os.Lstat(filepath.Join(up, p)); err != nil {
+		return false
+	}
+	_, err := gitx.Run(t.root, "check-ignore", "-q", "--no-index", "--", name+"/")
 	return err == nil
 }
 

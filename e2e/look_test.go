@@ -143,8 +143,11 @@ func TestDocsNameReposBesideThisOne(t *testing.T) {
 	api.write("docs/DEV.md", "x\n")
 	b.write("../plain/README.md", "x\n")
 	b.write("docs/MAP.md", "[a](../api/docs/DEV.md) [b](../api/docs/GONE.md) [c](../plain/README.md) [d](../repo/docs/MAP.md)\n")
+	b.fails([]string{"FAIL docs  4 links", "../api/docs/DEV.md"}, "repokit", "docs") // nothing says that api is a repo of this one
+	b.write(".gitignore", "/api/\n/repo/\n/plain/\n")
 	out := b.fails([]string{"FAIL docs  3 links", "../api/docs/GONE.md", "../plain/README.md", "../repo/docs/MAP.md"}, "repokit", "docs")
 	b.silent(out, "DEV.md")
+	b.write(".gitignore", "")
 	b.write("api/main.go", "package main\n") // now api is a folder of this repo
 	b.fails([]string{"FAIL docs  4 links", "../api/docs/DEV.md"}, "repokit", "docs")
 }
