@@ -117,7 +117,7 @@ func TestDoctorLintNamesWhatIsOnlyInPublic(t *testing.T) {
 	b.commit("web/Public/a.vue", "<template></template>\n", "x")
 	b.says(b.must("repokit", "doctor", "--lint"), note, "ok    .ts", "such as web/Public/a.vue")
 	b.commit("src/b.js", "let a = 1\n", "x")
-	b.silent(b.fails([]string{"FAIL  .js"}, "repokit", "doctor", "--lint"), "not tried")
+	b.silent(b.fails([]string{"FAIL  .js"}, "repokit", "doctor", "--lint"), "v1.js")
 }
 
 func TestDoctorLintStrict(t *testing.T) {
