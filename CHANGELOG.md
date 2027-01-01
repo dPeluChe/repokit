@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.13 (2027-01-01)
 
 - `repokit janitor` also lists, with their size, what a repo leaves outside git: its Docker that nothing runs on, the build folders that git ignores and the temporary folders of agents. Each one comes with the command that deletes it; repokit never runs it
 - `repokit janitor --repos [folder]` is one line for each repo of a workspace, with one total, and the Docker that nobody claims
