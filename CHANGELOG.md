@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing
+
 ## 0.2.13 (2027-01-01)
 
 - `repokit janitor` also lists, with their size, what a repo leaves outside git: its Docker that nothing runs on, the build folders that git ignores and the temporary folders of agents. Each one comes with the command that deletes it; repokit never runs it

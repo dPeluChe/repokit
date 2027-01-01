@@ -54,13 +54,16 @@ What to do:
   3. repokit doctor --lint    proves that the lint sees the JS, TS, Python, Go, Swift and shell files
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses, for the person to decide
-  6. %s
+  6. repokit janitor          what this repo leaves on the machine: merged branches, Docker, build folders, temporary folders
+     of agents. Only read it: do not run --apply nor the commands it prints
+  7. %s
 
 Then tell the person, in their language:
   - The PR, which checks run on commit, on push and in the gate, and how long the push took
   - What failed, and if it already failed before this job
   - What repokit blocked by mistake, let through or did not run: the command and its exact output
   - From steps 3 to 5, how many findings there are and the ones that deserve a task
+  - From step 6, how much space it takes and what could go first. Keep it out of the PR: it can name other projects
   - What was confusing or slow
 Save each one that is about repokit or a skill, without secrets, so that its repo gets it:
   repokit feedback [--skill <name>] "what happened, and what you expected"
