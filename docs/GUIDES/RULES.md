@@ -73,6 +73,7 @@ A check in `.repokit.yml` can take more files in its `when`: that is no finding 
 `src/**`, or one more name inside `{a,b}`. Any other change of it is for a person to read.
 
 When it is right, say so in the config with an end date: see `allow` in [CONFIG.md](CONFIG.md).
+Its `rule` is one of these kinds, or `lowered-bar` for all of them; the gate names an entry that covers nothing.
 
 A branch cannot turn this rule off for itself: it is still reviewed, and turning it off is one of the
 findings. The gate lists what an `allow` covers, so the reviewer sees what the branch let through. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.

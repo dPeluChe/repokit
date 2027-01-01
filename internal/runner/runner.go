@@ -57,6 +57,8 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 		if !hinted && missingDeps(root, o.code, o.out) {
 			hinted = true
 			fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", detect.InstallCmd(root))
+		} else if o.code == 127 {
+			fmt.Fprintf(w, "%s stopped at a command that is not here (exit 127): a tool to install, or a wrong path in the check. It says nothing about the code\n", o.Name)
 		}
 	}
 	var group, rest []config.Check

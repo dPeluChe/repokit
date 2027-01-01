@@ -2,6 +2,7 @@ package rules
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +43,24 @@ func Weaker(root, version string, cfg *config.Config, fork, diff string) (found 
 		return nil, false
 	}
 	return append(Bar(diff), ConfigWeakened(old, cfg)...), true
+}
+
+// allowKinds are the names that an allow can use; lowered-bar is all of them.
+var allowKinds = strings.Fields("lowered-bar suppression any test-skipped test-deleted assertions-lost threshold rule-weakened loosened gate-softened config")
+
+// Useless are the allow entries that can never cover a finding.
+func Useless(cfg *config.Config) (out []string) {
+	if cfg == nil {
+		return nil
+	}
+	for _, a := range cfg.Allow {
+		if !slices.Contains(allowKinds, a.Rule) {
+			out = append(out, fmt.Sprintf("rule: %s  there is no such kind: %s", a.Rule, strings.Join(allowKinds, ", ")))
+		} else if !config.Valid(a.Files) {
+			out = append(out, fmt.Sprintf("files: %s  is not a pattern", a.Files))
+		}
+	}
+	return out
 }
 
 // Judge splits findings into the ones that block, the reasoned ones a reviewer should

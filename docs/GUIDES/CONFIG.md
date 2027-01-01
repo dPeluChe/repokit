@@ -108,6 +108,9 @@ request:
 
 `repokit gate --rules` leaves the checks out, for a repo whose CI already runs them.
 
+In a repo that declares no check, the gate ends in `RULES ONLY`, not in `PASS`: nothing was built, linted or tested.
+It exits with 0, so CI stays green. `repokit gate --require-checks` fails there instead.
+
 ## Environment
 
 | Variable | Effect |

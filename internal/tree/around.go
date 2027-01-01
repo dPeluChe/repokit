@@ -29,6 +29,21 @@ func (t *Tree) Elsewhere(b Broken) bool {
 	})
 }
 
+// beside is true for a path into a repo cloned next to this one: docs of a workspace name its repos by
+// folder, and some people clone them as siblings.
+func (t *Tree) beside(p string) bool {
+	name, _, _ := strings.Cut(p, "/")
+	if t.dirs[name] || name == "" {
+		return false // a folder of this repo
+	}
+	up := filepath.Dir(gitx.MainClone(t.root))
+	if _, err := os.Stat(filepath.Join(up, name, ".git")); err != nil {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(up, p))
+	return err == nil
+}
+
 func around(root string) []string {
 	clone := gitx.MainClone(root) // a worktree can be anywhere: its clone is in the workspace
 	out := slices.DeleteFunc(gitx.Below(clone, 2), func(d string) bool {
