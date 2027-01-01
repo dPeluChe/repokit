@@ -13,9 +13,11 @@ var (
 	arm      = regexp.MustCompile(`\bmatch\b`)
 	isValue  = regexp.MustCompile(`^\s*(return|break|let|static|const)\b|^[^("]*[^=!<>]=[^=>]`)
 	unitTest = regexp.MustCompile(`(?m)^#\[cfg\(test\)\]`)
+	// what comes between a client and its send and gives the same client: a clone, a lock, a reference
+	sameValue = `(\s*\??\s*\.\s*(await|(clone|as_ref|as_mut|by_ref|to_owned|borrow|borrow_mut|lock|read|write|unwrap|expect)\s*\([^()]*\)))*\??`
 	// nobody is listening any more: a channel has any name, and the clients that take the request as a value have a few
 	toChannel = regexp.MustCompile(`\b(try_)?send\(\s*[^)\s]`)
-	toClient  = regexp.MustCompile(`(?i)(client|http|agent|mailer|transport|api)(::new)?\s*(\(\))?\s*\.\s*send\(`)
+	toClient  = regexp.MustCompile(`(?i)(client|http|agent|mailer|transport|api)(::(new|default))?\s*(\(\))?` + sameValue + `\s*\.\s*send\(`)
 	// it is cleaning up, or it was set before
 	harmlessRust = regexp.MustCompile(`\b(remove_(file|dir|dir_all)|kill|abort|close|shutdown|wait|join|spawn|emit(_to|_all)?|flush|try_init|dotenv|(from_)?(path|filename)|logout|show|hide|set_focus|ctrl_c|std(out|err)|ROLLBACK|ALTER TABLE)\b|\b(e?print|write)(ln)?!`)
 )

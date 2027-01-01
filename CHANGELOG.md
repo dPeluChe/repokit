@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `swallowed-errors` in Rust sees a client through a clone, a lock or a reference: `client.clone().send(request).ok()` read as a channel with nobody listening
+
 ## 0.2.12 (2027-01-01)
 
 What the reviews of real projects with repokit found:
