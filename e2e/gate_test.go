@@ -93,6 +93,29 @@ func TestGateNamesAnAllowThatCoversNothing(t *testing.T) {
 	b.silent(out, "b/")
 }
 
+func TestSizeOfTheWholeRepo(t *testing.T) {
+	b := sandbox(t)
+	lines := func(n int) string { return strings.Repeat("f()\n// why\n\n", n) }
+	b.write("a.ts", lines(600))
+	b.write("b.ts", lines(450))
+	b.commit("pnpm-lock.yaml", lines(900), "x")
+	b.must("git", "add", "-A")
+	b.must("git", "commit", "-qm", "x")
+	b.remote()
+	out := b.must("repokit", "size")
+	b.says(out, "1 files with more than 500 lines of code; comments and blank lines are not counted", "  600  a.ts")
+	b.silent(out, "b.ts", "pnpm-lock")
+	b.says(b.must("repokit", "size", "400"), "2 files", "  450  b.ts")
+	b.fails([]string{"not a number of lines"}, "repokit", "size", "many")
+
+	b.must("git", "switch", "-qc", "work")
+	b.commit("b.ts", lines(501), "x")
+	b.says(b.must("repokit", "gate"), "note file-size", "b.ts  501 lines of code")
+	b.commit(".repokit.yml", "limits: {enforce: true}\n", "x")
+	b.fails([]string{"BLOCKED file-size", "b.ts  501 lines of code", "FAIL\n"}, "repokit", "gate")
+	b.says(b.must("repokit", "status"), "limit    500 lines of code per file, comments and blank lines not counted")
+}
+
 func TestACheckWithoutItsTool(t *testing.T) {
 	b := sandbox(t)
 	b.write(".repokit.yml", "checks:\n  lint: no-such-tool-here .\n  test: \"false\"\n")

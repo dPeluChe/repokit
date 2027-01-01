@@ -18,7 +18,8 @@ commit: []                    # checks to run on each commit; keep it to a secon
 push: [lint, typecheck]       # the default when those two exist
 parallel: [lint, typecheck]   # these can run at the same time, see below
 limits:
-  file_lines: 500             # lines of code per file, comments not counted
+  file_lines: 500             # lines of code per file: comments and blank lines are not counted
+  enforce: true               # the gate fails for a file over it that the branch made longer; without this, a note
 off: [docs]                   # rules this repo does not want
 allow:                        # exceptions to lowered-bar; they always end
   - rule: any
@@ -27,14 +28,22 @@ allow:                        # exceptions to lowered-bar; they always end
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here
 keep: [public/press/**]       # used from outside the repo: `repokit orphans` leaves them alone
+elsewhere: [api/, web/]       # the docs name these paths and they are in another place: not looked up
 min_version: 0.2.7            # only if this file uses a key that older versions do not know
 ```
 
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
 either, and `docs/` is everything below it.
 
-`keep` is new in 0.2.0: write `min_version: 0.2.0` with it, so an older repokit asks for the update
-and does not report an unknown key.
+`keep` is new in 0.2.0, and `elsewhere` and `limits.enforce` in 0.2.12: write that `min_version` with them, so an
+older repokit asks for the update and does not report an unknown key.
+
+`file_lines` counts code, not the lines of the file: with the other count, the quickest way under the limit is to
+delete the comments. `repokit size` lists every file over it in the whole repo, and `repokit size 400` the ones
+that are close.
+
+`elsewhere` is for the root of a workspace whose repos may not be cloned, and for a tool whose docs talk about the files
+that it makes in the project of its user.
 
 A push with only `.md` files runs no checks, except the ones that ask for docs in their `when`: `**`, a `docs/` folder,
 or a name with `.md`, as in `"{src/**,README.md}"`. `web/**` alone does not: it is about the code in it.

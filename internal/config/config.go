@@ -45,6 +45,8 @@ type Allow struct {
 
 type Limits struct {
 	FileLines int `yaml:"file_lines,omitempty"`
+	// Enforce makes the gate fail for a file over the limit that the branch made longer
+	Enforce bool `yaml:"enforce,omitempty"`
 }
 
 type Config struct {
@@ -58,6 +60,7 @@ type Config struct {
 	Allow      []Allow  `yaml:"allow,omitempty"`
 	Only       []string `yaml:"only,omitempty"`
 	Keep       []string `yaml:"keep,omitempty"`
+	Elsewhere  []string `yaml:"elsewhere,omitempty"`
 }
 
 // Checks keeps the order of the file.
@@ -172,9 +175,9 @@ func (c *Config) validate() error {
 			return errors.New("each allow entry needs rule, files, why and until (YYYY-MM-DD)")
 		}
 	}
-	for _, p := range slices.Concat(c.Only, c.Keep) {
+	for _, p := range slices.Concat(c.Only, c.Keep, c.Elsewhere) {
 		if !doublestar.ValidatePattern(p) {
-			return fmt.Errorf("bad pattern %q in only or keep", p)
+			return fmt.Errorf("bad pattern %q in only, keep or elsewhere", p)
 		}
 	}
 	return nil
@@ -285,6 +288,14 @@ func (c *Config) Kept() []string {
 		return nil
 	}
 	return c.Keep
+}
+
+// Away are the paths that the docs name and that are not in this repo on purpose.
+func (c *Config) Away() []string {
+	if c == nil {
+		return nil
+	}
+	return c.Elsewhere
 }
 
 // Match is a glob where ** crosses folders; "docs/" is everything under docs.

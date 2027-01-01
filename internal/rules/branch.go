@@ -120,6 +120,9 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 	if len(before.Only) > 0 && len(after.Only) == 0 {
 		add("the `only` list is gone, so any file can go in")
 	}
+	if before.Limits.Enforce && !after.Limits.Enforce {
+		add("limits.enforce is off, so a long file no longer fails the gate")
+	}
 	return out // a raised limit is already a threshold finding
 }
 

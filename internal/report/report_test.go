@@ -155,3 +155,15 @@ func TestFailureIsShort(t *testing.T) {
 		t.Errorf("%d lines", n)
 	}
 }
+
+func TestAFailedLinkShowsItsError(t *testing.T) {
+	out := "   Compiling a v0.1.0\nerror: linking with `cc` failed: exit status: 1\n  |\n"
+	for range 20 {
+		out += "  = note:  \"cc\" \"-m64\" \"/tmp/a.o\" \"/tmp/b.o\"\n"
+	}
+	out += "  = note: cc: unknown option -m64\n" + strings.Repeat("some line\n", 20)
+	got := Failure("lint", "cargo clippy", "1s", "/r", out, "x", "")
+	if !strings.Contains(got, "| error: linking with") || strings.Contains(got, `"-m64"`) {
+		t.Errorf("%s", got)
+	}
+}

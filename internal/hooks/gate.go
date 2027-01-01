@@ -74,7 +74,12 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 		if err != nil {
 			return err
 		}
-		h.found("file-size", "split by responsibility", long)
+		if cfg != nil && cfg.Limits.Enforce && len(long) > 0 {
+			h.block("file-size", "limits.enforce is on: split by responsibility", long)
+			failed = true
+		} else {
+			h.found("file-size", "split by responsibility", long)
+		}
 	}
 	if cfg.Enabled("swallowed-errors") {
 		silent, err := rules.Swallowed(h.Root, fork, diff, files)

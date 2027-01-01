@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dPeluChe/repokit/internal/config"
 )
 
 // Broken is a place in a doc that points at something that is not there.
@@ -52,12 +54,13 @@ var (
 	link      = regexp.MustCompile(`\]\(\s*(?:<([^>]+)>|((?:[^()<>\s]|\([^()\s]*\))+))|^\s*\[[^\]]+\]:\s+<?([^>\s]+)|\b(?:src|href)="([^"]+)"`)
 	external  = regexp.MustCompile(`^([a-zA-Z][\w+.-]*:|#|/|\?)|[{}$<>*]|\.\.\.`)
 	localPath = regexp.MustCompile(`^(\./)?[\w.@-]+(/[\w.@+-]+)+/?$`)
-	runs      = regexp.MustCompile(`^(?:(npm|pnpm|yarn|bun) run|(make)) ([\w:.-]+)(?:\s|$)`)
+	runs      = regexp.MustCompile(`^(?:(npm|pnpm|yarn|bun) run|(make)) ([\w:.][\w:.-]*)(?:\s|$)`)
 	target    = regexp.MustCompile(`(?m)^([\w.-]+(?:[ \t]+[\w.-]+)*)[ \t]*::?(?:[^=]|$)`)
 )
 
-// Docs reads the Markdown that describes the repo today; history may point at what is gone.
-func Docs(t *Tree) (out []Broken, seen Seen) {
+// Docs reads the Markdown that describes the repo today; history may point at what is gone. What matches away
+// is in another place, as the docs say.
+func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 	folded := map[string]bool{}
 	for _, f := range t.Files {
 		for ; f != "."; f = path.Dir(f) {
@@ -65,7 +68,7 @@ func Docs(t *Tree) (out []Broken, seen Seen) {
 		}
 	}
 	missing := func(p string) string {
-		if t.Has(p) {
+		if t.Has(p) || slices.ContainsFunc(away, func(a string) bool { return config.Match(a, p) }) {
 			return ""
 		}
 		if folded[strings.ToLower(p)] {

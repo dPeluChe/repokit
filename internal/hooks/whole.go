@@ -28,7 +28,7 @@ func (h Hook) whole(cfg *config.Config, fork string, files []string) error {
 		return err
 	}
 	if links {
-		h.found("doc-links", "a doc points at something that is not there", newLinks(before, now))
+		h.found("doc-links", "a doc points at something that is not there", newLinks(before, now, cfg.Away()))
 	}
 	if orphans {
 		h.found("orphans", "nobody uses these after this branch: use them, delete them, or see `repokit orphans`", newOrphans(before, now, cfg.Kept()))
@@ -36,13 +36,13 @@ func (h Hook) whole(cfg *config.Config, fork string, files []string) error {
 	return nil
 }
 
-func newLinks(before, now *tree.Tree) (lines []string) {
-	found, _ := tree.Docs(now)
+func newLinks(before, now *tree.Tree, away []string) (lines []string) {
+	found, _ := tree.Docs(now, away...)
 	if len(found) == 0 {
 		return nil
 	}
 	old := map[string]bool{}
-	were, _ := tree.Docs(before)
+	were, _ := tree.Docs(before, away...)
 	for _, b := range were {
 		old[b.File+"\n"+b.Target] = true
 	}
