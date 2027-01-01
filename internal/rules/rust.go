@@ -22,7 +22,7 @@ func silentRust(b []byte) (out [][]int) {
 	for _, at := range dropped.FindAllIndex(b, -1) {
 		from := at[0]
 		if b[from] == '.' {
-			if from = statement(b, from); isValue.Match(b[from:at[0]]) {
+			if from = pastComments(b, statement(b, from)); isValue.Match(b[from:at[0]]) {
 				continue
 			}
 		}
@@ -41,6 +41,9 @@ func statement(b []byte, i int) int {
 	for i--; i >= 0; i-- {
 		switch b[i] {
 		case ')', ']', '}':
+			if b[i] == '}' && depth == 0 && b[last] != '.' && b[last] != '?' { // a block that ended before it
+				return last
+			}
 			depth++
 		case '(', '[', '{':
 			if depth--; depth < 0 {
@@ -56,6 +59,19 @@ func statement(b []byte, i int) int {
 		last = i
 	}
 	return last
+}
+
+// pastComments leaves out the one at the end of the line before, which is about that line.
+func pastComments(b []byte, i int) int {
+	for bytes.HasPrefix(b[i:], []byte("//")) {
+		end := bytes.IndexByte(b[i:], '\n')
+		if end < 0 {
+			return i
+		}
+		i += end
+		i += len(b[i:]) - len(bytes.TrimLeft(b[i:], " \t\r\n"))
+	}
+	return i
 }
 
 func explained(b []byte, line, end int) bool {

@@ -47,6 +47,10 @@ func TestSwallowed(t *testing.T) {
 		{"a.rs", "fn a() {\n    // the cache can be old\n    save().ok();\n}\n", false},
 		{"a.rs", "fn a() {\n    let _ = tx.send(1);\n    let _ = fs::remove_file(tmp);\n    let _ = guard;\n}\n", false},
 		{"a.rs", "fn a() {}\n\n#[cfg(test)]\nmod tests {\n    fn b() { let _ = save(); }\n}\n", false},
+		{"a.rs", "fn a() {\n    if x == 1 { kill(); }\n    save().ok();\n}\n", true},
+		{"a.rs", "fn a() {\n    go(); // about go\n    save().ok();\n}\n", true},
+		{"a.rs", "fn a() {\n    unsafe { save() }.ok();\n}\n", true},
+		{"a.rs", "fn a() {\n    go();\n    // why\n    // more\n    save().ok();\n}\n", false},
 		{"tests/a.rs", "fn a() {\n    let _ = save();\n}\n", false},
 	} {
 		if got := swallows(c.file) != nil && len(silent(c.file, []byte(c.text))) > 0; got != c.want {
