@@ -22,20 +22,38 @@ type syntax struct {
 	blocks [][2]string
 }
 
-func syntaxOf(file string) syntax {
+// Dockerfile.prod and Makefile.local are named by how they start, and .gitignore is all name
+var hashNamed = regexp.MustCompile(`(^|[._-])(Docker|Container|Make)file($|[._-])|^\.?[^.]+$`)
+
+func syntaxOf(file, content string) syntax {
 	c := [2]string{"/*", "*/"}
-	base := path.Base(file)
-	switch strings.ToLower(path.Ext(file)) {
+	base, ext := path.Base(file), strings.ToLower(path.Ext(file))
+	// a script with no extension says in its first line what runs it
+	if first, _, _ := strings.Cut(content, "\n"); strings.HasPrefix(first, "#!") && hashNamed.MatchString(base) {
+		switch {
+		case strings.Contains(first, "python"):
+			ext = ".py"
+		case strings.Contains(first, "node"), strings.Contains(first, "deno"), strings.Contains(first, "bun"):
+			ext = ".js"
+		default:
+			ext = ".sh"
+		}
+	}
+	switch ext {
+	case ".js":
+		return syntax{[]string{"//", "#!"}, [][2]string{c}}
+	case ".tf", ".hcl":
+		return syntax{[]string{"#", "//"}, [][2]string{c}}
 	case ".py":
 		return syntax{[]string{"#"}, [][2]string{{`"""`, `"""`}, {"'''", "'''"}}}
 	case ".sql", ".lua", ".hs":
 		return syntax{[]string{"--"}, [][2]string{c}}
-	case ".sh", ".bash", ".zsh", ".rb", ".yml", ".yaml", ".toml", ".pl", ".r", ".ex", ".exs", ".nix", ".mk", ".conf", ".cfg", ".ini":
+	case ".sh", ".bash", ".zsh", ".fish", ".bats", ".ps1", ".rb", ".yml", ".yaml", ".toml", ".pl", ".r", ".ex", ".exs", ".nix", ".mk", ".conf", ".cfg", ".ini":
 		return syntax{[]string{"#"}, nil}
 	case ".html", ".vue", ".svelte", ".astro", ".xml":
 		return syntax{[]string{"//"}, [][2]string{c, {"<!--", "-->"}}}
 	}
-	if strings.HasSuffix(base, "Makefile") || strings.HasSuffix(base, "Dockerfile") {
+	if hashNamed.MatchString(base) && base != "Jenkinsfile" {
 		return syntax{[]string{"#"}, nil}
 	}
 	return syntax{[]string{"//"}, [][2]string{c}}
@@ -44,7 +62,7 @@ func syntaxOf(file string) syntax {
 // codeLines counts lines of code: comments and blank lines are free, so nobody deletes a
 // useful comment to fit the limit.
 func codeLines(file, content string) (code int) {
-	syn, end := syntaxOf(file), ""
+	syn, end := syntaxOf(file, content), ""
 lines:
 	for l := range strings.SplitSeq(content, "\n") {
 		l = strings.TrimSpace(l)

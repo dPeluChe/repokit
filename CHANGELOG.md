@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `swallowed-errors` in Rust sees a client through a clone, a lock or a reference: `client.clone().send(request).ok()` read as a channel with nobody listening
+- The size rule takes `#` as a comment in `Dockerfile.prod`, `Containerfile`, `Makefile.local`, Terraform and scripts with no extension, which say in their first line what runs them
+- `ci-hardening` sees a job that loses its `permissions:`, not only a new one with none
+- `swallowed-errors` sees `.catch(() => undefined)` at the end of a chain written in several lines
+
 ## 0.2.12 (2027-01-01)
 
 What the reviews of real projects with repokit found:
