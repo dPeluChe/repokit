@@ -142,7 +142,13 @@ type manifestNode struct {
 // HasPackages is a project that needs an install before its commands work.
 func HasPackages(root string) bool {
 	pkg := readPackage(root)
-	return pkg != nil && (len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 || len(pkg.Workspaces) > 0 || Exists(root, "pnpm-workspace.yaml"))
+	return pkg != nil && (len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 || Workspace(root))
+}
+
+// Workspace is the root of several packages with one install.
+func Workspace(root string) bool {
+	pkg := readPackage(root)
+	return pkg != nil && len(pkg.Workspaces) > 0 || Exists(root, "pnpm-workspace.yaml")
 }
 
 func readPackage(root string) *manifestNode {

@@ -7,7 +7,7 @@ import (
 	"github.com/dPeluChe/repokit/internal/detect"
 )
 
-var step = regexp.MustCompile(`[()]|(?:^|[;&|(\n]\s*)cd\s+["']?([^\s"';&|)]+)`)
+var step = regexp.MustCompile(`(?:^|[;&|(\n]\s*)cd\s+["']?([^\s"';&|)]+)|[()]`)
 
 // enters lists the folders where command runs something: the root, and each `cd` from the one before. What is
 // inside ( ) does not move the rest.
@@ -23,8 +23,12 @@ func enters(command string) []string {
 			if command[i+m[0]] == '(' {
 				outside = append(outside, at)
 			}
-			at = filepath.Join(at, command[i+m[2]:i+m[3]])
-			all = append(all, at)
+			if to := command[i+m[2] : i+m[3]]; to[0] == '-' || to[0] == '$' { // nobody knows from here: most go back
+				at = "."
+			} else {
+				at = filepath.Join(at, to)
+				all = append(all, at)
+			}
 		case command[i+m[0]] == '(':
 			outside = append(outside, at)
 		case len(outside) > 0:
@@ -48,17 +52,21 @@ func notInstalled(root, command string) (folder string, missing bool) {
 	return "", false
 }
 
-// installed looks up to the folder with the lockfile: a workspace has its packages there, and above it is another project.
+// installed looks up to the folder with the lockfile, where the packages are. Above it is another project, except
+// for the root of a workspace: one of its folders can keep an old lockfile.
 func installed(root, folder string) (from string, ok bool) {
+	from, locked := folder, false
 	for f := folder; ; f = filepath.Dir(f) {
-		at := filepath.Join(root, f)
-		switch {
-		case detect.Exists(at, "node_modules"), detect.Exists(at, ".pnp.cjs"):
-			return f, true
-		case detect.Locked(at):
-			return f, false
-		case f == ".":
-			return folder, false
+		if at := filepath.Join(root, f); !locked || detect.Workspace(at) {
+			if detect.Exists(at, "node_modules") || detect.Exists(at, ".pnp.cjs") {
+				return f, true
+			}
+			if detect.Locked(at) {
+				from, locked = f, true
+			}
+		}
+		if f == "." {
+			return from, false
 		}
 	}
 }

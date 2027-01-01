@@ -25,6 +25,10 @@ func TestNotInstalled(t *testing.T) {
 		{"one inside another", "cd apps && cd web && npx tsc", "cd apps/web && npm install", map[string]string{"apps/web/package.json": deps}},
 		{"subshells", "(cd a && go vet ./...) && (cd b && npx tsc)", "cd b && npm install", map[string]string{"b/package.json": deps}},
 		{"another subshell", "( cd a && (ls) && npx tsc ); cd b", "cd b && npm install", map[string]string{"b/package.json": deps}},
+		{"a space after the parenthesis", "true && ( cd api && npx tsc )", "cd api && npm install", map[string]string{"api/package.json": deps}},
+		{"back to the one before", "cd srv && ls && cd - && cd api && npx tsc", "cd api && npm install", map[string]string{"api/package.json": deps}},
+		{"from the top", "cd \"$(git rev-parse --show-toplevel)\" && cd api && npx tsc", "cd api && npm install", map[string]string{"api/package.json": deps}},
+		{"an old lockfile in an installed workspace", "cd apps/web && npx tsc", "", map[string]string{"package.json": `{"workspaces": ["apps/*"]}`, "package-lock.json": "{}", "node_modules/a": "", "apps/web/package.json": deps, "apps/web/package-lock.json": "{}"}},
 		{"out of the repo", "cd .. && npx tsc", "", map[string]string{"a.ts": ""}},
 	} {
 		root := t.TempDir()
