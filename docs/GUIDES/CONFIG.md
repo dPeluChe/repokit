@@ -6,7 +6,7 @@ error, so a typo never turns a check off in silence.
 ```yaml
 checks:                       # name: command, run with sh at the root of the repo
   lint: npm run lint
-  typecheck: npx tsc --noEmit
+  typecheck: npx --no-install tsc --noEmit
   test: npm test
   smoke:
     run: node scripts/api-smoke.mjs
@@ -31,6 +31,13 @@ keep: [public/press/**]       # used from outside the repo: `repokit orphans` le
 elsewhere: [api/, web/]       # the docs name these paths and they are in another place: not looked up
 min_version: 0.2.7            # only if this file uses a key that older versions do not know
 ```
+
+With no `node_modules`, `npx tsc` downloads a package called `tsc` that is not TypeScript, and runs it. `--no-install` stops
+that download, and so does repokit for any check with `npx` while the project, or the folder that the check enters
+(`cd web && ...`), has dependencies and none installed. If that package is already in the cache of `npx`, it still runs:
+the check fails, and repokit names the install that is missing. A check that needs a tool from the network says so:
+`npx --yes tool@1.2.3`. To change `npx tsc` into `npx --no-install tsc` in a repo that had it is to change a check,
+and `lowered-bar` stops it like any other: it goes with an `allow`.
 
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
 either, and `docs/` is everything below it.
@@ -120,10 +127,22 @@ request:
 In a repo that declares no check, the gate ends in `RULES ONLY`, not in `PASS`: nothing was built, linted or tested.
 It exits with 0, so CI stays green. `repokit gate --require-checks` fails there instead.
 
+| Exit code | Meaning |
+|---|---|
+| 0 | It passed, or there is nothing to say. A note does not change it |
+| 1 | A rule blocked, a check failed, or repokit could not do what you asked |
+| 2 | Only from the guard of the agents: Claude Code and Codex read it as "do not run that command" |
+
+For a program, `repokit gate --json` and `repokit status --json` print one object, and the exit code is the same. In the
+gate, `result` is `pass`, `fail`, `rules-only`, `nothing-reviewed` or `audit` (with `--all`); each of `rules` has its `rule`, its `status`
+(`ok`, `note`, `blocked` or `skipped`), `why` and every line in `lines`; each of `checks` has its `name`, `status` (`pass`, `fail` or `skipped`),
+`command`, `seconds` and the path of its `log`. New keys can come; these stay.
+
 ## Environment
 
 | Variable | Effect |
 |---|---|
 | `REPOKIT_NO_UPDATE=1` | No daily update |
+| `REPOKIT_VERSION=0.2.11` | `install.sh` puts that version, not the latest one. Set `REPOKIT_NO_UPDATE=1` too, or the next push brings the latest |
 | `REPOKIT_BIN=<folder>` | Where `install.sh` puts the binary, in place of `~/.local/bin` |
 | `REPOKIT_GUARD=off` | In front of one command: a person approved what the agent guard blocks |

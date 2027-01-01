@@ -46,15 +46,6 @@ the part of the command you are about to change.
 
 ## Rules for the code
 
-- Pull requests only; `main` is protected. Evidence in the PR: commands and their output.
-- `go test ./...` and `golangci-lint run ./...` pass, with no new `nolint` without a reason.
-- Tests never touch the real home: use `sandbox(t)` in `e2e/`. Do not run `repokit install`,
-  `uninstall` or `clean --machine` from a development build with your own `HOME`.
-- A parser change in `internal/report` comes with real output of that tool in `testdata/`.
-- The guard and the secret scan say what they blocked and what to do instead, and never print
-  the secret.
-- Comments say why, at most three lines. Files under 500 lines of code. English everywhere
-  except `docs/TASK_TODO.md` and `docs/TASK_COMPLETED/`, in the owner's language. No em dashes.
-- No personal identity, client names or secrets: this repo is public.
-- User-facing changes add a line to `CHANGELOG.md`. A release is a `vX.Y.Z` tag on `main` with
-  its section there; every machine takes it within a day, so try it on a real repo first.
+[docs/CONVENTIONS.md](docs/CONVENTIONS.md): read it before you write code here. Pull requests only; `main` is protected.
+Never run `repokit install`, `uninstall` or `clean --machine` from a development build with your own `HOME`, and put no
+personal identity, client name or secret here: this repo is public.

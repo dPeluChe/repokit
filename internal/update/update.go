@@ -44,7 +44,11 @@ func Latest() (string, error) {
 		return "", err
 	}
 	defer func() { _ = res.Body.Close() }()
-	tag := path.Base(res.Header.Get("Location"))
+	to := res.Header.Get("Location")
+	if to == "" { // a limit of requests, a proxy or a problem of the server
+		return "", fmt.Errorf("could not ask for the latest version: %s answered %s. Try again later", Base, res.Status)
+	}
+	tag := path.Base(to)
 	if !strings.HasPrefix(tag, "v") {
 		return "", errors.New("there is no published release yet")
 	}

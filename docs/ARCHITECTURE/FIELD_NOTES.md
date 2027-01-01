@@ -39,6 +39,12 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | `origin` went from a private repo to a public one, and the push trusted the branches of the first: an old token went out | 0.2.11 asks the repo it pushes to |
 | Review | A `pytest` failure lost its reason: the agent read `AssertionError` and nothing more. One in the short format, which import and syntax errors always have, was not read at all, nor a doctest or a strict `xfail` | 0.2.11 gives a failure for every heading, with the test and the reason, also when it does not know the format. A test compares what it reads with the list that `pytest` gives at the end |
 | Review | A check that left a server running held the push until somebody stopped it | 0.2.11 waits two seconds for its output and goes on |
+| Review | In a main branch the gate printed `ok` for every rule and ended in `PASS`, and it had looked at nothing | 0.2.12 says `skip every rule` and `NOTHING REVIEWED`, and `gate --all` reads the whole repo |
+| Review | When one check failed, `run` did not name the ones that passed, so people ran them all again | 0.2.12 names them |
+| Review | `npx tsc` in a clone with nothing installed ran a package from the network that is not TypeScript | 0.2.12 tells npm not to install while a check runs there, and `init` writes `--no-install` |
+| Review | A new workflow with somebody else's action by its tag, no `permissions:` and pull requests on an own machine gave one note, about the time limit | 0.2.12 has `ci-hardening`. In 239 local repos, 114 had at least one of them |
+| Review | `swallowed-errors` missed the ways around it, such as `catch { return }` and `.catch(() => undefined)` | 0.2.12 sees them. `.catch(() => null)` counts only when nobody takes the result: as a value it is an answer |
+| Review | The message of a commit with no files was not read for secrets | 0.2.12 reads it in the push and in the gate |
 
 ## docs
 
@@ -50,6 +56,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 29 | An import path, written without its extension | 0.2.7 tries the extensions for paths written as code. A markdown link still needs it: on GitHub it is a 404 |
 | 35 | A Go package with a name in it, as in `job.Classify`, was read as a file | 0.2.7 looks for the package and the name in it |
 | 41 | A generated digest that quotes other docs gave 17 broken links | 0.2.8 leaves out what `.gitattributes` calls `linguist-generated` |
+| Review | `docs` failed for a study that cites code as it was that day, and named `core/target` in a clone that had not built it | 0.2.12 leaves both out. A link from a study to another doc still counts |
 
 ## orphans
 
@@ -104,3 +111,6 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 47 | `doctor --lint` said that `.js` had no lint, and the lint had stopped before, at the broken `.ts` | 0.2.10 tries alone each kind that the first try did not name |
 | 49 | A lint that compiles left its copy of the broken files, ignored by git, and the next lint failed on them | 0.2.10 takes out every file with that name that was not there before |
 | 55 | `status` in a repo with no `.repokit.yml` did not say how to start | 0.2.11 names `repokit prompt` |
+| Review | One blocked command with a line of 2 MB made `feedback list` fail for good | 0.2.12 reads lines of any length, and cuts what it attaches |
+| Review | `update` said that there was no release when GitHub answered with its limit of requests | 0.2.12 says what it answered |
+| Review | The new test of `install.sh` passed on one Mac and failed in CI: the `sha256sum` that macOS brings exits with 0 for a line that it cannot read | 0.2.12 compares the checksum itself, and the test also runs with only the tools of the system |

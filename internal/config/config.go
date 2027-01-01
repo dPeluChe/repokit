@@ -25,7 +25,7 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout", "data-files"}
+var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout", "ci-hardening", "data-files"}
 
 type Check struct {
 	Name string `yaml:"-"`
@@ -130,7 +130,7 @@ func Parse(b []byte, version string) (*Config, error) {
 	if err := yaml.Unmarshal(b, &min); err != nil {
 		return nil, fmt.Errorf("%s: %w", File, err)
 	}
-	if older(version, min.MinVersion) {
+	if Older(version, min.MinVersion) {
 		return nil, fmt.Errorf("this repo needs repokit %s or newer and this is %s: run `repokit update`", min.MinVersion, version)
 	}
 	c := &Config{}
@@ -315,8 +315,8 @@ func Glob(pattern string) string {
 	return strings.TrimPrefix(pattern, "./")
 }
 
-// older compares versions; a dev build is never old.
-func older(have, need string) bool {
+// Older compares versions; a dev build is never old.
+func Older(have, need string) bool {
 	h, okH := parts(have)
 	n, okN := parts(need)
 	return okH && okN && slices.Compare(h, n) < 0

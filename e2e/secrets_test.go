@@ -207,6 +207,11 @@ func TestSecretInACommitMessage(t *testing.T) {
 	print, _, _ = strings.Cut(print, "\n")
 	b.commit(".gitleaksignore", print+"\n", "x")
 	b.must("git", "push")
+	b.must("git", "commit", "--allow-empty", "-m", "fix: start the build again")
+	b.must("git", "push")
+	b.must("git", "commit", "--allow-empty", "-m", "fix: start the build with "+token)
+	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "push")
+	b.fails([]string{"BLOCKED secrets", "commit message:1", "no file differs from origin/main"}, "repokit", "gate")
 }
 
 func TestForkAndPushByURL(t *testing.T) {
@@ -308,7 +313,7 @@ func TestPushFromABareRepo(t *testing.T) {
 func TestGateSeesWhatIsNotCommitted(t *testing.T) {
 	b := sandbox(t)
 	b.remote()
-	b.says(b.must("repokit", "gate"), "nothing differs from origin/main", "RULES ONLY")
+	b.says(b.must("repokit", "gate"), "nothing differs from origin/main", "NOTHING REVIEWED")
 	b.must("git", "switch", "-c", "feat")
 	b.write("new.txt", token+"\n")
 	b.write(".env", "A=1\n")

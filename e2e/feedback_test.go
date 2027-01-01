@@ -52,6 +52,11 @@ func TestFeedbackKeepsTheBlockItDoesNotTake(t *testing.T) {
 	if !b.has(".git/repokit/last-block.txt") {
 		t.Error("the only copy is gone")
 	}
+	b.commit("a.txt", "x\n", "x")
+	b.must("repokit", "gate", "--all") // another command, and it blocks nothing
+	if !b.has(".git/repokit/last-block.txt") {
+		t.Error("gate --all took the last block away")
+	}
 	b.silent(b.must("repokit", "feedback", "list"), token)
 }
 

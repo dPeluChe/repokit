@@ -39,7 +39,7 @@ func silentRust(b []byte) (out [][]int) {
 			}
 		}
 		call := b[tries:at[1]]
-		if told.Match(b[from:at[1]]) || harmlessRust.Match(call) || toChannel.Match(call) && !toClient.Match(call) || explained(b, line, at[1]) {
+		if told.Match(b[from:at[1]]) || harmlessRust.Match(call) || toChannel.Match(call) && !toClient.Match(call) || explained(b, line, at[1], "//") {
 			continue
 		}
 		out = append(out, []int{from, at[1]})
@@ -86,12 +86,13 @@ func pastComments(b []byte, i int) int {
 	return i
 }
 
-func explained(b []byte, line, end int) bool {
+// explained is a comment on the line, on the one before or in between; mark is how the language writes it.
+func explained(b []byte, line, end int, mark string) bool {
 	rest := b[end:]
 	if i := bytes.IndexByte(rest, '\n'); i >= 0 {
 		rest = rest[:i]
 	}
 	before := bytes.TrimRight(b[:line], "\n")
 	before = bytes.TrimSpace(before[bytes.LastIndexByte(before, '\n')+1:])
-	return bytes.Contains(rest, []byte("//")) || bytes.HasPrefix(before, []byte("//")) || bytes.Contains(b[line:end], []byte("// "))
+	return bytes.Contains(rest, []byte(mark)) || bytes.HasPrefix(before, []byte(mark)) || bytes.Contains(b[line:end], []byte(mark+" "))
 }

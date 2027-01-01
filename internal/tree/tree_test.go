@@ -188,10 +188,13 @@ func TestDocs(t *testing.T) {
 			"````", "```", "[in code](nope.md)", "```", "[in code](nope.md)", "````", "`[span](nope.md)`",
 		}, "\n"),
 		"docs/JOURNAL/2611.md":   "[old](gone.md)",
-		"docs/RESEARCH/study.md": "`src/theirs.ts` [gone](gone.md)",
+		"docs/RESEARCH/study.md": "`src/theirs.ts` [gone](gone.md) [code as it was](../../src/old.ts)",
+		".gitignore":             "target/\n*.log\n",
+		"docs/BUILD.md":          "`src/target/x` `src/target` `src/run.log`",
 	})
 	var got []string
 	broken, seen := Docs(tr)
+	broken = tr.Unbuilt(broken)
 	for _, b := range broken {
 		got = append(got, b.Kind.String()+" "+b.File+" "+b.Target)
 	}
@@ -208,12 +211,24 @@ func TestDocs(t *testing.T) {
 	if !tr.Had(Broken{File: "docs/x.md", Kind: Path, Target: "Guide.md"}) || tr.Had(Broken{File: "x.md", Kind: Path, Target: "Guide.md"}) {
 		t.Error("Had does not start a path at its doc")
 	}
-	if want := (Seen{Docs: 6, Of: [3]int{Link: 9, Path: 2, Command: 4}}); seen != want {
+	if want := (Seen{Docs: 7, Of: [3]int{Link: 9, Path: 5, Command: 4}}); seen != want {
 		t.Errorf("seen %+v, want %+v", seen, want)
 	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// git check-ignore stops at the first path behind a link and answers for none.
+func TestUnbuiltWithAPathBehindALink(t *testing.T) {
+	tr := repo(t, map[string]string{".gitignore": "target/\n", "agents/a.md": "a", "README.md": "`src/target` `linked/skills/gone`\n", "src/a.ts": "a"})
+	if err := os.Symlink(filepath.Join(tr.root, "agents"), filepath.Join(tr.root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	left := tr.Unbuilt([]Broken{{Kind: Path, Target: "src/target"}, {Kind: Path, Target: "linked/skills/gone"}})
+	if len(left) != 1 || left[0].Target != "linked/skills/gone" {
+		t.Errorf("%v", left)
 	}
 }

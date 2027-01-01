@@ -49,7 +49,7 @@ type Report struct {
 	Lock    int // the copies `npx skills` put there and can update
 }
 
-// Read looks at the folders of every agent; it uses no network and changes nothing.
+// Read looks at the folders of every agent and changes nothing. It uses no network: Clone.State asks each remote.
 func Read(home string) (*Report, error) {
 	r := &Report{}
 	seen := map[string]bool{} // an agent's whole folder can be a link to the shared one

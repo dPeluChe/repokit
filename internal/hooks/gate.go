@@ -17,7 +17,12 @@ import (
 
 // Gate is the whole review of a branch: every rule on what it changes, then every check.
 // It runs the same in a terminal and in CI, and one run shows every problem.
-func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
+func (h Hook) Gate(base string, rulesOnly, needChecks bool) (*Report, error) {
+	h.report = h.newReport()
+	return h.report, h.gate(base, rulesOnly, needChecks)
+}
+
+func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	cfg, err := config.Load(h.Root, h.Version)
 	if err != nil {
 		return err
@@ -40,13 +45,11 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 	if err != nil {
 		return err
 	}
+	h.report.Base = base
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
 	files, err := h.guardCommits(cfg, gitx.Commits{Args: []string{fork + "..HEAD"}}, h.here)
-	if len(files)+len(loose) == 0 {
-		h.note("branch", "nothing differs from "+base+": there was nothing for the rules to review", nil)
-	}
 	looseErr := h.guardLoose(cfg, loose, env)
 	for _, err := range []error{err, looseErr} {
 		if errors.Is(err, ErrBlocked) {
@@ -55,71 +58,32 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 			return err
 		}
 	}
-	if !failed {
-		h.ok("secrets, env-files")
-	}
 	files = unique(append(files, loose...))
-	diff, err := rules.BranchDiff(h.Root, fork, env)
-	if err != nil {
-		return fmt.Errorf("the branch diff did not finish: %w", err)
-	}
-	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
-		h.note("secrets", "this branch adds these lines to .gitleaksignore: check that none is a real secret", ignored)
-	}
-	if !h.bar(cfg, fork, diff) {
+	if len(files) == 0 {
+		why := "nothing differs from " + base
+		if failed {
+			why = "no file differs from " + base // it was a message
+		}
+		h.report.add("rules", "skipped", why, nil)
+		fmt.Fprintf(h.Out, "skip every rule  %s: there is nothing to review. `repokit gate --all` reads the whole repo\n", why)
+	} else if ok, err := h.rules(cfg, fork, files, loose, env, failed); err != nil {
+		return err
+	} else if !ok {
 		failed = true
 	}
-	if cfg.Enabled("file-size") {
-		long, err := rules.Grown(h.Root, fork, rules.WorkTree, files, cfg.FileLines())
-		if err != nil {
-			return err
-		}
-		if cfg != nil && cfg.Limits.Enforce && len(long) > 0 {
-			h.block("file-size", "limits.enforce is on: split by responsibility", long)
-			failed = true
-		} else {
-			h.found("file-size", "split by responsibility", long)
-		}
-	}
-	if cfg.Enabled("swallowed-errors") {
-		silent, err := rules.Swallowed(h.Root, fork, diff, files)
-		if err != nil {
-			return err
-		}
-		h.found("swallowed-errors", "handle it, report it, or say in a comment inside why it can be ignored", silent)
-	}
-	if cfg.Enabled("stop-by-name") {
-		h.found("stop-by-name", "this can stop a process of another session: save the PID at the start and stop only that one", rules.StopsByName(diff))
-	}
-	if cfg.Enabled("ci-timeout") {
-		endless, err := rules.Endless(h.Root, fork, files)
-		if err != nil {
-			return err
-		}
-		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", endless)
-	}
-	if cfg.Enabled("data-files") {
-		data, err := h.newData(fork, loose)
-		if err != nil {
-			return err
-		}
-		h.found("data-files", holdsData, data)
-	}
-	if err := h.whole(cfg, fork, files); err != nil {
-		return err
-	}
-	ran := 0
+	nothing, ran := len(files) == 0, 0
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit prompt` explains how to write it", nil)
 	case !rulesOnly:
 		cs, skip := config.Needed(cfg.Checks, files)
 		for _, c := range skip {
+			h.report.Checks = append(h.report.Checks, runner.Result{Name: c.Name, Status: "skipped", Command: c.Cmd})
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
-		if ran = len(cs); !runner.Run(h.Out, h.Root, cs, cfg.Parallel, true) {
-			failed = true
-		}
+		results, ok := runner.Run(h.Out, h.Root, cs, cfg.Parallel, true)
+		h.report.Checks = append(h.report.Checks, results...)
+		ran, failed = len(cs), failed || !ok
 	}
 	if cfg != nil {
 		if why := Waiting(h.Root, cfg); why != "" {
@@ -133,16 +97,92 @@ func (h Hook) Gate(base string, rulesOnly, needChecks bool) error {
 	}
 	switch {
 	case failed:
-		fmt.Fprintln(h.Out, "FAIL")
+		h.end("fail", "FAIL")
 		return ErrBlocked
+	case nothing && ran == 0:
+		h.end("nothing-reviewed", "NOTHING REVIEWED  nothing differs from "+base+" and no check ran")
+	case nothing:
+		h.end("pass", "PASS  the checks only: there was nothing for the rules to review")
 	case none && !rulesOnly:
-		fmt.Fprintln(h.Out, "RULES ONLY  they pass, but nothing was built, linted or tested: this repo declares no check")
-		return nil
+		h.end("rules-only", "RULES ONLY  they pass, but nothing was built, linted or tested: this repo declares no check")
 	case ran == 0:
-		fmt.Fprintln(h.Out, "PASS  the rules only: no check ran")
+		h.end("rules-only", "PASS  the rules only: no check ran")
+	default:
+		h.end("pass", "PASS")
+	}
+	return nil
+}
+
+// rules is every rule on what the branch changes. leaked is true when the guard already stopped something.
+func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string, leaked bool) (ok bool, err error) {
+	ok = true
+	if !leaked {
+		h.ok("secrets", "env-files")
+	}
+	diff, err := rules.BranchDiff(h.Root, fork, env)
+	if err != nil {
+		return false, fmt.Errorf("the branch diff did not finish: %w", err)
+	}
+	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
+		h.note("secrets", "this branch adds these lines to .gitleaksignore: check that none is a real secret", ignored)
+	}
+	if !h.bar(cfg, fork, diff) {
+		ok = false
+	}
+	if cfg.Enabled("file-size") {
+		long, err := rules.Grown(h.Root, fork, rules.WorkTree, files, cfg.FileLines())
+		if err != nil {
+			return false, err
+		}
+		if cfg != nil && cfg.Limits.Enforce && len(long) > 0 {
+			h.block("file-size", "limits.enforce is on: split by responsibility", long)
+			ok = false
+		} else {
+			h.found("file-size", "split by responsibility", long)
+		}
+	}
+	if err := h.fileNotes(cfg, fork, diff, files); err != nil {
+		return false, err
+	}
+	if cfg.Enabled("data-files") {
+		data, err := h.newData(fork, loose)
+		if err != nil {
+			return false, err
+		}
+		h.found("data-files", holdsData, data)
+	}
+	if err := h.whole(cfg, fork, files); err != nil {
+		return false, err
+	}
+	return ok, nil
+}
+
+// fileNotes are the rules that read files and never block, on what is new since fork.
+func (h Hook) fileNotes(cfg *config.Config, fork, diff string, files []string) error {
+	if cfg.Enabled("swallowed-errors") {
+		silent, err := rules.Swallowed(h.Root, fork, diff, files)
+		if err != nil {
+			return err
+		}
+		h.found("swallowed-errors", "handle it, report it, or say in a comment inside why it can be ignored", silent)
+	}
+	if cfg.Enabled("stop-by-name") {
+		h.found("stop-by-name", "this can stop a process of another session: save the PID at the start and stop only that one", rules.StopsByName(diff, files))
+	}
+	endless, exposed := cfg.Enabled("ci-timeout"), cfg.Enabled("ci-hardening")
+	if !endless && !exposed {
 		return nil
 	}
-	fmt.Fprintln(h.Out, "PASS")
+	flows, err := rules.Workflows(h.Root, fork, files)
+	if err != nil {
+		return err
+	}
+	if endless {
+		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", flows.Endless())
+	}
+	if exposed {
+		h.found("ci-hardening", "a workflow trusts more than it needs", flows.Exposed(gitx.Owner(h.Root)))
+	}
 	return nil
 }
 
@@ -167,7 +207,12 @@ func (h Hook) newData(fork string, loose []string) ([]string, error) {
 	return rules.DataFiles(h.Root, unique(append(added, fresh...)), before), nil
 }
 
-func (h Hook) ok(rule string) { fmt.Fprintf(h.Out, "ok   %s\n", rule) }
+func (h Hook) ok(rules ...string) {
+	for _, r := range rules {
+		h.report.add(r, "ok", "", nil)
+	}
+	fmt.Fprintf(h.Out, "ok   %s\n", strings.Join(rules, ", "))
+}
 
 func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	found, on := rules.Weaker(h.Root, h.Version, cfg, fork, diff)

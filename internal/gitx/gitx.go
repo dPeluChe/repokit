@@ -133,6 +133,15 @@ func RemoteName(root string) string {
 	return filepath.Base(root)
 }
 
+// Owner is who has the repo on its server, or nothing when there is no origin.
+func Owner(root string) string {
+	owner, _, ok := strings.Cut(RemoteName(root), "/")
+	if !ok {
+		return ""
+	}
+	return owner
+}
+
 var notRepos = []string{"node_modules", "vendor", "target", "dist", "build", ".git"}
 
 // Below finds dir and the git repos in its folders, down to depth, workspaces included.
@@ -220,14 +229,15 @@ func Generated(root, commit string, files []string) (map[string]bool, error) {
 // NoAttributes is the option that reads .gitattributes from an empty tree: `*.json binary` in
 // a repo cannot hide a file, and no merge driver of the person runs.
 func NoAttributes(root string) (string, error) {
-	empty, err := emptyTree(root)
+	empty, err := EmptyTree(root)
 	return "--attr-source=" + empty, err
 }
 
 // by repo, because its hash is another one with SHA-256
 var emptyTrees sync.Map
 
-func emptyTree(root string) (string, error) {
+// EmptyTree is a tree with no files: against it, the whole repo is new.
+func EmptyTree(root string) (string, error) {
 	if known, ok := emptyTrees.Load(root); ok {
 		return known.(string), nil
 	}

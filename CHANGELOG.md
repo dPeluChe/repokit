@@ -12,6 +12,19 @@
 - `repokit doctor --lint --strict` also fails for a kind of file that is only helpers and that no lint reads
 - A Rust link that fails shows its error, and not the command of the linker, which is hundreds of files long
 - `repokit docs` no longer takes `make -C <folder>` for a target, and `orphans` leaves `robots.txt` and the like in `docs/` alone
+- `repokit gate` with nothing to review says so: `skip every rule`, and `NOTHING REVIEWED` when no check ran either. It printed `ok` for each rule and `PASS` in a main branch that it had not looked at
+- `repokit gate --all` reads the whole repo and not a branch: long files, swallowed errors, scripts that stop by name, workflows and data files that were already there. It blocks nothing
+- `repokit gate --json` and `repokit status --json`, for CI and for agents
+- `ci-hardening`, a new note: an action of a third party that is not fixed to a commit, a new job with no `permissions:`, and the first one that runs pull requests on your own machine, also when it is an old job that moved there
+- `swallowed-errors` sees the ways around it: `catch { return }`, `catch (e) { void e }`, `.catch(noop)`, `.catch(() => undefined)` when nobody takes the result, and `with suppress(Exception):` in Python. A comment on the line before, or on the same one, is a reason in every language
+- `repokit run` names the checks that passed when another one fails
+- A check with `npx` no longer downloads a package when the dependencies are not installed, in the root, in a workspace or in the folder that the check enters: `npx tsc` got one that is not TypeScript. `init` writes `npx --no-install`, or `bun run` in place of `bunx`
+- `repokit feedback` works again after a block with a line of more than 1 MB, which made the whole list unreadable
+- `repokit docs` leaves out paths that `.gitignore` takes, as `core/target` before a build, and links from `docs/RESEARCH/` to code that is gone
+- `install.sh` on macOS accepted a download when `SHA256SUMS` had a line for it that could not be read: the `sha256sum` of the system only warns. It compares the checksum itself now. `repokit update` always did
+- `install.sh` leaves the binary whole or as it was if something stops it, and `REPOKIT_VERSION=0.2.11` installs that version
+- `repokit update` says when GitHub did not answer; it said that there was no release. `repokit help <command>` fails for one that does not exist, and the exit codes are in `repokit help`
+- Secrets: a push and the gate read the message of a commit with no files too, as `git commit --allow-empty` makes
 
 ## 0.2.11 (2026-12-31)
 

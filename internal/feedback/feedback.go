@@ -188,11 +188,17 @@ func read(end int64) ([]*Thread, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var all []*Thread
-	s := bufio.NewScanner(io.LimitReader(f, end))
-	s.Buffer(nil, 1<<20)
-	for n := 1; s.Scan(); n++ {
+	r := bufio.NewReader(io.LimitReader(f, end)) // not a Scanner: one long line would hide every other
+	for n := 1; ; n++ {
+		line, err := r.ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		if len(line) == 0 {
+			return all, nil
+		}
 		var e Entry
-		if json.Unmarshal(s.Bytes(), &e) != nil {
+		if json.Unmarshal(line, &e) != nil {
 			e = Entry{Text: fmt.Sprintf("(line %d of the file cannot be read)", n)} // the rest still can
 		}
 		if of := e.To + e.Done + e.Seen; of == 0 {
@@ -204,7 +210,6 @@ func read(end int64) ([]*Thread, error) {
 			all[of-1].add(e)
 		}
 	}
-	return all, s.Err()
 }
 
 const recent = time.Hour
@@ -224,7 +229,10 @@ func Forget(root, command string) {
 	}
 }
 
-const maxBlock = 12
+const (
+	maxBlock = 12
+	maxLine  = 400 // a minified file is one line
+)
 
 // LastBlock is what repokit stopped here in the last hour, cut to its first lines. It is
 // empty when they may have a secret.
@@ -238,6 +246,11 @@ func LastBlock(root string) string {
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	if len(lines) > maxBlock {
 		lines = append(lines[:maxBlock], "...")
+	}
+	for i, l := range lines {
+		if r := []rune(l); len(r) > maxLine {
+			lines[i] = string(r[:maxLine]) + "..."
+		}
 	}
 	text := strings.Join(lines, "\n")
 	if rule, err := secrets.Text("feedback.txt", text); err != nil || rule != "" {

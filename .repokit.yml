@@ -2,7 +2,13 @@
 checks:
   lint: golangci-lint run ./...
   test: go test ./...
+  docs:
+    run: go run ./cmd/repokit docs
+    when: "**"
 push: [lint]
+limits:
+  file_lines: 500
+keep: [docs/RESEARCH/**] # a study is read on its own
 allow:
   - rule: lowered-bar
     files: "{internal/rules/*,e2e/*,internal/agent/guard_test.go,internal/report/testdata/*}"

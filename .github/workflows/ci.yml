@@ -32,16 +32,28 @@ jobs:
             brew list git >/dev/null 2>&1 && brew upgrade git || brew install git
           fi
           git version
-      - run: go test ./...
+      - name: Tests, with what the unit ones reach by package
+        run: |
+          mkdir -p "$RUNNER_TEMP/cover"
+          GOCOVERDIR="$RUNNER_TEMP/cover" go test -cover ./...
+      - name: What the real binary ran in the e2e tests
+        run: go tool covdata percent -i="$RUNNER_TEMP/cover"
       - if: matrix.os == 'ubuntu-latest'
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.15.0
+          version: v2.16.0
       - name: Known flaws in what the binary really calls
         if: matrix.os == 'ubuntu-latest'
         run: GOTOOLCHAIN=$(go env GOVERSION) go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - if: matrix.os == 'ubuntu-latest'
         run: shellcheck install.sh
-      - name: repokit on its own pull request
-        if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request'
-        run: go run ./cmd/repokit gate --rules "origin/$GITHUB_BASE_REF"
+      - name: repokit on its own pull request, and on what lands in main
+        if: matrix.os == 'ubuntu-latest' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_name == 'main')
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: go run ./cmd/repokit gate --rules "$BASE"
+      - name: repokit on its own docs and files
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          go run ./cmd/repokit docs
+          go run ./cmd/repokit orphans

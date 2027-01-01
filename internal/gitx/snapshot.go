@@ -42,7 +42,7 @@ func read(root string, full bool) (s Snapshot, err error) {
 	}
 	base := "HEAD"
 	if s.Head, err = git("rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		if base, err = emptyTree(root); err != nil {
+		if base, err = EmptyTree(root); err != nil {
 			return s, err
 		}
 	}
@@ -80,7 +80,7 @@ func (s Snapshot) Since(root string, before Snapshot) ([]string, error) {
 		base := before.Head
 		if base == "" {
 			var err error
-			if base, err = emptyTree(root); err != nil {
+			if base, err = EmptyTree(root); err != nil {
 				return nil, err
 			}
 		}
