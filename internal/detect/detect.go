@@ -142,7 +142,7 @@ type manifestNode struct {
 // HasPackages is a project that needs an install before its commands work.
 func HasPackages(root string) bool {
 	pkg := readPackage(root)
-	return pkg != nil && (len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 || len(pkg.Workspaces) > 0)
+	return pkg != nil && (len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 || len(pkg.Workspaces) > 0 || Exists(root, "pnpm-workspace.yaml"))
 }
 
 func readPackage(root string) *manifestNode {
@@ -206,6 +206,11 @@ func manager(root string) (run, exec string) {
 		return "bun run", "bun run" // bunx downloads what is not installed
 	}
 	return "npm run", "npx --no-install" // without it, `npx tsc` can run a package that is not TypeScript
+}
+
+// Locked is a folder where an install starts.
+func Locked(root string) bool {
+	return hasAny(root, "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json")
 }
 
 // InstallCmd is the install that matches the lockfile.

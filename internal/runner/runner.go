@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/dPeluChe/repokit/internal/config"
-	"github.com/dPeluChe/repokit/internal/detect"
 	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/report"
 )
@@ -173,47 +171,4 @@ func save(root, name, out string) string {
 		return ""
 	}
 	return p
-}
-
-var intoFolder = regexp.MustCompile(`(?:^|[;&|(]\s*)cd\s+["']?([^\s"';&|)]+)`)
-
-// notInstalled is the folder of a project with packages that nobody installed: the root, or one that command enters.
-func notInstalled(root, command string) (folder string, missing bool) {
-	folders := []string{"."}
-	for _, m := range intoFolder.FindAllStringSubmatch(command, -1) {
-		folders = append(folders, filepath.Clean(m[1]))
-	}
-	for _, f := range folders {
-		if filepath.IsLocal(f) && detect.HasPackages(filepath.Join(root, f)) && !installed(root, f) {
-			return f, true
-		}
-	}
-	return "", false
-}
-
-// installed looks up to the root: a workspace has its packages there.
-func installed(root, folder string) bool {
-	for ; ; folder = filepath.Dir(folder) {
-		if at := filepath.Join(root, folder); detect.Exists(at, "node_modules") || detect.Exists(at, ".pnp.cjs") {
-			return true
-		}
-		if folder == "." {
-			return false
-		}
-	}
-}
-
-// noTool is what npm, npx, pnpm, yarn, bun and node say when a package is not here.
-var noTool = regexp.MustCompile(`command not found|npx canceled due to missing packages|Command "[^"]+" not found|Script not found "|(?i:to get access to the TypeScript compiler)|Cannot find module`)
-
-// install is the command that brings what o did not find, or nothing when that is not why it failed.
-func install(root string, o outcome) string {
-	folder, missing := notInstalled(root, o.Cmd)
-	if !missing || o.code != 127 && !noTool.MatchString(o.out) {
-		return ""
-	}
-	if folder != "." {
-		return "cd " + folder + " && " + detect.InstallCmd(filepath.Join(root, folder))
-	}
-	return detect.InstallCmd(root)
 }

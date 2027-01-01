@@ -61,6 +61,9 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	files = unique(append(files, loose...))
 	if len(files) == 0 {
 		why := "nothing differs from " + base
+		if failed {
+			why = "no file differs from " + base // it was a message
+		}
 		h.report.add("rules", "skipped", why, nil)
 		fmt.Fprintf(h.Out, "skip every rule  %s: there is nothing to review. `repokit gate --all` reads the whole repo\n", why)
 	} else if ok, err := h.rules(cfg, fork, files, loose, env, failed); err != nil {

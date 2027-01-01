@@ -211,7 +211,7 @@ func TestSecretInACommitMessage(t *testing.T) {
 	b.must("git", "push")
 	b.must("git", "commit", "--allow-empty", "-m", "fix: start the build with "+token)
 	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "git", "push")
-	b.fails([]string{"BLOCKED secrets", "commit message:1"}, "repokit", "gate")
+	b.fails([]string{"BLOCKED secrets", "commit message:1", "no file differs from origin/main"}, "repokit", "gate")
 }
 
 func TestForkAndPushByURL(t *testing.T) {
