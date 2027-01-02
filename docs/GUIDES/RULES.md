@@ -164,7 +164,8 @@ built it. In `docs/RESEARCH/`, a link to code that is gone does not count, becau
 
 A generated file that quotes the repo, such as a digest for agents, would give broken links and make every
 file look used. Say so in `.gitattributes` with `docs/DIGEST.md linguist-generated`: `docs`, `orphans`, `size` and
-the gate leave out what it says, and GitHub folds it in a PR.
+the gate leave out what it says, and GitHub folds it in a PR. Only a `.gitattributes` of the repo counts: one of your own
+machine, as `.git/info/attributes`, would hide a file with no line in the PR.
 
 ## What the agent is told
 

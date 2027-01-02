@@ -217,6 +217,13 @@ func TestSizeOfTheWholeRepo(t *testing.T) {
 	b.silent(b.must("repokit", "gate"), "note file-size")
 	b.silent(b.must("repokit", "size", "400"), "b.ts")
 	b.write(".gitattributes", "")
+	// of this machine and not of the repo: no PR shows it
+	b.write(".git/info/attributes", "b.ts linguist-generated\n")
+	b.says(b.must("repokit", "size", "400"), "b.ts")
+	b.write(".git/info/attributes", "")
+	b.write("../attributes", "b.ts linguist-generated\n")
+	b.must("git", "config", "--global", "core.attributesFile", filepath.Join(b.home, "attributes"))
+	b.says(b.must("repokit", "gate"), "note file-size")
 	b.commit(".repokit.yml", "limits: {enforce: true}\n", "x")
 	b.fails([]string{"BLOCKED file-size", "b.ts  501 lines of code", "FAIL\n"}, "repokit", "gate")
 	b.says(b.must("repokit", "status"), "limit    500 lines of code per file, comments and blank lines not counted")
