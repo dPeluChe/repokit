@@ -73,11 +73,16 @@ func unwrap(k call) call {
 					k.env = append(k.env, "HOME=") // without the home folder, where the global config of git is
 				}
 				if option == 'S' { // more arguments of env, in one text
-					value = envText(value)
+					full, short := envText(value)
 					for _, w := range rest {
-						value += gitx.Word(w) + " "
+						full += gitx.Word(w) + " "
+						short += gitx.Word(w) + " "
 					}
-					rest = []string{"sh", "-c", "env " + value}
+					text := "env " + full
+					if short != full {
+						text += "\nenv " + short
+					}
+					rest = []string{"sh", "-c", text}
 				}
 			}
 		}
@@ -99,18 +104,22 @@ func unwrap(k call) call {
 }
 
 // envText writes the text of `env -S` as the words of a shell: env has no operators, \_ parts two arguments and \n is a
-// character of one.
-func envText(s string) string {
-	var out strings.Builder
-	var word []byte
+// character of one. A ${NAME} is never split, but an empty one on its own is no word: short is the text without those.
+func envText(s string) (full, short string) {
+	var word, text []byte // what is literal since the last ${NAME}, and the word as the shell has it
 	var quote byte
-	open, quoted := false, false // there is a word; and it stays when it is empty
+	solid := false // the word is there even if its variables are empty
 	flush := func() {
-		if len(word) > 0 || quoted {
-			out.WriteString(gitx.Word(string(word)))
+		if len(word) > 0 || solid && len(text) == 0 {
+			text = append(text, gitx.Word(string(word))...)
 		}
-		out.WriteString(" ")
-		word, open, quoted = word[:0], false, false
+		if len(text) > 0 {
+			full += string(text) + " "
+		}
+		if solid {
+			short += string(text) + " "
+		}
+		word, text, solid = word[:0], text[:0], false
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -120,7 +129,7 @@ func envText(s string) string {
 			c = s[i]
 			if c == 'c' {
 				flush()
-				return out.String()
+				return full, short
 			}
 			if c == '_' && quote == 0 {
 				flush()
@@ -130,7 +139,7 @@ func envText(s string) string {
 				c = " \t\n\r\f\v"[at]
 			}
 		case c == quote, quote == 0 && (c == '"' || c == '\''):
-			quote, open, quoted = c-quote, true, true // the same one closes it
+			quote, solid = c-quote, true // the same one closes it
 			continue
 		case quote == 0 && strings.IndexByte(" \t\n\r\f\v", c) >= 0:
 			flush()
@@ -138,22 +147,18 @@ func envText(s string) string {
 		case quote != '\'' && c == '$' && strings.Contains(s[i:], "}"): // only as ${NAME}
 			end := i + strings.IndexByte(s[i:], '}')
 			if len(word) > 0 {
-				out.WriteString(gitx.Word(string(word)))
+				text = append(text, gitx.Word(string(word))...)
 			}
-			name := s[i : end+1]
-			if quote != 0 {
-				name = `"` + name + `"`
-			}
-			out.WriteString(name)
-			word, open, i = word[:0], true, end
+			text = append(text, `"`+s[i:end+1]+`"`...)
+			word, i = word[:0], end
 			continue
-		case quote == 0 && c == '#' && !open:
-			return out.String()
+		case quote == 0 && c == '#' && !solid && len(text) == 0:
+			return full, short
 		}
-		word, open = append(word, c), true
+		word, solid = append(word, c), true
 	}
 	flush()
-	return out.String()
+	return full, short
 }
 
 // envOption tells what matters in an option of env: i (no variables at all), u (without one) or S (more arguments in a
