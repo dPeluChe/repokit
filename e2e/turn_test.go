@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -27,7 +28,7 @@ func TestHeavyChecksTakeTurns(t *testing.T) {
 	}()
 	waitFor(t, log, "in-a")
 	out := other.must("repokit", "run")
-	other.says(out, "wait build  another heavy check is running: build in "+b.dir+" (PID ", "its turn came after", "repokit ok: build")
+	other.says(out, "wait build  another heavy one is running: build in "+b.dir+" (PID ", "its turn came after", "repokit ok: build")
 	b.silent(<-first, "wait build")
 	if got, _ := os.ReadFile(log); string(got) != "in-a\nout-a\nin-b\nout-b\nmore-a\n" {
 		t.Errorf("they ran at the same time, or the one that waited went last:\n%s", got)
@@ -99,6 +100,75 @@ func TestChecksAtTheSameTime(t *testing.T) {
 	}
 	b.write(".repokit.yml", "checks: {lint: 'true'}\nparallel: [lint, tset]\n")
 	b.fails([]string{"tset"}, "repokit", "run")
+}
+
+// Any command takes the same turn, and looks the same from outside.
+func TestTurnRunsACommand(t *testing.T) {
+	b := sandbox(t)
+	b.env = append(b.env, "CI=")
+	log := filepath.Join(b.home, "log")
+	b.write(".repokit.yml", "checks:\n  build: {run: echo in-check >> "+log+"; sleep 1; echo out-check >> "+log+", heavy: true}\n  inner: {run: repokit turn -- repokit run build, heavy: true}\npush: []\n")
+	first := make(chan string)
+	go func() {
+		out, _ := b.run("repokit", "run", "build")
+		first <- out
+	}()
+	waitFor(t, log, "in-check")
+	out := b.must("repokit", "turn", "--", "sh", "-c", "echo turn >> "+log+"; echo its output", "secret-argument")
+	b.says(out, "wait sh  another heavy one is running: build in "+b.dir, "its output")
+	b.silent(out, "secret-argument")
+	<-first
+	if got, _ := os.ReadFile(log); string(got) != "in-check\nout-check\nturn\n" {
+		t.Errorf("they ran at the same time:\n%s", got)
+	}
+	b.silent(b.must("repokit", "run", "inner"), "wait")
+
+	for want, script := range map[int]string{7: "exit 7", 143: "kill -TERM $$"} {
+		cmd := exec.Command(filepath.Join(binDir, "repokit"), "turn", "sh", "-c", script)
+		cmd.Dir, cmd.Env = b.dir, b.env
+		if said, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != want || len(said) > 0 {
+			t.Errorf("%q ended with %d and said %q", script, cmd.ProcessState.ExitCode(), said)
+		}
+	}
+	b.says(b.must("repokit", "turn", "echo", "--help"), "--help")
+	b.fails([]string{"not found"}, "repokit", "turn", "--", "no-such-command")
+	b.fails([]string{"turn needs a command"}, "repokit", "turn", "--")
+}
+
+// Who stops repokit stops the command, and only then is the turn free.
+func TestTurnPassesTheSignal(t *testing.T) {
+	b := sandbox(t)
+	b.env = append(b.env, "CI=")
+	log := filepath.Join(b.home, "log")
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "turn", "sh", "-c", "trap 'echo told >> "+log+"; exit 3' TERM; echo in >> "+log+"; while :; do sleep 0.1; done")
+	cmd.Dir, cmd.Env = b.dir, b.env
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, log, "in")
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+	_ = cmd.Wait()
+	if got, _ := os.ReadFile(log); string(got) != "in\ntold\n" || cmd.ProcessState.ExitCode() != 3 {
+		t.Errorf("exit %d:\n%s", cmd.ProcessState.ExitCode(), got)
+	}
+}
+
+// A runner on the machine of a person shares it; one that GitHub gives does not.
+func TestOnlyASelfHostedRunnerWaits(t *testing.T) {
+	b := sandbox(t)
+	log := filepath.Join(b.home, "log")
+	b.env = append(b.env, "CI=")
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "turn", "sh", "-c", "echo in >> "+log+"; exec sleep 3")
+	cmd.Dir, cmd.Env = b.dir, b.env
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Wait() }()
+	waitFor(t, log, "in")
+	b.env = append(b.env, "CI=true", "RUNNER_ENVIRONMENT=github-hosted")
+	b.silent(b.must("repokit", "turn", "true"), "wait")
+	b.env = append(b.env, "RUNNER_ENVIRONMENT=self-hosted")
+	b.says(b.must("repokit", "turn", "true"), "wait true  another heavy one")
 }
 
 func waitFor(t *testing.T, file, text string) {

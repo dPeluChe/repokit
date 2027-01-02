@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `repokit turn -- <command>` runs any command when no other heavy one is running on this machine, in line with the checks that have `heavy: true`: a build by hand, in a Makefile or in a script. It keeps the output and the exit code, and the guard reads the command inside
+- A `heavy` check also waits for its turn in a self-hosted runner of GitHub Actions: it shares the machine with other builds. In the other CI nobody waits, as before
+- The guard reads the command that `taskpolicy` launches
+
 ## 0.2.14 (2027-01-01)
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing

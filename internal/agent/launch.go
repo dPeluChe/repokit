@@ -10,7 +10,7 @@ import (
 var wrappers = map[string]string{
 	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
 	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
-	"caffeinate": "tw", "stdbuf": "ioe", "doas": "uCa",
+	"caffeinate": "tw", "taskpolicy": "cdgtlp", "stdbuf": "ioe", "doas": "uCa",
 }
 
 var (
@@ -28,6 +28,13 @@ func takesNext(option, values string) bool {
 func unwrap(k call) call {
 	for len(k.args) > 0 {
 		name := path.Base(k.args[0])
+		if name == "repokit" && len(k.args) > 1 && k.args[1] == "turn" {
+			k.args = k.args[2:]
+			if len(k.args) > 0 && k.args[0] == "--" {
+				k.args = k.args[1:]
+			}
+			continue
+		}
 		values, ok := wrappers[name]
 		if !ok {
 			return k
