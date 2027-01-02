@@ -54,6 +54,8 @@ func TestCommandBlocks(t *testing.T) {
 		"zsh -c 'repeat 2; do zsh <<EOF\ngit push -f\nEOF\ndone'",
 		"repeat 2; do zsh <<< 'git push -f'; done",
 		"repeat 2; do eval 'git push -f'; done",
+		"zsh -c '{ true } always { zsh <<< \"git push -f\" }'",
+		"{ true } always { zsh <<EOF\ngit push -f\nEOF\n}",
 		"ls; foreach x (a b); bash <<< 'git push -f'; end",
 		"ls; ) bash <<< 'git push -f'",
 		") bash <<EOF\ngit push -f\nEOF",
