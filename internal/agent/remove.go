@@ -75,14 +75,14 @@ func (p Place) remove(c call) verdict {
 // find judges `find <folders> -delete` and `-exec rm`, as an rm of what is in those folders.
 func (p Place) find(c call) verdict {
 	at := slices.IndexFunc(c.args[1:], func(a string) bool {
-		return len(a) > 1 && a[0] == '-' && !slices.Contains([]string{"-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x"}, a) || a == "(" || a == "!"
+		return len(a) > 1 && a[0] == '-' && !slices.Contains([]string{"-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x", "-f", "--"}, a) || a == "(" || a == "!"
 	}) + 1
 	if at == 0 {
 		return verdict{}
 	}
 	tests := c.args[at:]
 	run := slices.IndexFunc(tests, func(a string) bool { return a == "-exec" || a == "-execdir" })
-	if !slices.Contains(tests, "-delete") && (run < 0 || run+1 == len(tests) || unwrap(call{args: tests[run+1:]}).name() != "rm") {
+	if !slices.Contains(tests, "-delete") && (run < 0 || run+1 == len(tests) || !deletes(unwrap(call{args: tests[run+1:]}))) {
 		return verdict{}
 	}
 	var folders []string
@@ -98,6 +98,19 @@ func (p Place) find(c call) verdict {
 		return slices.Contains(picks, strings.TrimPrefix(a, "-i")) || slices.Contains(picks, strings.TrimPrefix(a, "-"))
 	})
 	return p.taken("find that deletes in ", c.dirs, folders, some)
+}
+
+// deletes is true for rm, and for a shell that has one in its text.
+func deletes(k call) bool {
+	if i := slices.IndexFunc(k.args, inline.MatchString); i > 0 && i+1 < len(k.args) && isShell(k.name()) {
+		return slices.ContainsFunc(split(k.args[i+1]), func(words []string) bool {
+			for len(words) > 1 && slices.Contains(opens, words[0]) {
+				words = words[1:]
+			}
+			return fromFields(words).name() == "rm"
+		})
+	}
+	return k.name() == "rm"
 }
 
 // picks are the tests of find that leave most of a folder in place.
@@ -120,21 +133,22 @@ func (p Place) taken(what string, dirs, targets []string, some bool) verdict {
 			if !filepath.IsAbs(t) {
 				t = dir + "/" + t // not Join: it would drop `link/..` before following the link
 			}
-			t = p.follow(t)
-			known, _, cut := strings.Cut(t, unknown)
-			if cut {
-				if why := p.begins(known); why != "" {
-					return ask(known+"...", why)
+			for _, t := range p.follow(t) {
+				known, _, cut := strings.Cut(t, unknown)
+				if cut {
+					if why := p.begins(known); why != "" {
+						return ask(known+"...", why)
+					}
+					continue
 				}
-				continue
-			}
-			for _, f := range matches(t) {
-				why := p.outOfPlace(f)
-				if some {
-					why = p.within(f)
-				}
-				if why != "" {
-					return ask(f, why)
+				for _, f := range matches(t) {
+					why := p.outOfPlace(f)
+					if some {
+						why = p.within(f)
+					}
+					if why != "" {
+						return ask(f, why)
+					}
 				}
 			}
 		}
@@ -181,7 +195,23 @@ const (
 
 // linked are the links that `ln -s` makes, each with where it goes.
 func linked(c call) (all [][2]string) {
-	long, short, rest := flags(c.args[1:], "S", "")
+	most := 0
+	for _, values := range c.full {
+		most = max(most, len(values))
+	}
+	for i := range min(most, maxLinks) { // a word with several values: each of them at least once
+		args := make([]string, len(c.full))
+		for j, values := range c.full {
+			args[j] = values[min(i, len(values)-1)]
+		}
+		all = append(all, link(args, c.dirs)...)
+	}
+	return all
+}
+
+// link is one `ln -s`, with each of its words known.
+func link(args, dirs []string) (all [][2]string) {
+	long, short, rest := flags(args[1:], "S", "")
 	if len(rest) == 0 || !slices.Contains(long, "--symbolic") && !strings.Contains(short, "s") {
 		return nil
 	}
@@ -189,35 +219,54 @@ func linked(c call) (all [][2]string) {
 	if len(rest) > 1 {
 		name, targets = rest[len(rest)-1], rest[:len(rest)-1]
 	}
-	for _, dir := range c.dirs {
+	for _, dir := range dirs {
 		at := name
 		if !filepath.IsAbs(at) {
 			at = filepath.Join(dir, at)
 		}
 		info, err := os.Stat(at)
 		for _, to := range targets {
-			link := at
-			if err == nil && info.IsDir() && !strings.ContainsAny(short, "nh") {
-				link = filepath.Join(at, filepath.Base(to))
+			in := filepath.Join(at, filepath.Base(to))
+			names := []string{in, at} // not there yet: this command may make the folder first
+			if strings.ContainsAny(short, "nh") || err == nil && !info.IsDir() {
+				names = names[1:]
+			} else if err == nil {
+				names = names[:1]
 			}
-			if !filepath.IsAbs(to) {
-				to = filepath.Join(filepath.Dir(link), to)
+			for _, link := range names {
+				goes := to
+				if !filepath.IsAbs(to) {
+					goes = filepath.Join(filepath.Dir(link), to)
+				}
+				all = append(all, [2]string{link, goes})
 			}
-			all = append(all, [2]string{link, to})
 		}
 	}
 	return all
 }
 
-// follow goes through the links that this command makes, which are not on the disk yet.
-func (p Place) follow(file string) string {
-	file = strings.ReplaceAll(file, "/./", "/")
-	for _, l := range p.links {
-		if rest, ok := strings.CutPrefix(file, l[0]+"/"); ok {
-			file = l[1] + "/" + rest
+const maxLinks = 64
+
+// follow goes through the links that this command makes, which are not on the disk yet, to every
+// place where the path can end.
+func (p Place) follow(file string) (ends []string) {
+	files := []string{strings.ReplaceAll(file, "/./", "/")}
+	for i := 0; i < len(files); i++ {
+		moved := false
+		for _, l := range p.links {
+			rest, ok := strings.CutPrefix(files[i], l[0]+"/")
+			if next := l[1] + "/" + rest; ok && len(files) < maxLinks {
+				moved = true
+				if !slices.Contains(files, next) {
+					files = append(files, next)
+				}
+			}
+		}
+		if !moved {
+			ends = append(ends, files[i])
 		}
 	}
-	return file
+	return ends
 }
 
 // matches are the real paths that a target takes away.

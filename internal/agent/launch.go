@@ -16,6 +16,7 @@ var wrappers = map[string]string{
 
 var (
 	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--input", "--output", "--error"}
+	flockValues   = []string{"--timeout", "--wait", "--conflict-exit-code"} // setsid has a --wait with no value
 	launchers     = []string{"err", "proxy", "run", "raw", "diff", "benchmark"}
 )
 
@@ -47,12 +48,15 @@ func unwrap(k call) call {
 				if a == "-u" || a == "--unset" {
 					rest = rest[1:]
 				}
-			case len(rest) > 0 && (takesNext(a, values) || slices.Contains(wrapperValues, a)):
+			case len(rest) > 0 && (takesNext(a, values) || slices.Contains(wrapperValues, a) || name == "flock" && slices.Contains(flockValues, a)):
 				rest = rest[1:]
 			}
 		}
 		if slices.Contains([]string{"timeout", "gtimeout", "flock"}, name) && len(rest) > 0 {
 			rest = rest[1:] // the duration, the lock
+			if name == "flock" && len(rest) > 1 && (rest[0] == "-c" || rest[0] == "--command") {
+				rest = append([]string{"sh", "-c"}, rest[1:]...)
+			}
 		}
 		if (name == "trs" || name == "rtk") && len(rest) > 1 && slices.Contains(launchers, rest[0]) {
 			rest = append([]string{name}, rest[1:]...) // `trs err git ...`, `trs err --json git ...`

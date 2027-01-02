@@ -167,7 +167,7 @@ shell does, so a word inside a commit message or a heredoc does not count. It st
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
   `core.hooksPath`, the `hook.*` settings or `include.path`, a commit or push with another
-  `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` or `HOME`, also exported before it or with `env -i`,
+  `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `XDG_CONFIG_HOME` or `HOME`, also exported before it or with `env -i`,
   `repokit uninstall`, `gh pr merge --admin`.
 - **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch (with
   `gh api` or `gh pr close --delete-branch` too), `gh repo delete`,
@@ -206,6 +206,8 @@ blocked and the agent has to ask.
 Other commands that lose work or reach too far, and pass: `rsync --delete`, `mv` over something or to `/dev/null`,
 `git rm -rf`, `git checkout -- *`, `git gc --prune=now`, `git reflog expire`, a git alias that forces a push,
 `docker rm -f $(docker ps -aq)`, `tmux kill-server`, and a command in text that another one runs (`su -c`, `echo ... | bash`).
+Two more pass on purpose: `GIT_CONFIG_NOSYSTEM`, because the hooks are in the global config, and `repokit janitor --apply`,
+which deletes only what it proved merged.
 
 It does not stop an agent from reading a secret, and it is a guardrail, not a sandbox: a script
 can still do any of this. When a person approves the exact command, it runs with

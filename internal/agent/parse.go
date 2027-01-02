@@ -79,8 +79,8 @@ const (
 	maxExact = 16    // turns of a loop to follow one by one
 )
 
-// elsewhere are the variables that send git to another global config, which has no hooks.
-var elsewhere = []string{"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "HOME"}
+// elsewhere are the variables that send git to another config: one with no hooks, or one that turns them off.
+var elsewhere = []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "XDG_CONFIG_HOME", "HOME"}
 
 func (p *parser) add(k call) {
 	if len(k.full) > len(k.args) { // unwrap took words from the front
@@ -146,7 +146,13 @@ func (p *parser) byHand(src string) {
 			words = words[1:]
 		}
 		k := fromFields(words)
-		for _, w := range words {
+		sets := k.env // in front of a command they are only for it
+		if slices.Contains([]string{"export", "declare", "typeset", "local", "readonly"}, k.name()) {
+			sets = k.args[1:]
+		} else if len(k.args) > 0 {
+			sets = nil
+		}
+		for _, w := range sets {
 			if m := assignment.FindStringSubmatch(w); m != nil {
 				p.vars[m[1]] = []string{value(m[2])}
 			}

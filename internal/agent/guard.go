@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -65,7 +66,7 @@ func judge(c call, p Place) verdict {
 	case "git":
 		v, writes := git(args)
 		if writes && otherConfig(c.env, p.Home) {
-			return stop("another global git config leaves the hooks out", keepHooks)
+			return stop("another git config leaves the hooks out", keepHooks)
 		}
 		return v
 	case "repokit":
@@ -86,7 +87,7 @@ func judge(c call, p Place) verdict {
 	case "pkill", "killall":
 		return stop(path.Base(c.args[0])+" stops processes by name", stopByPID)
 	case "kill":
-		if len(args) > 1 && slices.Contains(args[1:], "-1") {
+		if len(args) > 1 && slices.ContainsFunc(args[1:], func(a string) bool { n, err := strconv.Atoi(a); return err == nil && n == -1 }) {
 			return stop("kill with the PID -1 reaches every process of the user", stopByPID)
 		}
 		if !onlyAsks(c) && (c.found || slices.ContainsFunc(c.sub, finder.MatchString)) {
