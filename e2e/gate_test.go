@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A branch cannot turn off the rule that reviews it.
@@ -186,12 +187,12 @@ func TestGateNamesAnAllowThatCoversNothing(t *testing.T) {
 	b.remote()
 	b.must("git", "switch", "-qc", "work")
 	entry := func(rule, files string) string {
-		return "  - {rule: " + rule + ", files: \"" + files + "\", until: 2099-01-01, why: x}\n"
+		return "  - {rule: " + rule + ", files: \"" + files + "\", until: " + time.Now().AddDate(0, 2, 0).Format(time.DateOnly) + ", why: x}\n"
 	}
 	b.commit(".repokit.yml", "allow:\n"+entry("supression", "a/**")+entry("any", "a/[")+entry("any", "b/"), "x")
 	out := b.must("repokit", "gate")
 	b.says(out, "note lowered-bar  these `allow` entries cover nothing", "rule: supression", "files: a/[")
-	b.silent(out, "b/")
+	b.silent(out, "files: b/")
 }
 
 func TestSizeOfTheWholeRepo(t *testing.T) {
@@ -275,4 +276,33 @@ func TestGateNotesJobsWithoutALimit(t *testing.T) {
 	b.silent(out, "test.yml  old")
 	b.commit(".repokit.yml", "off: [ci-timeout, stop-by-name]\n", "x")
 	b.silent(b.must("repokit", "gate"), "ci-timeout", "stop-by-name")
+}
+
+// A branch can bring an exception, which a person reads, but not one that covers all of it or never ends.
+func TestANewAllowIsSaid(t *testing.T) {
+	b := sandbox(t)
+	rules := ".eslintrc.json"
+	b.commit(rules, "{\"rules\": {\"no-unused-vars\": \"error\"}}\n", "x")
+	allow := func(files, until string) {
+		b.write(".repokit.yml", "checks: {lint: 'true'}\nallow: [{rule: lowered-bar, files: '"+files+"', until: "+until+", why: port}]\n")
+	}
+	b.must("git", "switch", "-qc", "feat")
+	b.write(rules, "{\"rules\": {\"no-unused-vars\": \"off\"}}\n")
+	b.fails([]string{"BLOCKED lowered-bar"}, "repokit", "gate")
+	soon := time.Now().AddDate(0, 2, 0).Format(time.DateOnly)
+	allow(rules, soon)
+	b.says(b.must("repokit", "gate"), "this branch adds these `allow` entries", "lowered-bar in .eslintrc.json until "+soon+": port", "PASS")
+	for _, all := range []string{"**", "**/*", "./"} {
+		allow(all, soon)
+		b.fails([]string{"BLOCKED lowered-bar  this branch adds an `allow` that covers too much", "every file"}, "repokit", "gate")
+	}
+	allow(rules, "2099-01-01")
+	b.fails([]string{"covers too much", "more than a year"}, "repokit", "gate")
+	b.must("git", "add", ".")
+	b.must("git", "commit", "-m", "x")
+	b.must("git", "switch", "-q", "main")
+	b.must("git", "merge", "-q", "feat")
+	b.must("git", "switch", "-qc", "next")
+	b.commit("a.txt", "x", "x")
+	b.silent(b.must("repokit", "gate"), "`allow`") // it was there before this branch
 }

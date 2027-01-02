@@ -107,7 +107,7 @@ func unique(files []string) []string {
 }
 
 var (
-	envFile     = regexp.MustCompile(`(^|/)\.env(\.[^/]+)?$`)
+	envFile     = regexp.MustCompile(`(?i)(^|/)\.env(\.[^/]+)?$`) // macOS takes .ENV for the same file
 	envTemplate = regexp.MustCompile(`(?i)\.env(\.[^/]+)*\.(example|ejemplo|sample|template|dist)$`)
 )
 
@@ -187,7 +187,7 @@ func (h Hook) guard(cfg *config.Config, files []string, in scope) error {
 		}
 		h.block("secrets", "possible secrets", lines)
 		fmt.Fprintln(h.Out, in.secret)
-		fmt.Fprintf(h.Out, "Only if it is not a secret, add this line to .gitleaksignore: %s\n", found[0].Fingerprint)
+		fmt.Fprintf(h.Out, "Only if a person says that it is not a secret, add this line to .gitleaksignore: %s\n", found[0].Fingerprint)
 	}
 	if blocked {
 		return ErrBlocked

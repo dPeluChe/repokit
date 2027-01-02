@@ -20,6 +20,11 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	if len(files) == 0 || h.quiet(cfg) {
 		return
 	}
+	if slices.Contains(files, ignoreFile) {
+		if diff, err := rules.StagedDiff(h.Root); err == nil {
+			h.ignored("this commit", diff)
+		}
+	}
 	if cfg.Enabled("default-branch") {
 		h.defaultBranch()
 	}
@@ -44,6 +49,15 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	}
 	if locks := pick(files, lockfile); cfg.Enabled("lockfile") && len(locks) > 0 {
 		h.note("lockfile", "a new version can leave files out of the lint: `repokit doctor --lint` proves it still sees them", locks)
+	}
+}
+
+const ignoreFile = ".gitleaksignore"
+
+// ignored names what the secret scan will not say again, so that it does not go in unseen.
+func (h Hook) ignored(who, diff string) {
+	if lines := rules.NewlyIgnored(diff); len(lines) > 0 {
+		h.note("secrets", who+" adds these lines to "+ignoreFile+": check that none is a real secret", lines)
 	}
 }
 
@@ -83,9 +97,15 @@ func pick(files []string, re *regexp.Regexp) (out []string) {
 	return out
 }
 
-func (h Hook) pushNotes(cfg *config.Config, files []string) {
+func (h Hook) pushNotes(cfg *config.Config, commits gitx.Commits, files []string) {
 	if h.quiet(cfg) {
 		return
+	}
+	if slices.Contains(files, ignoreFile) {
+		args := slices.Concat([]string{"log", "-p", "-U0", "--no-ext-diff", "--format="}, commits.Args, []string{"--", ignoreFile})
+		if diff, err := gitx.RunWith(h.Root, nil, commits.Stdin, args...); err == nil {
+			h.ignored("this push", diff)
+		}
 	}
 	if cfg == nil && len(pick(files, codeFile)) > 0 && h.firstToday("no-config") {
 		h.note("checks", "no lint or test ran: this repo has no "+config.File+". `repokit prompt` explains how to write it", nil)

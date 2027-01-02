@@ -47,6 +47,9 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | A new workflow with somebody else's action by its tag, no `permissions:` and pull requests on an own machine gave one note, about the time limit | 0.2.12 has `ci-hardening`. In 239 local repos, 114 had at least one of them |
 | Review | `swallowed-errors` missed the ways around it, such as `catch { return }` and `.catch(() => undefined)` | 0.2.12 sees them. `.catch(() => null)` counts only when nobody takes the result: as a value it is an answer |
 | Review | The message of a commit with no files was not read for secrets | 0.2.12 reads it in the push and in the gate |
+| Issue 69 | A branch could let itself go past `lowered-bar` with an `allow` of its own for `**` until 2099 | 0.2.15 lists each new `allow`, and blocks the ones for every file or for longer than a year. Blocking every new one would leave no way to accept one |
+| Issues 70, 77 | A key in an `.svg`, a lockfile or an archive with another name went by with an `ok` | 0.2.15 reads them. `.envrc` is still free to go in: most only load a tool, and the scan reads it |
+| Issue 71 | Only the gate said that a line was added to `.gitleaksignore` | 0.2.15 says it in the commit and in the push too |
 
 ## docs
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The secret scan also reads lockfiles, `go.sum`, `.svg` and `node_modules`, which gitleaks skips, for keys with a shape of their own. It gave no false alarm in 13,697 of those files, from 534 repos
+- It opens an archive by its first bytes too, as a `notes.dat` that is a gzip, and reads a text that has a stray zero byte
+- `.ENV` counts as `.env`
+- The commit and the push name the lines added to `.gitleaksignore`, as the gate did
+- The gate lists the `allow` entries that a branch adds, and blocks one for every file or for longer than a year: with it, a branch could exempt itself from `lowered-bar`
+
 ## 0.2.14 (2027-01-01)
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing

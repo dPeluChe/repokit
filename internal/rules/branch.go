@@ -45,6 +45,39 @@ func Weaker(root, version string, cfg *config.Config, fork, diff string) (found 
 	return append(Bar(diff), ConfigWeakened(old, cfg)...), true
 }
 
+// maxAllow is how long a new exception can last.
+const maxAllow = 366 * 24 * time.Hour
+
+// NewAllows are the exceptions that the branch brings. blanket are the ones for every file or for longer than a
+// year: a branch must not go past its own review with one.
+func NewAllows(root, version string, cfg *config.Config, fork, diff string) (fresh, blanket []string) {
+	if cfg == nil || !strings.Contains(diff, config.File) {
+		return nil, nil
+	}
+	var old config.Config
+	if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
+		if was, err := config.Parse([]byte(before), version); err == nil && was != nil {
+			old = *was
+		}
+	}
+	latest := time.Now().Add(maxAllow).Format(time.DateOnly)
+	for _, a := range cfg.Allow {
+		if slices.Contains(old.Allow, a) {
+			continue
+		}
+		text := fmt.Sprintf("%s in %s until %s: %s", a.Rule, a.Files, a.Until, a.Why)
+		switch {
+		case config.Match(a.Files, "any.file") && config.Match(a.Files, "any/folder/any.file"):
+			blanket = append(blanket, text+"  (every file: name the ones it is for)")
+		case a.Until > latest:
+			blanket = append(blanket, text+"  (more than a year)")
+		default:
+			fresh = append(fresh, text)
+		}
+	}
+	return fresh, blanket
+}
+
 // allowKinds are the names that an allow can use; lowered-bar is all of them.
 var allowKinds = strings.Fields("lowered-bar suppression any test-skipped test-deleted assertions-lost threshold rule-weakened loosened gate-softened config")
 

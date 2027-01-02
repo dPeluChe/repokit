@@ -123,9 +123,7 @@ func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string,
 	if err != nil {
 		return false, fmt.Errorf("the branch diff did not finish: %w", err)
 	}
-	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
-		h.note("secrets", "this branch adds these lines to .gitleaksignore: check that none is a real secret", ignored)
-	}
+	h.ignored("this branch", diff)
 	if !h.bar(cfg, fork, diff) {
 		ok = false
 	}
@@ -229,12 +227,21 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	if len(allowed) > 0 {
 		h.note("lowered-bar", fmt.Sprintf("%d covered by `allow` in %s, for the reviewer", len(allowed), config.File), allowed)
 	}
+	fresh, blanket := rules.NewAllows(h.Root, h.Version, cfg, fork, diff)
+	if len(fresh) > 0 {
+		h.note("lowered-bar", "this branch adds these `allow` entries: a person agrees to each one", fresh)
+	}
 	if gone, where := rules.FewerTests(diff); gone > 0 {
 		h.note("lowered-bar", fmt.Sprintf("%d fewer tests than before this branch: check that what they covered is still covered", gone), where)
 	}
 	if len(strict) > 0 {
 		h.block("lowered-bar", "this branch makes a check weaker", strict)
 		fmt.Fprintf(h.Out, "Fix it, or add an `allow` entry with a reason and an end date to %s\n", config.File)
+	}
+	if len(blanket) > 0 {
+		h.block("lowered-bar", "this branch adds an `allow` that covers too much", blanket)
+	}
+	if len(strict)+len(blanket) > 0 {
 		return false
 	}
 	h.ok("lowered-bar")

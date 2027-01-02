@@ -366,3 +366,57 @@ func TestAnotherCommitInItsPlace(t *testing.T) {
 	b.write(".git/info/grafts", strings.TrimSpace(b.must("git", "rev-parse", "HEAD"))+" "+strings.TrimSpace(b.must("git", "rev-parse", "HEAD~2"))+"\n")
 	b.fails([]string{"BLOCKED secrets", "k.txt:1"}, "git", "push")
 }
+
+// guessed is a secret only because of the word next to it.
+const guessed = "api_key = \"" + "q7Zk29fLx0PvT4mB" + "n8Rw1Yc6HsD3uJ5e\"\n"
+
+// gitleaks does not read these files, because they are full of hashes: a key with a shape of its own counts there too.
+func TestFilesFullOfHashes(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	for _, f := range []string{"x.svg", "go.sum", "yarn.lock", "Pipfile.lock", "node_modules/x/i.js", "package-lock.json"} {
+		b.commit(f, guessed, "x")
+		b.write(f, guessed+token+"\n")
+		b.must("git", "add", "-f", f)
+		b.fails([]string{"BLOCKED secrets", f + ":2  github-pat"}, "git", "commit", "-m", "x")
+		b.must("git", "restore", "--staged", "--worktree", f)
+	}
+	b.write("ok.ts", guessed)
+	b.must("git", "add", ".")
+	b.fails([]string{"ok.ts:1  generic-api-key"}, "git", "commit", "-m", "x")
+}
+
+func TestSecretsInFilesThatLookBinary(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.write("backup", string(tarred(t, "plain.jsonl", []byte(token))))
+	b.write("notes.dat", string(zipped(t, "plain.jsonl", []byte(token))))
+	b.write("app.log", strings.Repeat("a line\n", 50)+"\x00"+token+"\n")
+	b.write(".ENV", "A=1\n")
+	found := []string{"BLOCKED env-files", ".ENV", "app.log:51", "notes.dat!/plain.jsonl:1", "backup!/plain.jsonl:1"}
+	b.fails(found, "repokit", "gate")
+	b.must("git", "add", ".")
+	b.fails(found, "git", "commit", "-m", "x")
+}
+
+func TestAnIgnoredFindingIsSaid(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-qc", "feat")
+	b.write("a.txt", token+"\n")
+	b.write(".gitleaksignore", "a.txt:github-pat:1\n")
+	b.must("git", "add", ".")
+	const said = "adds these lines to .gitleaksignore"
+	b.says(b.must("git", "commit", "-m", "x"), "note secrets  this commit "+said, "a.txt:github-pat:1")
+	b.silent(b.commit("b.txt", "x", "x"), said)
+}
+
+func TestAPushSaysWhatIsIgnored(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-qc", "feat")
+	b.commit(".gitleaksignore", "old.ts:generic-api-key:1\n", "x")
+	b.says(b.must("git", "push", "-u", "origin", "feat"), "note secrets  this push adds", "old.ts:generic-api-key:1")
+	b.commit("b.txt", "x", "x")
+	b.silent(b.must("git", "push"), "gitleaksignore")
+}
