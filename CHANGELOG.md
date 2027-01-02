@@ -3,6 +3,10 @@
 ## Unreleased
 
 - `file-size` and `repokit size` leave out generated files by their name (`*.gen.ts`, `*.pb.go`, `*.g.dart`) and by what their first lines say, such as `This file was automatically generated`
+- Each release carries a provenance signed by GitHub: `gh attestation verify <file> -R dPeluChe/repokit` says which workflow and commit made it. A tag that is not in `main` is not published
+- `install.sh` and `repokit update` only follow https, and a download cut short runs nothing. `update` compares the whole line of the checksum
+- `repokit init` does not write through a link named `.repokit.yml`, and `repokit skills` stops reading a `SKILL.md` at 1 MB
+- `repokit clean --machine` takes for a wrapper of flowkit only a hook that starts as one, and not any that names it
 
 ## 0.2.14 (2027-01-01)
 
