@@ -174,4 +174,4 @@ gate, `result` is `pass`, `fail`, `rules-only`, `nothing-reviewed` or `audit` (w
 | `REPOKIT_NO_UPDATE=1` | No daily update |
 | `REPOKIT_VERSION=0.2.11` | `install.sh` puts that version, not the latest one. Set `REPOKIT_NO_UPDATE=1` too, or the next push brings the latest |
 | `REPOKIT_BIN=<folder>` | Where `install.sh` puts the binary, in place of `~/.local/bin` |
-| `REPOKIT_GUARD=off` | In front of one command: a person approved what the agent guard blocks |
+| `REPOKIT_GUARD=off` | In front of one command: a person approved what the agent guard blocks. It counts only where Claude Code asks them. In the environment of the agent: no guard in that session |

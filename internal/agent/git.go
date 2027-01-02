@@ -46,6 +46,14 @@ func flags(args []string, takesValue, attached string) (long []string, short str
 	return long, short, rest
 }
 
+// says finds a long option, also cut short or with a value: git and the GNU tools take --no-veri, --mir and --rec.
+func says(long []string, name string) bool {
+	return slices.ContainsFunc(long, func(l string) bool {
+		l, _, _ = strings.Cut(l, "=")
+		return l == name || len(l) > 2 && strings.HasPrefix(name, l)
+	})
+}
+
 var (
 	longValues = []string{"--message", "--file", "--author", "--date", "--trailer", "--grep", "--template",
 		"--type", "--default", "--comment", "--value", "--url", "--blob", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup"}
@@ -86,12 +94,7 @@ func gitSub(sub string, args []string) verdict {
 	values := map[string]string{"config": "f", "commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC", "clean": "e", "log": "SGLn", "grep": "efABCm"}
 	attached := map[string]string{"commit": "uS"}
 	long, short, rest := flags(args, values[sub], attached[sub])
-	is := func(name string) bool { // git accepts a long option cut short: --no-veri, --mirr
-		return slices.ContainsFunc(long, func(l string) bool {
-			l, _, _ = strings.Cut(l, "=")
-			return l == name || len(l) > 2 && strings.HasPrefix(name, l)
-		})
-	}
+	is := func(name string) bool { return says(long, name) }
 	has := func(letter string) bool { return strings.Contains(short, letter) }
 
 	if slices.Contains(runHooks, sub) && is("--no-verify") || sub == "commit" && has("n") {
@@ -102,6 +105,7 @@ func gitSub(sub string, args []string) verdict {
 		return gitConfig(long, rest)
 	case "push":
 		switch {
+		// git refuses a --force cut short: it can be --force-with-lease too
 		case slices.Contains(long, "--force") || has("f") || is("--mirror"):
 			return stop("git push --force", "Use --force-with-lease if the remote branch really needs a rewrite.")
 		case slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, "+") }):
@@ -148,9 +152,7 @@ func gitSub(sub string, args []string) verdict {
 }
 
 func gitConfig(long, rest []string) verdict {
-	removes := slices.ContainsFunc(long, func(l string) bool {
-		return strings.HasPrefix(l, "--unset") || l == "--remove-section" || l == "--rename-section"
-	})
+	removes := says(long, "--unset-all") || says(long, "--remove-section") || says(long, "--rename-section")
 	if len(rest) > 0 {
 		switch rest[0] {
 		case "unset", "remove-section", "rename-section":
@@ -166,7 +168,7 @@ func gitConfig(long, rest []string) verdict {
 	}
 	if removes || len(rest) > 1 || strings.Contains(rest[0], "=") {
 		fix := keepHooks
-		if removes && slices.Contains(long, "--global") && strings.EqualFold(rest[0], "core.hooksPath") {
+		if removes && says(long, "--global") && strings.EqualFold(rest[0], "core.hooksPath") {
 			fix = "lefthook prints this advice, and it turns off the hooks of every repo that still uses flowkit.\nThe person runs `repokit clean --machine` when no repo is left on it."
 		}
 		return stop("git config "+rest[0]+" changes which hooks run", fix)

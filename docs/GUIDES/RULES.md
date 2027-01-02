@@ -185,7 +185,7 @@ remote and turns that wait for a subagent say nothing. What it needs to compare 
 ## The agent guard
 
 In the same two agents, the guard reads each command before it runs. It reads it as
-bash or zsh does, so a word inside a commit message or a heredoc does not count. It stops:
+bash or zsh does, also an option cut short such as `--del`, so a word inside a commit message or a heredoc does not count. It stops:
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
   `core.hooksPath`, the `hook.*` settings or `include.path`, a commit or push with another
@@ -223,7 +223,7 @@ follows.
 
 In Claude Code the question is its own permission prompt, in auto mode too. Codex has no such
 prompt, and a session that skips permissions would not stop for it: there the command is
-blocked and the agent has to ask.
+blocked, and the person runs it in a terminal of their own if it has to run.
 
 Other commands that lose work or reach too far, and pass: `rsync --delete`, `mv` over something or to `/dev/null`,
 `git rm -rf`, `git checkout -- *`, `git gc --prune=now`, `git reflog expire`, a git alias that forces a push,
@@ -232,6 +232,8 @@ Two more pass on purpose: `GIT_CONFIG_NOSYSTEM`, because the hooks are in the gl
 which deletes only what it proved merged.
 
 It does not stop an agent from reading a secret, and it is a guardrail, not a sandbox: a script
-can still do any of this. When a person approves the exact command, it runs with
-`REPOKIT_GUARD=off` right in front of it, not at the start of a longer line; in Claude Code
-that shows the person one more prompt, with the rule it goes past.
+can still do any of this. When a person approves the exact command in Claude Code, it runs with
+`REPOKIT_GUARD=off` right in front of it, not at the start of a longer line, and
+that shows the person one more prompt, with the rule it goes past. In Codex and in a session that skips permissions nobody
+would see that prompt, so it does not count there: the agent would approve itself. A person who wants a whole session without the
+guard starts the agent with `REPOKIT_GUARD=off` in its environment.

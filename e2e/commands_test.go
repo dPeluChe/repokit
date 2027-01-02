@@ -308,8 +308,16 @@ func TestAgentGuardAsks(t *testing.T) {
 		{"rm -rf dist", "", []string{claude}, 0, ""},
 		{"REPOKIT_GUARD=off git push", "", []string{claude}, 0, ""},
 		{"rm -rf ~", `,"permission_mode":"bypassPermissions"`, []string{claude}, 2, "BLOCKED"},
-		{"rm -rf ~", `,"turn_id":"t"`, []string{claude}, 2, "Only if the person"},
-		{"REPOKIT_GUARD=off rm -rf ~", `,"turn_id":"t"`, nil, 0, ""},
+		{"rm -rf ~", `,"turn_id":"t"`, []string{claude}, 2, "Nobody can approve it in this session"},
+		{"git push -f", `,"permission_mode":"auto"`, []string{claude}, 2, "Only if the person"},
+		{"REPOKIT_GUARD=off git push -f", `,"permission_mode":"auto"`, []string{claude}, 0, `"permissionDecision":"ask"`},
+		// where nobody sees a question, the agent does not approve itself
+		{"REPOKIT_GUARD=off rm -rf ~", `,"turn_id":"t"`, nil, 2, "Nobody can approve it in this session"},
+		{"REPOKIT_GUARD=off git push -f", `,"turn_id":"t"`, []string{claude}, 2, "Nobody can approve it in this session"},
+		{"REPOKIT_GUARD=off git push -f", `,"permission_mode":"bypassPermissions"`, []string{claude}, 2, "Nobody can approve it in this session"},
+		{"REPOKIT_GUARD=off git push -f", `,"permission_mode":"dontAsk"`, []string{claude}, 2, "Nobody can approve it in this session"},
+		{"REPOKIT_GUARD=off git push", `,"permission_mode":"dontAsk"`, []string{claude}, 0, ""},
+		{"git push -f", `,"turn_id":"t"`, []string{"REPOKIT_GUARD=off"}, 0, ""},
 		{"rm -rf ~", "", []string{claude, "REPOKIT_GUARD=off"}, 0, ""},
 	} {
 		out, code := call(c.command, c.more, c.env...)

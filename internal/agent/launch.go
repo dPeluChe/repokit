@@ -75,7 +75,7 @@ func unwrap(k call) call {
 
 // noHome is an option of env that leaves the command without the home folder, where the global config of git is.
 func noHome(a string, rest []string) bool {
-	_, short, _ := flags([]string{a}, wrappers["env"], "")
-	return a == "-" || a == "--ignore-environment" || strings.Contains(short, "i") ||
+	long, short, _ := flags([]string{a}, wrappers["env"], "")
+	return a == "-" || says(long, "--ignore-environment") || strings.Contains(short, "i") ||
 		a == "-uHOME" || a == "--unset=HOME" || (a == "-u" || a == "--unset") && len(rest) > 0 && rest[0] == "HOME"
 }

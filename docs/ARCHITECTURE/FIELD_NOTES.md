@@ -110,6 +110,8 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Report | A squash or a rebased copy of a branch was in the main branch, and `janitor` said "commits in no PR and not in main" | It compares the files of the branch with the ones of each commit in the main branch. When that commit is older than the branch it proves nothing: it was the branch that took the files of main. In 423 branches of real repos, none was older. In 27 the branch also had files back as they were: those stay with the person, with the name of one |
 | 60 | Folders in `.claude/worktrees` that git had forgotten were in no list | It lists them with their size. Only an empty one comes with the command: git cannot tell what was changed in the others |
 | Issues 72, 73, 75, 76 | A review of the guard found forms that got past it: a syntax error at the end, another `HOME`, `$(...)` at the end of a path, a link made in the same command | 0.2.15 reads them. Over 106,000 real commands of agents it stops or asks in 73 more, and 58 of those are an agent running `repokit trust`, as `repokit prompt` told them to: now the person sees the question |
+| Issue 92 | `git push --del`, `rm --rec` and other options cut short did what the guard stops when they are whole | 0.2.15 reads every long option of git and `rm` as they do, and the ones of `env` and `ln` that matter here |
+| Issue 93 | Where nobody is asked (Codex, a session that skips permissions), the block itself told the agent how to go past it, and the next try passed | In 0.2.15 `REPOKIT_GUARD=off` in front of a command counts only where a person sees the question |
 
 ## doctor, update, help and feedback
 
