@@ -14,8 +14,8 @@ func hookSetting(s string) bool {
 
 // flags splits arguments the way git does: long options, the letters of short clusters
 // and the rest. Letters in takesValue swallow what follows them; letters in attached only
-// what is in the same word.
-func flags(args []string, takesValue, attached string) (long []string, short string, rest []string) {
+// what is in the same word. The options in cut take the next word also when they are cut short.
+func flags(args []string, takesValue, attached string, cut ...string) (long []string, short string, rest []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -23,7 +23,7 @@ func flags(args []string, takesValue, attached string) (long []string, short str
 			return long, short, append(rest, args[i+1:]...)
 		case strings.HasPrefix(a, "--"):
 			long = append(long, a)
-			if slices.Contains(longValues, a) {
+			if slices.Contains(longValues, a) || valueNext(a, cut) {
 				i++
 			}
 		case len(a) > 1 && a[0] == '-':
@@ -46,6 +46,11 @@ func flags(args []string, takesValue, attached string) (long []string, short str
 	return long, short, rest
 }
 
+// valueNext is true for one of these options, whole or cut short, with its value in the next word.
+func valueNext(a string, options []string) bool {
+	return len(a) > 2 && slices.ContainsFunc(options, func(o string) bool { return strings.HasPrefix(o, a) })
+}
+
 // says finds a long option, also cut short or with a value: git and the GNU tools take --no-veri, --mir and --rec.
 func says(long []string, name string) bool {
 	return slices.ContainsFunc(long, func(l string) bool {
@@ -57,6 +62,7 @@ func says(long []string, name string) bool {
 var (
 	longValues = []string{"--message", "--file", "--author", "--date", "--trailer", "--grep", "--template",
 		"--type", "--default", "--comment", "--value", "--url", "--blob", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup"}
+	configValues = []string{"--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
 	// the commands that run hooks, so the ones where --no-verify means something
 	runHooks = []string{"commit", "push", "merge", "pull", "rebase", "am", "cherry-pick", "revert"}
 )
@@ -93,7 +99,11 @@ func globalOptions(args []string) ([]string, verdict) {
 func gitSub(sub string, args []string) verdict {
 	values := map[string]string{"config": "f", "commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC", "clean": "e", "log": "SGLn", "grep": "efABCm"}
 	attached := map[string]string{"commit": "uS"}
-	long, short, rest := flags(args, values[sub], attached[sub])
+	var cut []string
+	if sub == "config" { // the only one where a value taken for the name of something hides it
+		cut = configValues
+	}
+	long, short, rest := flags(args, values[sub], attached[sub], cut...)
 	is := func(name string) bool { return says(long, name) }
 	has := func(letter string) bool { return strings.Contains(short, letter) }
 
