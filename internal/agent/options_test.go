@@ -31,6 +31,8 @@ func TestOptionsCutShort(t *testing.T) {
 		`env -S 'sh -c "true\ngit push -f"'`:              "git push -f",
 		`env -S 'sh -c git\tpush\t-f'`:                    "git push -f",
 		`env -S "sh -c 'git push -f'"`:                    "git push -f",
+		`SUDO= env -S '${SUDO} git push -f'`:              "git push -f",
+		`env -S 'rm -rf ${HOME}'`:                         "rm -rf ~",
 		`env -S 'rm -rf "${HOME}"'`:                       "rm -rf ~",
 		"gnohup git push -f":                              "git push -f",
 		"env --spl='git push' -f":                         "git push -f",

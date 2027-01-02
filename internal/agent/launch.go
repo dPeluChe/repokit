@@ -104,12 +104,13 @@ func envText(s string) string {
 	var out strings.Builder
 	var word []byte
 	var quote byte
-	open := false // there is a word, maybe an empty one
+	open, quoted := false, false // there is a word; and it stays when it is empty
 	flush := func() {
-		if open {
-			out.WriteString(gitx.Word(string(word)) + " ")
+		if len(word) > 0 || quoted {
+			out.WriteString(gitx.Word(string(word)))
 		}
-		word, open = word[:0], false
+		out.WriteString(" ")
+		word, open, quoted = word[:0], false, false
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -129,14 +130,21 @@ func envText(s string) string {
 				c = " \t\n\r\f\v"[at]
 			}
 		case c == quote, quote == 0 && (c == '"' || c == '\''):
-			quote, open = c-quote, true // the same one closes it
+			quote, open, quoted = c-quote, true, true // the same one closes it
 			continue
 		case quote == 0 && strings.IndexByte(" \t\n\r\f\v", c) >= 0:
 			flush()
 			continue
 		case quote != '\'' && c == '$' && strings.Contains(s[i:], "}"): // only as ${NAME}
 			end := i + strings.IndexByte(s[i:], '}')
-			out.WriteString(gitx.Quote(string(word)) + `"` + s[i:end+1] + `"`)
+			if len(word) > 0 {
+				out.WriteString(gitx.Word(string(word)))
+			}
+			name := s[i : end+1]
+			if quote != 0 {
+				name = `"` + name + `"`
+			}
+			out.WriteString(name)
 			word, open, i = word[:0], true, end
 			continue
 		case quote == 0 && c == '#' && !open:
