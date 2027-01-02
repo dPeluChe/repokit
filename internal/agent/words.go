@@ -8,13 +8,15 @@ import (
 	"strconv"
 	"strings"
 
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
 const (
-	unknown   = "\x00" // what only the shell can tell: a value, or the folder we are in
-	space     = "\x01" // where the shell cuts an unquoted variable into words
-	maxValues = 512    // a word can take, before giving up on it
+	unknown   = "\x00"           // what only the shell can tell: a value, or the folder we are in
+	unread    = unknown + "\x03" // what stands in the command, and is too much to read
+	space     = "\x01"           // where the shell cuts an unquoted variable into words
+	maxValues = 512              // a word can take, before giving up on it
 )
 
 func (p *parser) set(a *syntax.Assign) {
@@ -34,7 +36,9 @@ func (p *parser) assign(a *syntax.Assign) string { return a.Name.Value + "=" + p
 // text is a word as one string: its first value.
 func (p *parser) text(w *syntax.Word) string { return plain(p.expand(w)[0]) }
 
-func plain(s string) string { return strings.NewReplacer(unknown, "_", space, " ").Replace(s) }
+func plain(s string) string {
+	return strings.NewReplacer(unread, "_", unknown, "_", space, " ").Replace(s)
+}
 
 // words are the arguments one word turns into, each with everything it can be: braces, "$@" and
 // unquoted variables with spaces make several.
@@ -47,7 +51,8 @@ func (p *parser) words(w *syntax.Word) (out [][]string) {
 		split := *w // SplitBraces writes in the word
 		syntax.SplitBraces(&split)
 		if parts = braces(&split); parts == nil {
-			return [][]string{{unknown}}
+			first := slices.IndexFunc(split.Parts, func(part syntax.WordPart) bool { _, ok := part.(*syntax.BraceExp); return ok })
+			return [][]string{{p.expand(&syntax.Word{Parts: split.Parts[:max(first, 0)]})[0] + unread}}
 		}
 	}
 	for _, part := range parts {
@@ -165,7 +170,7 @@ func (p *parser) expand(w *syntax.Word) []string {
 	all := []string{""}
 	then := func(next []string) {
 		if len(all)*len(next) > maxValues {
-			all = []string{unknown}
+			all = []string{unread}
 			return
 		}
 		var out []string
@@ -195,7 +200,11 @@ func (p *parser) expand(w *syntax.Word) []string {
 				}
 				then([]string{escaped.ReplaceAllString(s, "$1")})
 			case *syntax.SglQuoted:
-				then([]string{part.Value})
+				s := part.Value
+				if part.Dollar { // $'\x2f'
+					s, _ = expand.Literal(nil, &syntax.Word{Parts: []syntax.WordPart{part}})
+				}
+				then([]string{s})
 			case *syntax.DblQuoted:
 				add(part.Parts, true)
 			case *syntax.ParamExp:

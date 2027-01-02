@@ -35,6 +35,9 @@ func command(src, dir string, place Place) (blocked verdict, asked, let []verdic
 		asked = append(asked, verdict{What: "the command nests or repeats too much to read it all", Instead: "Split it into simpler commands.", Ask: true})
 	}
 	for _, c := range p.calls {
+		if c.name() == "ln" {
+			place.links = append(place.links, linked(c)...)
+		}
 		switch v := judge(c, place); {
 		case v.What == "":
 		case c.off:
@@ -61,7 +64,7 @@ func judge(c call, p Place) verdict {
 	switch args := c.args[1:]; c.name() {
 	case "git":
 		v, writes := git(args)
-		if writes && slices.ContainsFunc(c.env, func(e string) bool { return strings.HasPrefix(e, otherGlobal+"=") }) {
+		if writes && otherConfig(c.env, p.Home) {
 			return stop("another global git config leaves the hooks out", keepHooks)
 		}
 		return v
@@ -69,8 +72,11 @@ func judge(c call, p Place) verdict {
 		if len(args) > 0 && args[0] == "uninstall" {
 			return stop("repokit uninstall takes the hooks out of every repo", keepHooks)
 		}
+		return approves(args)
 	case "rm":
 		return p.remove(c)
+	case "find":
+		return p.find(c)
 	case "gh":
 		return gh(args)
 	case "docker":
@@ -80,9 +86,38 @@ func judge(c call, p Place) verdict {
 	case "pkill", "killall":
 		return stop(path.Base(c.args[0])+" stops processes by name", stopByPID)
 	case "kill":
+		if len(args) > 1 && slices.Contains(args[1:], "-1") {
+			return stop("kill with the PID -1 reaches every process of the user", stopByPID)
+		}
 		if !onlyAsks(c) && (c.found || slices.ContainsFunc(c.sub, finder.MatchString)) {
 			return stop("kill with a list of processes found by name or port", stopByPID)
 		}
+	}
+	return verdict{}
+}
+
+// otherConfig is true when git would read another global config; the last value counts.
+func otherConfig(env []string, home string) bool {
+	set := map[string]string{"HOME": home}
+	for _, e := range env {
+		if name, value, _ := strings.Cut(e, "="); slices.Contains(elsewhere, name) {
+			set[name] = value
+		}
+	}
+	return len(set) > 1 || strings.TrimRight(set["HOME"], "/") != strings.TrimRight(home, "/")
+}
+
+// approves are the commands of repokit that stand for the yes of a person.
+func approves(args []string) verdict {
+	has := func(names ...string) bool {
+		return slices.ContainsFunc(args, func(a string) bool { a, _, _ = strings.Cut(a, "="); return slices.Contains(names, a) })
+	}
+	switch {
+	case len(args) == 0 || has("--help", "-h"):
+	case args[0] == "trust" && (!has("--repos") || has("--approve")):
+		return verdict{What: "repokit trust approves the commands of a repo, and that is for a person who has read them", Instead: "Show the person the commands in .repokit.yml.", Ask: true}
+	case args[0] == "clean" && has("--machine") && has("--apply"):
+		return verdict{What: "repokit clean --machine --apply takes flowkit out of every repo of this machine", Instead: "Show the person what `repokit clean --machine` lists.", Ask: true}
 	}
 	return verdict{}
 }
@@ -126,7 +161,10 @@ func docker(args []string) verdict {
 	if args[0] == "compose" {
 		return compose(args[1:])
 	}
-	filtered := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--filter") })
+	filtered := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(strings.TrimPrefix(a, "--filter="), "label=") })
+	if args[0] == "image" && !slices.Contains(args, "-a") && !slices.Contains(args, "--all") { // only what no name points to
+		filtered = filtered || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(strings.TrimPrefix(a, "--filter="), "until=") })
+	}
 	if args[1] == "prune" && args[0] != "builder" && args[0] != "buildx" && !filtered {
 		return stop("docker prune reaches every project on this machine", "Filter it: --filter label=project=<project>")
 	}

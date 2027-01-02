@@ -16,6 +16,30 @@ func TestCommandBlocks(t *testing.T) {
 		"GIT_CONFIG_GLOBAL=/dev/null git commit -m x",
 		"GIT_CONFIG_GLOBAL=/dev/null git push",
 		"repokit uninstall",
+		"git config -f .git/config core.hooksPath /dev/null",
+		"git config --type path core.hooksPath /dev/null",
+		"HOME=/tmp git commit -m x",
+		"export HOME=/tmp; git push",
+		"unset HOME; git push",
+		"if x; then HOME=/tmp; fi; git push",
+		"XDG_CONFIG_HOME=/tmp git commit -m x",
+		"env -i git commit -m x",
+		"env -i PATH=/bin git commit -m x",
+		"env - git push",
+		"env -u HOME git commit -m x",
+		"HOME=/tmp bash -c 'git commit -m x'",
+		"git -c include.path=/tmp/x commit -m x",
+		"git config include.path /tmp/x",
+		"git config includeIf.gitdir:/x/.path /tmp/x",
+		"setsid git push -f",
+		"flock -w 5 /tmp/lock git push -f",
+		"git push -f\n)",
+		"{ print ${(f)x}; git push -f; }",
+		"kill -9 -1",
+		"kill -- -1",
+		"docker system prune --filter until=1h",
+		"docker volume prune --filter=label!=keep",
+		"docker image prune -a --filter until=168h",
 		"trs err git push -f",
 		"trs proxy git push -f",
 		"trs --json git push -f",
@@ -157,8 +181,28 @@ func TestCommandBlocks(t *testing.T) {
 		"docker compose down -v",
 		"docker compose -f a.yml down --volumes",
 	} {
-		if v, _, _ := command(c, "/x", Place{}); v.What == "" || v.Instead == "" {
+		if v, _, _ := command(c, "/x", Place{Home: "/home/u"}); v.What == "" || v.Instead == "" {
 			t.Errorf("not blocked: %s", c)
+		}
+	}
+}
+
+func TestCommandAsks(t *testing.T) {
+	for c, ask := range map[string]bool{
+		"repokit trust":                                  true,
+		"cd app && repokit trust":                        true,
+		"repokit trust --repos . --approve abc":          true,
+		"repokit clean --machine --apply":                true,
+		"repokit trust --repos .":                        false,
+		"repokit trust --help":                           false,
+		"repokit clean --machine":                        false,
+		"repokit clean --apply":                          false,
+		"repokit janitor --apply":                        false,
+		"echo {1..1000}; for i in {1..1000}; do x; done": false,
+	} {
+		blocked, asked, _ := command(c, "/x", Place{Home: "/home/u"})
+		if blocked.What != "" || len(asked) > 0 != ask {
+			t.Errorf("%s: blocked %v, asked %v", c, blocked, asked)
 		}
 	}
 }
@@ -170,6 +214,19 @@ func TestCommandPasses(t *testing.T) {
 		"gh pr close 3 --comment 'git push --delete-branch'",
 		"export GIT_CONFIG_GLOBAL=/tmp/none; git log",
 		"(export GIT_CONFIG_GLOBAL=/tmp/none; git log); git commit -m x",
+		"export GIT_CONFIG_GLOBAL=/tmp/none; unset GIT_CONFIG_GLOBAL; git commit -m x",
+		"(export HOME=/tmp/x; git log); git commit -m x",
+		"HOME=~ git commit -m x",
+		"env -i HOME=\"$HOME\" git commit -m x",
+		"env -u X git commit -m x",
+		"HOME=/tmp/x npm test",
+		"GIT_CONFIG_NOSYSTEM=1 git commit -m x",
+		"git config include.path",
+		"git config -f .gitmodules submodule.x.path",
+		"print ${(f)x}; git push",
+		"kill -1 123",
+		"docker image prune -f --filter until=168h",
+		"docker image prune --filter=label=project=x",
 		"git commit -m x; export GIT_CONFIG_GLOBAL=/tmp/none",
 		"git --config-env=user.name=ME commit -m x",
 		"git restore ./a.txt",
@@ -255,7 +312,7 @@ func TestCommandPasses(t *testing.T) {
 		"f() { git status; } && f a && f b && f c && f d && f e && f g && f h && f i && f j && f k",
 		"",
 	} {
-		if v, _, _ := command(c, "/x", Place{}); v.What != "" {
+		if v, _, _ := command(c, "/x", Place{Home: "/home/u"}); v.What != "" {
 			t.Errorf("blocked: %s (%s)", c, v.What)
 		}
 	}
@@ -327,7 +384,7 @@ func TestGuardAsksAboutWhatItCannotFollow(t *testing.T) {
 		strings.Repeat("for i in 1 2 3 4 5 6 7 8; do ", 6) + "y" + strings.Repeat("; done", 6),
 	} {
 		start := time.Now()
-		if _, asked, _ := command(c, "/x", Place{}); len(asked) == 0 {
+		if _, asked, _ := command(c, "/x", Place{Home: "/home/u"}); len(asked) == 0 {
 			t.Errorf("passed without a word: %.80s", c)
 		}
 		if took := time.Since(start); took > 2*time.Second {

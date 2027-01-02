@@ -100,6 +100,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | #58 | In a workspace of five repos, `janitor` saw the branches and none of the disk: 2.9 GB in one build folder, 741 MB in Docker, 558 MB in the temporary folder of an agent | It lists the three with their size and the command, and `--repos` adds up a workspace. A volume with a hash for a name comes from a container with no named volume, and it says which one |
 | Report | A squash or a rebased copy of a branch was in the main branch, and `janitor` said "commits in no PR and not in main" | It compares the files of the branch with the ones of each commit in the main branch. When that commit is older than the branch it proves nothing: it was the branch that took the files of main. In 423 branches of real repos, none was older. In 27 the branch also had files back as they were: those stay with the person, with the name of one |
 | 60 | Folders in `.claude/worktrees` that git had forgotten were in no list | It lists them with their size. Only an empty one comes with the command: git cannot tell what was changed in the others |
+| Issues 72, 73, 75, 76 | A review of the guard found forms that got past it: a syntax error at the end, another `HOME`, `$(...)` at the end of a path, a link made in the same command | 0.2.15 reads them. Over 106,000 real commands of agents it stops or asks in 73 more, and 58 of those are an agent running `repokit trust` by itself |
 
 ## doctor, update, help and feedback
 

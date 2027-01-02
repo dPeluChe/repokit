@@ -166,22 +166,26 @@ In the same two agents, the guard reads each command before it runs. It reads it
 shell does, so a word inside a commit message or a heredoc does not count. It stops:
 
 - **Going around the hooks:** `--no-verify`, `commit -n`, `LEFTHOOK=0`, `HUSKY=0`, changing
-  `core.hooksPath` or the `hook.*` settings, a commit or push with another `GIT_CONFIG_GLOBAL`,
-  also exported before it, `repokit uninstall`, `gh pr merge --admin`.
+  `core.hooksPath`, the `hook.*` settings or `include.path`, a commit or push with another
+  `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` or `HOME`, also exported before it or with `env -i`,
+  `repokit uninstall`, `gh pr merge --admin`.
 - **Losing work:** force push (`--force-with-lease` passes), deleting a remote branch (with
   `gh api` or `gh pr close --delete-branch` too), `gh repo delete`,
   `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, forced checkout,
   `stash drop`, `worktree remove --force`, `update-ref -d`, history rewrites.
-- **Reaching what is not yours:** `pkill`, `killall`, `kill` with a list found by name or port,
-  `docker prune` without a filter, `docker compose down -v`.
+- **Reaching what is not yours:** `pkill`, `killall`, `kill` with a list found by name or port or
+  with the PID `-1`, `docker prune` without `--filter label=` (`until=` is enough for images with no name), `docker compose down -v`.
 - **Writing** a secret or a `.env` file.
 
 **It asks the person** before a recursive `rm` of a whole repo or its `.git`, a folder with
 repos inside, the folder the session works in, the home folder, or anything outside that repo
 or workspace. Temporary folders, caches and what is inside the repo go without a question. It
 follows `cd`, variables, loops, conditions and functions of the same command, and where a command
-may be in two folders it looks at both. A command that nests or repeats too much to read it all
-asks too. If the same command also has something the guard stops, it stops.
+may be in two folders it looks at both. `find` with `-delete` or `-exec rm` counts as an `rm` of what its folders
+have inside. When only the first part of a path is known, as in `~/x/$(date)`, that part decides. A command that
+nests or repeats too much to read it all asks too.
+
+It also asks before `repokit trust` and `repokit clean --machine --apply`: those are the yes of a person. If the same command also has something the guard stops, it stops.
 
 It looks behind what launches another command here (`sudo`, `env`, `timeout`, `xargs`, `bash -c` and the like), not
 behind what runs it somewhere else, such as `ssh` or `docker exec`. Nor does it stop `fuser -k` or `kill-port`: in a
@@ -189,8 +193,8 @@ script, the `stop-by-name` note names them.
 It reads the tools that run a command or write a file: `Bash`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`
 in Claude Code, `Bash` and `apply_patch` in Codex. A command sent through another tool, such as an MCP server, is not seen.
 
-It cannot know what another command prints or reads, so an `rm` of any of these passes: a variable
-set somewhere else or with `read` or `printf -v`, the output of `$(...)`, names that reach `xargs`
+It cannot know what another command prints or reads, so an `rm` passes when its path starts with any of these: a
+variable set somewhere else or with `read` or `printf -v`, the output of `$(...)`, names that reach `xargs`
 through a pipe. Nor does it follow `break 2`, another `IFS`, arrays, `${x/a/b}`, `$0`, `set -`, or
 a `pushd` without a folder or inside a condition. It takes it that a `cd` works unless an `||`
 follows.
@@ -198,6 +202,10 @@ follows.
 In Claude Code the question is its own permission prompt, in auto mode too. Codex has no such
 prompt, and a session that skips permissions would not stop for it: there the command is
 blocked and the agent has to ask.
+
+Other commands that lose work or reach too far, and pass: `rsync --delete`, `mv` over something or to `/dev/null`,
+`git rm -rf`, `git checkout -- *`, `git gc --prune=now`, `git reflog expire`, a git alias that forces a push,
+`docker rm -f $(docker ps -aq)`, `tmux kill-server`, and a command in text that another one runs (`su -c`, `echo ... | bash`).
 
 It does not stop an agent from reading a secret, and it is a guardrail, not a sandbox: a script
 can still do any of this. When a person approves the exact command, it runs with

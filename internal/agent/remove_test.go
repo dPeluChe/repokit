@@ -2,7 +2,9 @@ package agent
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -143,6 +145,51 @@ func TestRemove(t *testing.T) {
 		"export D=~/other; rm -rf ${D:?}/src":                                              "outside",
 		"for d in src docs; do rm -rf ~/other/$d; done":                                    "outside",
 		"bash -c 'cd ~/other; rm -rf src'":                                                 "outside",
+		"V=ROOT/opt/y\nrm -rf $V\n)":                                                       "outside",
+		"f() { rm -rf $1; }; f ROOT/opt/y\n)":                                              "outside",
+		"{ V=ROOT/opt/y; rm -rf $V; }\n)":                                                  "outside",
+		"V=ROOT/opt/y; print ${(f)x}; rm -rf $V":                                           "outside",
+		"print ${(f)x}; V=ROOT/opt/y; rm -rf \"$V\"":                                       "outside",
+		"print ${(f)x}; rm -rf ~/docs":                                                     "outside",
+		"print ${(f)x}; rm -rf $V":                                                         "too much to read",
+		"D=dist; print ${(f)x}; rm -rf $D":                                                 "",
+		"print ${(f)x}; echo $V":                                                           "",
+		"D=$(mktemp -d); print ${(f)x}; rm -rf $D":                                         "",
+		"rm -rf dist(N)":                                                                   "",
+		"rm -rf ~/docs$(true)":                                                             "outside",
+		"rm -rf ~/docs\"$(:)\"/x":                                                          "outside",
+		"rm -rf ~/docs/$(date)":                                                            "outside",
+		"rm -rf ~/gone/$(date)":                                                            "",
+		"rm -rf ~/d*/$X":                                                                   "outside",
+		"rm -rf ~/.cache/$X":                                                               "",
+		"rm -rf ROOT/tmp/$X ROOT/tmp/x/$X":                                                 "",
+		"rm -rf dist/$X ./$X out-$(date)":                                                  "",
+		"rm -rf ../app$(true)":                                                             "whole repo",
+		"rm -rf .git/$X":                                                                   "history",
+		"rm -rf ROOT/opt/y{,,,,}{,,,,}{,,,,}{,,,,}{,,,,}":                                  "outside",
+		"rm -rf dist/{1..1000}":                                                            "",
+		"rm -rf {dist,ROOT/opt/y}{,,,,}{,,,,}{,,,,}{,,,,}":                                 "too much to read",
+		"rm -rf $'\\x2f'$'\\56\\56/../../../../../../../../../../../'":                     "home folder",
+		"ln -s ~/docs lnk && rm -rf lnk/x":                                                 "",
+		"ln -s ~/other lnk && rm -rf ./lnk/src":                                            "outside",
+		"ln -sfn ~/other lnk; rm -rf lnk/":                                                 "whole repo",
+		"ln -s ~/other; rm -rf other/src":                                                  "outside",
+		"ln -s ~/other dist; rm -rf dist/other/src":                                        "outside",
+		"ln -s ~/other lnk; cd lnk && rm -rf src":                                          "outside",
+		"ln -s ~/other lnk; rm -rf lnk":                                                    "",
+		"ln -s dist lnk; rm -rf lnk/*":                                                     "",
+		"find ROOT/opt/y -delete":                                                          "outside",
+		"find ~/docs -type f -exec rm -rf {} +":                                            "outside",
+		"find ~/docs -name '*.tmp' -delete":                                                "outside",
+		"find . -delete":                                                                   "whole repo",
+		"find . -name '*.pyc' -delete":                                                     "",
+		"find . -iname x -exec rm {} \\;":                                                  "",
+		"find dist ROOT/tmp/x -delete":                                                     "",
+		"find ~/docs -name x":                                                              "",
+		"find ~/docs -exec cat {} +":                                                       "",
+		"setsid rm -rf ROOT/opt/y":                                                         "outside",
+		"busybox rm -rf ROOT/opt/y":                                                        "outside",
+		"flock /tmp/l rm -rf ROOT/opt/y":                                                   "outside",
 		"print ${(f)x}; rm -rf ROOT/opt/y":                                                 "outside",
 	} {
 		blocked, asked, _ := command(strings.ReplaceAll(cmd, "ROOT", root), home+"/ws/app", p)
@@ -156,5 +203,33 @@ func TestRemove(t *testing.T) {
 	p.Work = []string{home}
 	if _, asked, _ := command("rm -rf docs", home, p); len(asked) == 0 || !strings.Contains(asked[0].What, "outside") {
 		t.Errorf("a session that starts at home does not own it: %v", asked)
+	}
+}
+
+// The folder where a call happens to run is not the work of the session.
+func TestPlaceOf(t *testing.T) {
+	home := folder(t.TempDir())
+	for _, d := range []string{"ws/app", "docs", "repo/sub"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.Command("git", "init", "-q", filepath.Join(home, "repo")).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, c := range []struct {
+		project, dir string
+		want         []string
+	}{
+		{home + "/ws", home + "/docs", []string{home + "/ws"}},
+		{home + "/ws", home + "/ws/app", []string{home + "/ws", home + "/ws/app"}},
+		{"", home + "/docs", []string{home + "/docs"}},
+		{home + "/ws", home + "/repo/sub", []string{home + "/ws", home + "/repo/sub", home + "/repo"}},
+	} {
+		t.Setenv(claudeProject, c.project)
+		call := Call{Dir: c.dir, Tool: "Bash", in: input{Command: "rm -rf x"}}
+		if got := PlaceOf(call).Work; !slices.Equal(got, c.want) {
+			t.Errorf("%s from %s: %v", c.dir, c.project, got)
+		}
 	}
 }

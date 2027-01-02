@@ -118,6 +118,9 @@ func (p *parser) builtin(k call) {
 	case "read", "unset":
 		for _, a := range k.args[1:] {
 			p.vars[a] = []string{unknown}
+			if name == "unset" && a != "HOME" && slices.Contains(elsewhere, a) {
+				delete(p.vars, a)
+			}
 		}
 	case "set":
 		if i := slices.Index(k.args, "--"); i > 0 {

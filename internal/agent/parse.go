@@ -2,6 +2,7 @@ package agent
 
 import (
 	"maps"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -78,7 +79,8 @@ const (
 	maxExact = 16    // turns of a loop to follow one by one
 )
 
-const otherGlobal = "GIT_CONFIG_GLOBAL" // it leaves the hooks out
+// elsewhere are the variables that send git to another global config, which has no hooks.
+var elsewhere = []string{"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "HOME"}
 
 func (p *parser) add(k call) {
 	if len(k.full) > len(k.args) { // unwrap took words from the front
@@ -86,8 +88,11 @@ func (p *parser) add(k call) {
 	}
 	k.dirs = p.dirs
 	k.off = p.off || slices.Contains(k.env, Off)
-	if v := p.vars[otherGlobal]; len(v) > 0 { // set by an earlier command
-		k.env = append(k.env, otherGlobal+"="+v[0])
+	for _, name := range elsewhere { // set by an earlier command
+		if v := p.vars[name]; len(v) > 0 && !slices.ContainsFunc(k.env, func(e string) bool { return strings.HasPrefix(e, name+"=") }) {
+			i := slices.IndexFunc(v, func(v string) bool { return v != p.place.Home })
+			k.env = append(k.env, name+"="+v[max(i, 0)])
+		}
 	}
 	p.calls = append(p.calls, k)
 	p.builtin(k)
@@ -99,27 +104,58 @@ func (p *parser) parse(src string) {
 		return
 	}
 	p.depth++
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
-	if err != nil { // zsh-only syntax: split it by hand rather than let it through
-		for _, words := range split(src) {
-			k := fromFields(words)
-			for _, w := range words {
-				if value, ok := strings.CutPrefix(w, otherGlobal+"="); ok {
-					p.vars[otherGlobal] = []string{value}
-				}
+	file, rest := &syntax.File{}, ""
+	for s, err := range syntax.NewParser(syntax.Variant(syntax.LangBash)).StmtsSeq(strings.NewReader(src)) {
+		if err != nil { // a shell runs what comes before the error
+			if rest = src; len(file.Stmts) > 0 {
+				rest = src[file.Stmts[len(file.Stmts)-1].End().Offset():]
 			}
-			for _, w := range k.args {
-				if strings.ContainsAny(w, "$`~") {
-					w = unknown
-				}
-				k.full = append(k.full, []string{w})
-			}
-			p.add(k)
+			break
 		}
-	} else {
-		p.within(&script{src, listed(file, src)}, file)
+		file.Stmts = append(file.Stmts, s)
 	}
+	p.within(&script{src, listed(file, src)}, file)
+	p.byHand(rest)
 	p.depth--
+}
+
+var (
+	opens      = []string{"{", "!", "if", "then", "elif", "else", "while", "until", "do"}
+	assignment = regexp.MustCompile(`^(\w+)=(.*)$`)
+)
+
+// byHand reads what is not bash, such as zsh-only syntax, rather than let it through.
+func (p *parser) byHand(src string) {
+	value := func(w string) string {
+		if w == "~" || strings.HasPrefix(w, "~/") {
+			w = "$HOME" + w[1:]
+		}
+		w = os.Expand(w, func(name string) string {
+			if v := p.vars[name]; len(v) > 0 {
+				return v[0]
+			}
+			return unread
+		})
+		if i := strings.IndexAny(w, "$`{"); i >= 0 {
+			w = w[:i] + unread
+		}
+		return w
+	}
+	for _, words := range split(src) {
+		for len(words) > 1 && slices.Contains(opens, words[0]) {
+			words = words[1:]
+		}
+		k := fromFields(words)
+		for _, w := range words {
+			if m := assignment.FindStringSubmatch(w); m != nil {
+				p.vars[m[1]] = []string{value(m[2])}
+			}
+		}
+		for _, w := range k.args {
+			k.full = append(k.full, []string{value(w)})
+		}
+		p.add(k)
+	}
 }
 
 // within walks a node that comes from another source than the current one.

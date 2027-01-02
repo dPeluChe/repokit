@@ -14,16 +14,23 @@ type Place struct {
 	Home string
 	Work []string // the folder the session started in and the repo it is in now
 	Temp []string // anything inside may go
+
+	links [][2]string // the links that this command makes, and where each one goes
 }
 
 // PlaceOf is where the call comes from.
 func PlaceOf(c Call) Place {
 	p := Place{Temp: []string{os.TempDir(), "/tmp", "/var/tmp"}}
 	p.Home, _ = os.UserHomeDir()
-	work := []string{os.Getenv(claudeProject), c.Dir}
-	if strings.Contains(c.Command(), "rm") { // this runs before every call: look for the repo only then
-		work = append(work, gitx.Top(c.Dir))
+	project, top := os.Getenv(claudeProject), ""
+	if cmd := c.Command(); strings.Contains(cmd, "rm") || strings.Contains(cmd, "find") { // this runs before every call: look for the repo only then
+		top = gitx.Top(c.Dir)
 	}
+	work := []string{project}
+	if project == "" || top != "" || inside(folder(c.Dir), folder(project)) { // `cd ~/docs` in an earlier call does not make it ours
+		work = append(work, c.Dir)
+	}
+	work = append(work, top) // after the folder of the call, which is not to go whole even inside a repo
 	p.Work = slices.DeleteFunc(work, func(d string) bool { return d == "" })
 	return p
 }
@@ -62,23 +69,155 @@ func (p Place) remove(c call) verdict {
 	if !slices.Contains(long, "--recursive") && !strings.ContainsAny(short, "rR") {
 		return verdict{}
 	}
+	return p.taken("rm -r ", c.dirs, targets, false)
+}
+
+// find judges `find <folders> -delete` and `-exec rm`, as an rm of what is in those folders.
+func (p Place) find(c call) verdict {
+	at := slices.IndexFunc(c.args[1:], func(a string) bool {
+		return len(a) > 1 && a[0] == '-' && !slices.Contains([]string{"-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x"}, a) || a == "(" || a == "!"
+	}) + 1
+	if at == 0 {
+		return verdict{}
+	}
+	tests := c.args[at:]
+	run := slices.IndexFunc(tests, func(a string) bool { return a == "-exec" || a == "-execdir" })
+	if !slices.Contains(tests, "-delete") && (run < 0 || run+1 == len(tests) || unwrap(call{args: tests[run+1:]}).name() != "rm") {
+		return verdict{}
+	}
+	var folders []string
+	for _, f := range slices.Concat(c.full[1:at]...) {
+		if !strings.HasPrefix(f, "-") {
+			folders = append(folders, f)
+		}
+	}
+	if len(folders) == 0 {
+		folders = []string{"."}
+	}
+	some := slices.ContainsFunc(tests, func(a string) bool {
+		return slices.Contains(picks, strings.TrimPrefix(a, "-i")) || slices.Contains(picks, strings.TrimPrefix(a, "-"))
+	})
+	return p.taken("find that deletes in ", c.dirs, folders, some)
+}
+
+// picks are the tests of find that leave most of a folder in place.
+var picks = []string{"name", "path", "regex", "empty", "size", "newer", "mtime", "mmin", "atime", "amin", "ctime", "cmin", "user", "group", "perm", "inum"}
+
+// taken judges the targets of a delete, or only some of what is in them.
+func (p Place) taken(what string, dirs, targets []string, some bool) verdict {
 	p = p.resolved()
-	for _, dir := range c.dirs {
+	ask := func(file, why string) verdict {
+		return verdict{What: what + file + ": " + why, Instead: "Delete only what this task made, by its exact path.", Ask: true}
+	}
+	for _, dir := range dirs {
 		for _, t := range targets {
-			if t == "" || strings.Contains(t, unknown) || dir == unknown && !filepath.IsAbs(t) {
+			if strings.HasPrefix(t, unread) {
+				return ask("something", "its name is too much to read here")
+			}
+			if t == "" || strings.HasPrefix(t, unknown) || dir == unknown && !filepath.IsAbs(t) {
 				continue
 			}
 			if !filepath.IsAbs(t) {
 				t = dir + "/" + t // not Join: it would drop `link/..` before following the link
 			}
+			t = p.follow(t)
+			known, _, cut := strings.Cut(t, unknown)
+			if cut {
+				if why := p.begins(known); why != "" {
+					return ask(known+"...", why)
+				}
+				continue
+			}
 			for _, f := range matches(t) {
-				if why := p.outOfPlace(f); why != "" {
-					return verdict{What: "rm -r " + f + ": " + why, Instead: "Delete only what this task made, by its exact path.", Ask: true}
+				why := p.outOfPlace(f)
+				if some {
+					why = p.within(f)
+				}
+				if why != "" {
+					return ask(f, why)
 				}
 			}
 		}
 	}
 	return verdict{}
+}
+
+// begins judges a target of which only the first part is known.
+func (p Place) begins(known string) string {
+	if i := strings.IndexAny(known, "*?["); i >= 0 {
+		known = known[:i]
+	}
+	up, base := cut(known)
+	if strings.HasSuffix(known, "/") {
+		up = known
+	} else if base != "" {
+		if why := p.outOfPlace(actual(known)); why != "" { // the rest can be nothing at all
+			return why
+		}
+	}
+	return p.within(folder(up))
+}
+
+// within is why what a folder has inside may not go.
+func (p Place) within(dir string) string {
+	if _, err := os.Lstat(dir); err != nil {
+		return ""
+	}
+	if strings.Contains(dir+"/", "/.git/") {
+		return history
+	}
+	for _, d := range slices.Concat(p.Temp, p.Work, p.caches()) {
+		if inside(dir, d) {
+			return ""
+		}
+	}
+	return outside
+}
+
+const (
+	history = "it is the history of a repo"
+	outside = "it is outside the repo or workspace you work in"
+)
+
+// linked are the links that `ln -s` makes, each with where it goes.
+func linked(c call) (all [][2]string) {
+	long, short, rest := flags(c.args[1:], "S", "")
+	if len(rest) == 0 || !slices.Contains(long, "--symbolic") && !strings.Contains(short, "s") {
+		return nil
+	}
+	name, targets := ".", rest
+	if len(rest) > 1 {
+		name, targets = rest[len(rest)-1], rest[:len(rest)-1]
+	}
+	for _, dir := range c.dirs {
+		at := name
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(dir, at)
+		}
+		info, err := os.Stat(at)
+		for _, to := range targets {
+			link := at
+			if err == nil && info.IsDir() && !strings.ContainsAny(short, "nh") {
+				link = filepath.Join(at, filepath.Base(to))
+			}
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(filepath.Dir(link), to)
+			}
+			all = append(all, [2]string{link, to})
+		}
+	}
+	return all
+}
+
+// follow goes through the links that this command makes, which are not on the disk yet.
+func (p Place) follow(file string) string {
+	file = strings.ReplaceAll(file, "/./", "/")
+	for _, l := range p.links {
+		if rest, ok := strings.CutPrefix(file, l[0]+"/"); ok {
+			file = l[1] + "/" + rest
+		}
+	}
+	return file
 }
 
 // matches are the real paths that a target takes away.
@@ -113,7 +252,7 @@ func cut(file string) (dir, base string) {
 
 // resolved has the real folders, to compare with a real path.
 func (p Place) resolved() Place {
-	r := Place{Home: folder(p.Home)}
+	r := Place{Home: folder(p.Home), links: p.links}
 	for _, t := range p.Temp {
 		r.Temp = append(r.Temp, folder(t))
 	}
@@ -140,7 +279,7 @@ func (p Place) outOfPlace(file string) string {
 		}
 	}
 	if strings.Contains(file+"/", "/.git/") {
-		return "it is the history of a repo"
+		return history
 	}
 	if isRepo(file) {
 		return "it is a whole repo"
@@ -155,12 +294,19 @@ func (p Place) outOfPlace(file string) string {
 			return ""
 		}
 	}
-	for _, cache := range []string{".cache", "Library/Caches", "Library/Developer/Xcode/DerivedData"} {
-		if c := folder(filepath.Join(p.Home, cache)); file != c && inside(file, c) {
+	for _, c := range p.caches() {
+		if file != c && inside(file, c) {
 			return ""
 		}
 	}
-	return "it is outside the repo or workspace you work in"
+	return outside
+}
+
+func (p Place) caches() (all []string) {
+	for _, c := range []string{".cache", "Library/Caches", "Library/Developer/Xcode/DerivedData"} {
+		all = append(all, folder(filepath.Join(p.Home, c)))
+	}
+	return all
 }
 
 func isRepo(dir string) bool {

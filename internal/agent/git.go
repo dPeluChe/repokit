@@ -8,7 +8,8 @@ import (
 
 func hookSetting(s string) bool {
 	s = strings.ToLower(s)
-	return strings.Contains(s, "core.hookspath") || strings.HasPrefix(s, "hook.")
+	return strings.Contains(s, "core.hookspath") || strings.HasPrefix(s, "hook.") ||
+		strings.HasPrefix(s, "include.path") || strings.HasPrefix(s, "includeif.") // another file, which can set them
 }
 
 // flags splits arguments the way git does: long options, the letters of short clusters
@@ -47,7 +48,7 @@ func flags(args []string, takesValue, attached string) (long []string, short str
 
 var (
 	longValues = []string{"--message", "--file", "--author", "--date", "--trailer", "--grep", "--template",
-		"--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup"}
+		"--type", "--default", "--comment", "--value", "--url", "--blob", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup"}
 	// the commands that run hooks, so the ones where --no-verify means something
 	runHooks = []string{"commit", "push", "merge", "pull", "rebase", "am", "cherry-pick", "revert"}
 )
@@ -82,7 +83,7 @@ func globalOptions(args []string) ([]string, verdict) {
 }
 
 func gitSub(sub string, args []string) verdict {
-	values := map[string]string{"commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC", "clean": "e", "log": "SGLn", "grep": "efABCm"}
+	values := map[string]string{"config": "f", "commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC", "clean": "e", "log": "SGLn", "grep": "efABCm"}
 	attached := map[string]string{"commit": "uS"}
 	long, short, rest := flags(args, values[sub], attached[sub])
 	is := func(name string) bool { // git accepts a long option cut short: --forc, --no-veri

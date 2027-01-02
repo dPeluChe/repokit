@@ -11,6 +11,7 @@ var wrappers = map[string]string{
 	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
 	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
 	"caffeinate": "tw", "stdbuf": "ioe", "doas": "uCa",
+	"setsid": "", "flock": "wE", "busybox": "", "arch": "",
 }
 
 var (
@@ -41,12 +42,17 @@ func unwrap(k call) call {
 				return call{env: k.env}
 			case a[0] != '-':
 				k.env = append(k.env, a)
+			case name == "env" && noHome(a, rest):
+				k.env = append(k.env, "HOME=")
+				if a == "-u" || a == "--unset" {
+					rest = rest[1:]
+				}
 			case len(rest) > 0 && (takesNext(a, values) || slices.Contains(wrapperValues, a)):
 				rest = rest[1:]
 			}
 		}
-		if (name == "timeout" || name == "gtimeout") && len(rest) > 0 {
-			rest = rest[1:] // the duration
+		if slices.Contains([]string{"timeout", "gtimeout", "flock"}, name) && len(rest) > 0 {
+			rest = rest[1:] // the duration, the lock
 		}
 		if (name == "trs" || name == "rtk") && len(rest) > 1 && slices.Contains(launchers, rest[0]) {
 			rest = append([]string{name}, rest[1:]...) // `trs err git ...`, `trs err --json git ...`
@@ -57,4 +63,11 @@ func unwrap(k call) call {
 		k.args = rest
 	}
 	return k
+}
+
+// noHome is an option of env that leaves the command without the home folder, where the global config of git is.
+func noHome(a string, rest []string) bool {
+	_, short, _ := flags([]string{a}, wrappers["env"], "")
+	return a == "-" || a == "--ignore-environment" || strings.Contains(short, "i") ||
+		a == "-uHOME" || a == "--unset=HOME" || (a == "-u" || a == "--unset") && len(rest) > 0 && rest[0] == "HOME"
 }
