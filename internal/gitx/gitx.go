@@ -196,6 +196,16 @@ func Save(root, name string, b []byte) (string, error) {
 	return p, os.WriteFile(p, b, 0o600)
 }
 
+var oneWord = regexp.MustCompile(`^[\w./@+-]+$`)
+
+// Word is a text as one argument in a command that a person reads: in quotes only when it needs them.
+func Word(s string) string {
+	if oneWord.MatchString(s) {
+		return s
+	}
+	return Quote(s)
+}
+
 // Quote makes a path safe for sh.
 func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 

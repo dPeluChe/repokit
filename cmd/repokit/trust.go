@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"strconv"
+	"os"
 	"strings"
 
 	"github.com/dPeluChe/repokit/internal/config"
@@ -18,24 +18,8 @@ func trust(root string) error {
 		return err
 	}
 	fmt.Println("The hooks can now run these commands in this clone:")
-	showCommands(cfg, "  ")
+	hooks.Show(os.Stdout, cfg.Checks, "  ")
 	return hooks.Trust(root, cfg)
-}
-
-func showCommands(cfg *config.Config, indent string) {
-	for _, c := range cfg.Checks {
-		fmt.Printf("%s%s: %s\n", indent, plainly(c.Name), strings.ReplaceAll(plainly(strings.TrimRight(c.Cmd, "\n")), "\n", "\n"+indent+"    "))
-	}
-}
-
-// plainly quotes a text that could hide part of itself on a terminal: a person approves what they read.
-func plainly(s string) string {
-	for _, r := range s {
-		if r != '\n' && r != '\t' && !strconv.IsPrint(r) {
-			return strconv.Quote(s)
-		}
-	}
-	return s
 }
 
 // trustRepos shows every command that waits under a folder. The code of the second call is of exactly what the first
@@ -61,7 +45,7 @@ func trustRepos(dir, code string) error {
 		}
 		for _, p := range pending {
 			fmt.Println("  " + strings.Join(p.Where, ", "))
-			showCommands(p.Cfg, "    ")
+			hooks.Show(os.Stdout, p.Cfg.Checks, "    ")
 			ids += root + " " + p.ID + "\n"
 			all = append(all, one{root, p.Cfg})
 		}
@@ -82,7 +66,7 @@ func trustRepos(dir, code string) error {
 		return nil
 	}
 	if code != now {
-		return fmt.Errorf("these are not the commands of %s, so nothing was approved. Read them again: their code is %s", plainly(code), now)
+		return fmt.Errorf("these are not the commands of %s, so nothing was approved. Read them again: their code is %s", hooks.Plainly(code), now)
 	}
 	for _, o := range all {
 		if err := hooks.Trust(o.root, o.cfg); err != nil {

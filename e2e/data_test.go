@@ -71,7 +71,7 @@ func TestSecretsInsideArchives(t *testing.T) {
 	_, line, _ = strings.Cut(b.fails([]string{"BLOCKED secrets"}, "repokit", "gate"), "add this line to .gitleaksignore: ")
 	line, _, _ = strings.Cut(line, "\n")
 	b.write(".gitleaksignore", line+"\n")
-	b.write("nm.zip", string(zipped(t, "node_modules/pkg/a.js", []byte(token))))
+	b.write("nm.zip", string(zipped(t, "node_modules/pkg/a.js", []byte(guessed))))
 	b.silent(b.must("repokit", "gate"), "BLOCKED")
 
 	// what cannot be opened stops nothing, and somebody is told

@@ -410,3 +410,66 @@ func TestPushOfOnlyDocs(t *testing.T) {
 		t.Errorf("ran %q", got)
 	}
 }
+
+// To run the commands of a clone is to run the code of whoever wrote it.
+func TestNothingRunsBeforeAPersonReadsIt(t *testing.T) {
+	b := sandbox(t)
+	b.asks = true
+	b.env = append(b.env, "CI=")
+	b.commit(".repokit.yml", "checks:\n  lint: touch ran; false\n  typecheck: touch ran\n  \"\\u202Etest\": touch ran\npush: [lint]\n", "x")
+	b.must("git", "switch", "-qc", "feat")
+	b.write("a.ts", "let a = 1\n")
+	b.must("git", "add", ".")
+	shown := []string{"BLOCKED trust  nobody approved the commands", "lint: touch ran; false"}
+	b.says(b.fails(append(shown, "`repokit run --yes`", `"\u202etest": touch ran`), "repokit", "run"), "Nothing ran")
+	b.silent(b.fails([]string{"typecheck: touch ran", "`repokit run typecheck --yes`"}, "repokit", "run", "typecheck"), "lint:")
+	b.fails(append(shown, "ok   secrets", "FAIL", "`repokit gate --yes`"), "repokit", "gate")
+	b.fails([]string{"`repokit gate main --yes`"}, "repokit", "gate", "main")
+	b.must("git", "branch", "a;b", "main")
+	b.fails([]string{"`repokit gate 'a;b' --yes`"}, "repokit", "gate", "a;b")
+	b.fails([]string{`"trust"`, `"blocked"`}, "repokit", "gate", "--json")
+	b.fails(append(shown, "`repokit doctor --lint --yes`"), "repokit", "doctor", "--lint")
+	b.must("repokit", "gate", "--rules")
+	if b.has("ran") {
+		t.Error("a command ran")
+	}
+	b.must("repokit", "run", "typecheck", "--yes")
+	if !b.has("ran") {
+		t.Error("--yes did not run it")
+	}
+	b.fails(shown, "repokit", "run") // this time, not for good
+	b.fails([]string{"Run again: repokit run lint --yes"}, "repokit", "run", "lint", "--yes")
+	b.fails([]string{"`repokit doctor --strict --yes`"}, "repokit", "doctor", "--strict")
+	b.env = append(b.env, "CI=false")
+	b.fails(shown, "repokit", "run")
+	b.env = append(b.env, "CI=true")
+	b.must("repokit", "run", "typecheck")
+	b.env = append(b.env, "CI=")
+	b.must("repokit", "trust")
+	b.must("repokit", "run", "typecheck")
+	b.fails([]string{"FAIL lint"}, "repokit", "gate")
+}
+
+// The same commands in another clone run other files.
+func TestAYesIsForOneClone(t *testing.T) {
+	b := sandbox(t)
+	b.asks = true
+	b.env = append(b.env, "CI=")
+	b.write(".repokit.yml", "checks:\n  lint: repokit run typecheck\n  typecheck: touch ran\n  far lint: cd other && repokit run typecheck\n  \"it's $(x)\": \"false\"\n")
+	b.must("git", "init", "-q", "other")
+	b.must("cp", ".repokit.yml", "other/.repokit.yml")
+	b.fails([]string{"`repokit run 'far lint' 'it'\\''s $(x)' --yes`"}, "repokit", "run", "far lint", "it's $(x)")
+	b.fails([]string{"Run again: repokit run 'it'\\''s $(x)' --yes"}, "repokit", "run", "it's $(x)", "--yes")
+	b.fails([]string{"can run too"}, "repokit", "run", "lint")
+	b.fails([]string{"BLOCKED trust"}, "repokit", "run", "far lint", "--yes")
+	if b.has("other/ran") {
+		t.Error("the yes went to another clone")
+	}
+	b.must("repokit", "run", "lint", "--yes")
+	if !b.has("ran") {
+		t.Error("a check could not call another one")
+	}
+	b.write("other/.repokit.yml", "checks:\n  typecheck: echo no; false\n")
+	b.must("sh", "-c", "cd other && repokit trust")
+	b.silent(b.fails([]string{"Run again: repokit run typecheck"}, "repokit", "run", "far lint", "--yes"), "typecheck --yes")
+}

@@ -206,7 +206,7 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 	var types []config.Check
 	if cfg != nil {
 		for _, c := range cfg.Checks {
-			if strings.HasPrefix(c.Name, "typecheck") {
+			if c.IsTypes() {
 				types = append(types, c)
 			}
 			if !c.IsLint() {

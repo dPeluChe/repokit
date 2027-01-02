@@ -27,10 +27,11 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	if err != nil {
 		return err
 	}
-	if base == "" {
-		if base = gitx.DefaultBranch(h.Root); base == "" {
-			return errors.New("no main branch to compare with: `repokit gate <base>`")
-		}
+	again := "repokit gate"
+	if base != "" {
+		again += " " + gitx.Word(base)
+	} else if base = gitx.DefaultBranch(h.Root); base == "" {
+		return errors.New("no main branch to compare with: `repokit gate <base>`")
 	}
 	fork, err := gitx.Run(h.Root, "merge-base", base, "HEAD")
 	if err != nil {
@@ -72,7 +73,7 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	} else if !ok {
 		failed = true
 	}
-	nothing, ran := len(files) == 0, 0
+	nothing, ran, waits := len(files) == 0, 0, cfg != nil
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit prompt` explains how to write it", nil)
@@ -82,11 +83,16 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 			h.report.Checks = append(h.report.Checks, runner.Result{Name: c.Name, Status: "skipped", Command: c.Cmd})
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
+		if !MayRun(h.Out, h.Root, cfg, cs, h.Yes, again) {
+			h.report.add("trust", "blocked", "nobody approved the commands, so no check ran", nil)
+			failed, waits = true, false
+			break
+		}
 		results, ok := runner.Run(h.Out, h.Root, cs, cfg.Parallel, true)
 		h.report.Checks = append(h.report.Checks, results...)
 		ran, failed = len(cs), failed || !ok
 	}
-	if cfg != nil {
+	if waits {
 		if why := Waiting(h.Root, cfg); why != "" {
 			h.note("trust", why, nil)
 		}
@@ -123,9 +129,7 @@ func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string,
 	if err != nil {
 		return false, fmt.Errorf("the branch diff did not finish: %w", err)
 	}
-	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
-		h.note("secrets", "this branch adds these lines to .gitleaksignore: check that none is a real secret", ignored)
-	}
+	h.ignored("this branch", diff)
 	h.bar(cfg, fork, diff)
 	if cfg.Enabled("file-size") {
 		long, err := rules.Grown(h.Root, fork, rules.WorkTree, files, cfg.FileLines())
@@ -222,12 +226,21 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) {
 	if len(allowed) > 0 {
 		h.note("lowered-bar", fmt.Sprintf("%d covered by `allow` in %s, for the reviewer", len(allowed), config.File), allowed)
 	}
+	fresh, blanket := rules.NewAllows(h.Root, h.Version, cfg, fork, diff)
+	if len(fresh) > 0 {
+		h.note("lowered-bar", "this branch adds these `allow` entries: a person agrees to each one", fresh)
+	}
 	if gone, where := rules.FewerTests(diff); gone > 0 {
 		h.note("lowered-bar", fmt.Sprintf("%d fewer tests than before this branch: check that what they covered is still covered", gone), where)
 	}
 	if len(strict) > 0 {
 		h.block("lowered-bar", "this branch makes a check weaker", strict)
 		fmt.Fprintf(h.Out, "Fix it, or add an `allow` entry with a reason and an end date to %s\n", config.File)
+	}
+	if len(blanket) > 0 {
+		h.block("lowered-bar", "this branch adds an `allow` that covers too much", blanket)
+	}
+	if len(strict)+len(blanket) > 0 {
 		return
 	}
 	h.ok("lowered-bar")
