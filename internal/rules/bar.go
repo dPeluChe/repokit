@@ -248,14 +248,15 @@ func newTally() tally {
 	return tally{map[string]map[string]int{}, map[string]bool{}, func(string) bool { return false }}
 }
 
-// anyTest is loose on purpose: a file that may have a test is not one that the others share.
+// A file that may have a test is not one that the others share: neither by the names that the runners look for, nor by
+// what it holds.
 var (
-	anyTest   = regexp.MustCompile("(?m)(?:^|[^.\\w])(?:it|test|describe|suite|context|specify|Deno\\.test)(?:\\.\\w+)*(?:\\(|\\.each`)|#\\[[\\w:]*test|\\brstest\\b|\\bproptest!|\\bdef test|\\bclass \\w*Test|\\bfunc (?:\\(\\w+ \\*?\\w+\\) )?[Tt]est|@(?:\\w*Test\\b|test )|\\[(?:Fact|Theory|Test)")
-	rustTests = regexp.MustCompile(`(^|/)tests/[^/]+\.rs$`) // Cargo runs each one
+	anyTest   = regexp.MustCompile("(?m)(?:^|[^.\\w])(?:it|test|describe|suite|context|specify|[A-Z]\\w*\\.(?:test|module))(?:\\.\\w+)*(?:\\(|\\.each`)|#\\[[\\w:]*test|\\brstest\\b|\\bproptest!|\\bdef test|\\bclass \\w*Test|\\bfunc (?:\\(\\w+ \\*?\\w+\\) )?(?:[Tt]est|Fuzz|Example)|@(?:\\w*Test\\b|test )|\\[(?:Fact|Theory|Test)")
+	namedTest = regexp.MustCompile(`(^|/)__tests__/|[._-](test|spec)\.\w+$|(^|/)test_[^/]*\.py$|Tests?\.(swift|kt|java|cs)$|(^|/)tests/[^/]+\.rs$|\.bats$`)
 )
 
 func sharedByTests(root, file string) bool {
-	if !testPath.MatchString(file) || rustTests.MatchString(file) || testCase[path.Ext(file)] == nil && !jsPath.MatchString(file) {
+	if !testPath.MatchString(file) || namedTest.MatchString(file) || testCase[path.Ext(file)] == nil && !jsPath.MatchString(file) {
 		return false
 	}
 	b, err := os.ReadFile(filepath.Join(root, file))

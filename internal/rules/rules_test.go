@@ -337,8 +337,10 @@ func TestSharedSetup(t *testing.T) {
 		{"tests/api.rs", "mod common;", two, "b.test.ts"}, // Cargo runs it
 		{"tests/conftest.py", "def join(): pass", two, ""},
 		{"tests/people.py", "class PeopleTest(TestCase):", two, "b.test.ts"},
-		{"help_test.go", "func join(t *testing.T) {}", two, ""},
-		{"help_test.go", "func TestJoin(t *testing.T) {}", two, "b.test.ts"},
+		{"test/help.go", "func join(t *testing.T) {}", two, ""},
+		{"fuzz_test.go", "func FuzzJoin(f *testing.F) {}", two, "b.test.ts"},
+		{"help.test.js", "runner('joins', () => {})", two, "b.test.ts"}, // the name is enough
+		{"test/people.js", "QUnit.test('joins', (assert) => {})", two, "b.test.ts"},
 		{"tests/people.zig", "fn join() {}", two, "b.test.ts"}, // no way to know
 	} {
 		file := filepath.Join(root, c.file)
