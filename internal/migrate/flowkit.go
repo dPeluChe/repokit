@@ -267,7 +267,7 @@ func Machine() (steps []Step, notes []string, err error) {
 		b, _ := os.ReadFile(file)
 		switch {
 		case strings.Contains(e.Name(), "."): // a backup, git never runs it
-		case strings.Contains(string(b), wrapper):
+		case isWrapper(string(b)):
 			p.add("remove "+file+"  flowkit's wrapper", func() error { return stash(file, p.backup, false) })
 		default:
 			others = append(others, e.Name())
