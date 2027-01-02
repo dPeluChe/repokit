@@ -216,11 +216,14 @@ func TestSizeOfTheWholeRepo(t *testing.T) {
 	b.commit("b.ts", lines(501), "x")
 	b.says(b.must("repokit", "gate"), "note file-size", "b.ts  501 lines of code")
 	b.write(".gitattributes", "b.ts linguist-generated\n")
-	b.silent(b.must("repokit", "gate"), "note file-size")
 	b.silent(b.must("repokit", "size", "400"), "b.ts")
 	b.write("LICENSE", strings.Repeat("words\n", 600))
 	b.silent(b.must("repokit", "size", "400"), "LICENSE")
-	b.write(".gitattributes", "")
+	b.says(b.must("repokit", "gate"), "note file-size") // no PR shows a file that is only here
+	b.must("git", "add", ".gitattributes")
+	b.must("git", "commit", "-qm", "x")
+	b.silent(b.must("repokit", "gate"), "note file-size")
+	b.must("git", "reset", "-q", "--hard", "HEAD~1")
 	// of this machine and not of the repo: no PR shows it
 	b.write(".git/info/attributes", "b.ts linguist-generated\n")
 	b.says(b.must("repokit", "size", "400"), "b.ts")
