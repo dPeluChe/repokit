@@ -18,7 +18,7 @@ var (
 		"npm":  aliases("ci i in add ic clean-install install-clean", "t tst", "it cit install-test install-ci-test clean-install-test"),
 		"pnpm": aliases("i add update up prune dedupe rebuild rb", "t", "it install-test"),
 		"yarn": {"": "install", "add": "install"},
-		"bun":  aliases("i ci add a update", "", ""),
+		"bun":  aliases("i ci add a update remove rm uninstall", "", ""),
 	}
 )
 
@@ -34,12 +34,13 @@ func aliases(install, test, both string) map[string]string {
 }
 
 // nodeScript is the folder and the text of the script that `npm --prefix web run build` runs; w is what follows npm. npm
-// reads its flags up to a `--`, and the other programs give the script all that comes after its name.
+// reads its flags up to a `--`, and the other programs give the script all that comes after its name, but not what comes
+// after a command of their own, as in `pnpm install -C web`.
 func (c call) nodeScript(w []string) (dir, text string) {
 	program := filepath.Base(c.words[len(c.words)-len(w)-1])
 	dir, script, member := c.dir, "", ""
-	run, top := false, false
-	for i := 0; i < len(w) && w[i] != "--" && (script == "" || program == "npm"); i++ {
+	run, top, own := false, false, program == "npm"
+	for i := 0; i < len(w) && w[i] != "--" && (script == "" || own); i++ {
 		flag, value, _ := strings.Cut(w[i], "=")
 		folder := slices.Contains(nodeFolder[program], flag)
 		one := program == "npm" && (flag == "-w" || flag == "--workspace")
@@ -52,6 +53,7 @@ func (c call) nodeScript(w []string) (dir, text string) {
 			dir = at(dir, value)
 		case one && member == "":
 			member = value
+		case script != "" && program != "npm" && !folder: // the root runs its script too, whatever else does
 		case one || slices.Contains(nodeOthers[program], flag): // several packages
 			return dir, ""
 		case program == "pnpm" && (flag == "-w" || flag == "--workspace-root"):
@@ -61,6 +63,7 @@ func (c call) nodeScript(w []string) (dir, text string) {
 			run = true
 		default:
 			script = w[i]
+			own = own || !run && (script == "install" || strings.Contains(nodeAlias[program][script], "install"))
 		}
 	}
 	if other, ok := nodeAlias[program][script]; ok && !run {

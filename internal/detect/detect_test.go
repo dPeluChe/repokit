@@ -173,6 +173,14 @@ func TestScriptOfAnotherFolder(t *testing.T) {
 		}
 	}
 	for cmd, want := range map[string]bool{
+		"pnpm install -C api": true, "pnpm i --dir api": true, "pnpm add --dir=api x": true, "bun install --cwd api": true, "bun --cwd api rm x": true, "yarn install --cwd api": true,
+		"pnpm run install -C api": false, "bun run install --cwd api": false,
+	} {
+		if Heavy(root, cmd) != want {
+			t.Errorf("root %q: %v", cmd, !want)
+		}
+	}
+	for cmd, want := range map[string]bool{
 		"npm run build -w web": true, "npm run build --prefix web": true, "yarn build --cwd web": false, "yarn --cwd web build": true, "npm --prefix web ci": true, "npm run build": false,
 		"cd web && pnpm app": true, "cd web && pnpm -w app": false, "cd web && npm --prefix .. test": false,
 	} {
