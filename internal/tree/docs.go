@@ -63,7 +63,7 @@ var (
 // What comes right before a command that the doc says not to run, or not to have: "Sin `npm run seed`", "do not use `make x`".
 // "Do not forget to run `make x`" says the contrary.
 var (
-	denied   = regexp.MustCompile(`(?i)(^|[^\p{L}])(sin|no|ni|nunca|jamás|tampoco|without|not|never|nor|don['’]t|doesn['’]t|isn['’]t)` +
+	denied = regexp.MustCompile(`(?i)(^|[^\p{L}])(sin|no|ni|nunca|jamás|tampoco|without|not|never|nor|don['’]t|doesn['’]t|isn['’]t)` +
 		`(\s+(a|an|any|the|is|to|need|run|running|use|using|call|calling|execute|executing|un|una|el|la|de|hay|existe|tiene|hace|falta|necesit\p{L}*|us[aeo]\p{L}*|corr\p{L}*|ejecut\p{L}*|llam\p{L}*)){0,4}[\s*_("“«]*$`)
 	affirmed = regexp.MustCompile(`(?i)(forget|miss|skip|only|just|olvid|omit|salt|sol[oa]|sólo)\p{L}*[^.]{0,20}$`)
 )
