@@ -49,6 +49,14 @@ func inside(file, dir string) bool {
 	return err == nil && in != ".." && !strings.HasPrefix(in, "../")
 }
 
+// at is a path as a program that works in dir reads it.
+func at(dir, name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(dir, name)
+}
+
 // delegates is true for a command that does all its work inside these folders. With some of its own, as a linter that
 // also reads another folder, leaving it out loses a check.
 func delegates(root, cmd string, dirs []string) (yes bool) {
@@ -76,7 +84,7 @@ func (c call) workedIn(dir string) bool {
 	}
 	for i, w := range c.words {
 		flag, value, _ := strings.Cut(w, "=")
-		if slices.Contains(takesFolder, flag) && inside(filepath.Join(c.dir, cmp.Or(value, strings.Join(c.words[i+1:min(i+2, len(c.words))], ""))), dir) {
+		if slices.Contains(takesFolder, flag) && inside(at(c.dir, cmp.Or(value, strings.Join(c.words[i+1:min(i+2, len(c.words))], ""))), dir) {
 			return true
 		}
 	}
@@ -161,8 +169,8 @@ func parse(dir, text string) (out []call) {
 				}
 				if len(w) != 2 || len(n.Args) != 2 || w[1] == "-" || filled(n.Args[1]) {
 					lost = true
-				} else if dir = filepath.Join(dir, w[1]); filepath.IsAbs(w[1]) {
-					dir = w[1]
+				} else {
+					dir = at(dir, w[1])
 				}
 			}
 			return true
@@ -251,8 +259,7 @@ func (c call) compiles() bool {
 func (c call) leads() (dir string, texts []string) {
 	dir = c.dir
 	if w, ok := c.after("make", "gmake"); ok {
-		in, files, targets := makeWords(w)
-		dir = filepath.Join(dir, in)
+		dir, files, targets := makeWords(dir, w)
 		m := readMakefile(dir, files...)
 		if len(targets) == 0 {
 			targets = []string{m.first}
@@ -263,25 +270,69 @@ func (c call) leads() (dir string, texts []string) {
 		return dir, texts
 	}
 	if w, ok := c.after(nodeRuns...); ok {
-		if len(w) > 2 && slices.Contains([]string{"--prefix", "-C", "--dir", "--cwd"}, w[0]) {
-			dir, w = filepath.Join(dir, w[1]), w[2:]
-		}
-		if first(w, "run", "run-script") {
-			w = w[1:]
-		}
-		if pkg := readPackage(dir); pkg != nil && len(w) > 0 && pkg.Scripts[w[0]] != "" {
-			texts = []string{pkg.Scripts[w[0]]}
+		dir, script := nodeWords(dir, w)
+		if pkg := readPackage(dir); pkg != nil && pkg.Scripts[script] != "" {
+			texts = []string{pkg.Scripts[script]}
 		}
 		return dir, texts
 	}
-	if w, ok := c.after(shells...); ok && len(w) > 1 && w[0][0] == '-' && strings.HasSuffix(w[0], "c") {
-		return dir, w[1:2]
+	if w, ok := c.after(shells...); ok {
+		return dir, shellText(w)
 	}
 	return dir, nil
 }
 
-// makeWords are the folder, the files and the targets of a make command.
-func makeWords(w []string) (dir string, files, targets []string) {
+// nodeWords are the folder and the script of `npm --prefix web run build`, for a command that runs in dir.
+func nodeWords(dir string, w []string) (in, script string) {
+	in = dir
+	for i := 0; i < len(w) && w[i] != "--"; i++ {
+		flag, value, _ := strings.Cut(w[i], "=")
+		switch {
+		case flag == "--prefix" || script == "" && slices.Contains([]string{"-C", "--dir", "--cwd"}, flag): // after the script, the others are its own
+			if value == "" && i+1 < len(w) {
+				i++
+				value = w[i]
+			}
+			in = at(in, value)
+		case script != "":
+		case slices.Contains([]string{"-r", "--recursive", "-F", "--filter", "-w", "--workspace"}, flag): // other packages
+			return in, ""
+		case flag != "" && flag[0] != '-' && w[i] != "run" && w[i] != "run-script":
+			script = w[i]
+		}
+	}
+	return in, script
+}
+
+// shellText is what a shell runs from its own words: `-l -o pipefail -c 'make app'`. A script in a file is not one.
+func shellText(w []string) []string {
+	said := false
+	for i := 0; i < len(w); i++ {
+		word := w[i]
+		if word == "--" || word == "-" || word[0] != '-' && word[0] != '+' {
+			if word[0] == '-' {
+				i++
+			}
+			if said && i < len(w) {
+				return w[i : i+1]
+			}
+			return nil
+		}
+		if strings.HasPrefix(word, "--") {
+			if word == "--rcfile" || word == "--init-file" {
+				i++
+			}
+			continue
+		}
+		said = said || word[0] == '-' && strings.Contains(word, "c")
+		i += strings.Count(strings.ToLower(word), "o") // each one takes its name from the next words
+	}
+	return nil
+}
+
+// makeWords are the folder, the files and the targets of a make command that runs in dir.
+func makeWords(dir string, w []string) (in string, files, targets []string) {
+	in = dir
 	for i := 0; i < len(w); i++ {
 		flag, value, _ := strings.Cut(w[i], "=")
 		if flag[:min(1, len(flag))] != "-" {
@@ -300,10 +351,10 @@ func makeWords(w []string) (dir string, files, targets []string) {
 		}
 		switch flag {
 		case "-C", "--directory":
-			dir = filepath.Join(dir, value)
+			in = at(in, value)
 		case "-f", "--file", "--makefile":
 			files = append(files, value)
 		}
 	}
-	return dir, files, targets
+	return in, files, targets
 }

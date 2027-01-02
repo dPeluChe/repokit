@@ -22,7 +22,11 @@ func Exists(root, name string) bool {
 
 // Read is a file's text, empty when it is not there.
 func Read(root, name string) string {
-	b, _ := os.ReadFile(filepath.Join(root, name))
+	file := at(root, name)
+	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() { // `make -f /dev/stdin` would wait for ever
+		return ""
+	}
+	b, _ := os.ReadFile(file)
 	return string(b)
 }
 

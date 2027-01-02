@@ -110,11 +110,18 @@ func TestHeavy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	app := "'" + filepath.Join(root, "my app") + "'"
 	for cmd, want := range map[string]bool{
 		"npm run build": true, "make app": true, "make": true, "make -j4 V=1 app": true, "cd native && make -C .. app": true, "cargo +nightly test": true,
 		"docker buildx build .": true, "docker build -t x .": true, "scripts/throttle.sh xcodebuild": true,
 		"cd 'my app' && make typecheck": true, "(cd 'my app' && make typecheck)": true, "make more": true, "bash -lc 'make app'": true, "docker compose -p x build web": true,
 		"make -f build.mk build": true, "make --file=build.mk": true, "make -sfbuild.mk build": true, "make -j 4": true, "make --directory 'my app' typecheck": true,
+		"bash -l -c 'make app'": true, "bash --login -c 'make app'": true, "bash -o pipefail -c 'make app'": true, "bash -euo pipefail -c 'make app'": true,
+		"bash -c -l 'make app'": true, "bash +e -O extglob --rcfile x -c -- 'make app'": true, "bash -c 'echo x' 'make app'": false, "bash -o pipefail 'make app'": false,
+		"make -C " + app + " typecheck": true, "make --directory=" + app + " typecheck": true, "make -C /none -f " + root + "/build.mk build": true,
+		"npm --prefix " + root + " run native": true, "make -f /dev/stdin build": false,
+		"cd native && npm --prefix=.. run native": true, "cd native && npm run -s native --prefix ..": true, "npm run lint -- --prefix native": false, "npm -s run native": true,
+		"pnpm -r native": false, "yarn native -C x": true,
 		"x=$(cd 'my app' && echo x); make typecheck": false, "x=$(cd 'my app' && make typecheck)": true, "(cd 'my app'; make typecheck)": true,
 		"cd 'my app' | cat; make typecheck": false, "cd 'my app' & make typecheck": false, "make -f none.mk app": false,
 		"make says": false, "grep xcodebuild build.log": false, "docker compose up build": false, "npm test # cargo build": false, "make link": false, "npm run a": false,
