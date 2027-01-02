@@ -67,9 +67,19 @@ func TestStrange(t *testing.T) {
 	}
 }
 
+func TestOwnMachineInAPrivateRepo(t *testing.T) {
+	fs := flows(t, map[string]string{"x": ""}, map[string]string{".github/workflows/ci.yml": "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted}\n"})
+	for seen, want := range map[string]string{"private": "", "public": "this repo is public", "": "could not be checked"} {
+		got := strings.Join(fs.Exposed("us", func() string { return seen }), "|")
+		if want == "" && got != "" || !strings.Contains(got, want) {
+			t.Errorf("%q: %q", seen, got)
+		}
+	}
+}
+
 func workflows(t *testing.T, before, after map[string]string) []string {
 	t.Helper()
-	return flows(t, before, after).Exposed("us")
+	return flows(t, before, after).Exposed("us", func() string { return "" })
 }
 
 func flows(t *testing.T, before, after map[string]string) Flows {

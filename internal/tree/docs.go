@@ -60,6 +60,14 @@ var (
 	target    = regexp.MustCompile(`(?m)^([\w.-]+(?:[ \t]+[\w.-]+)*)[ \t]*::?(?:[^=]|$)`)
 )
 
+// What comes right before a command that the doc says not to run, or not to have: "Sin `npm run seed`", "do not use `make x`".
+// "Do not forget to run `make x`" says the contrary.
+var (
+	denied = regexp.MustCompile(`(?i)(^|[^\p{L}])(sin|no|ni|nunca|jamás|tampoco|without|not|never|nor|don['’]t|doesn['’]t|isn['’]t)` +
+		`(\s+(a|an|any|the|is|to|need|run|running|use|using|call|calling|execute|executing|un|una|el|la|de|hay|existe|tiene|hace|falta|necesit\p{L}*|us[aeo]\p{L}*|corr\p{L}*|ejecut\p{L}*|llam\p{L}*)){0,4}[\s*_("“«]*$`)
+	affirmed = regexp.MustCompile(`(?i)(forget|miss|skip|only|just|olvid|omit|salt|sol[oa]|sólo)\p{L}*[^.]{0,20}$`)
+)
+
 // Docs reads the Markdown that describes the repo today; history may point at what is gone. What matches away, a path
 // or a command, is in another place, as the docs say.
 func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
@@ -114,12 +122,15 @@ func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 			if !spans && !strings.ContainsAny(l, "](=") {
 				continue
 			}
-			for _, m := range codeSpan.FindAllStringSubmatch(l, -1) {
-				span := m[1]
+			for _, at := range codeSpan.FindAllStringSubmatchIndex(l, -1) {
+				span := l[at[2]:at[3]]
 				if !about || sample.MatchString(span) {
 					continue
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
+					if denied.MatchString(l[:at[0]]) && !affirmed.MatchString(l[:at[0]]) {
+						continue
+					}
 					if names, problem := t.namesFor(r); names != nil {
 						if slices.Contains(names, r[3]) || slices.ContainsFunc(away, func(a string) bool { return config.Match(a, strings.TrimSpace(r[0])) }) {
 							problem = ""

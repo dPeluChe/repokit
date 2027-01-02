@@ -21,6 +21,7 @@ var (
 	built     = regexp.MustCompile(`[\w./%\-]*%[\w./%\-]*\.\w+`) // $DIR/$name.json, each variable as a %
 	shellVar  = regexp.MustCompile(`\$\{?\w+\}?`)
 	convexRun = regexp.MustCompile(`\bconvex run [^\n]*?([\w/]+):\w+`)
+	convexRef = regexp.MustCompile("[\"'`]([\\w/-]+):\\w+[\"'`]") // "module:function"
 	convexAPI = regexp.MustCompile(`\b(?:api|internal)((?:\.\w+)+)`)
 	pyImport  = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([^\n]+))`)
 	pyName    = regexp.MustCompile(`[\w.]+`)
@@ -149,6 +150,28 @@ func (g *graph) scanAll() {
 		}()
 	}
 	wg.Wait()
+	for i, text := range g.text {
+		if f := g.Files[i]; taskFile.MatchString(f) && !g.made[f] && !history.MatchString(f) {
+			g.pages(i, text)
+		}
+	}
+}
+
+// pages: a list of tasks talks about code that is to go, but its links take a person to a doc.
+func (g *graph) pages(i int, text string) {
+	s := &scan{graph: g, f: g.Files[i]}
+	for l := range strings.SplitSeq(text, "\n") {
+		for _, m := range link.FindAllStringSubmatch(l, -1) {
+			if ref := m[1] + m[2] + m[3] + m[4]; !external.MatchString(ref) {
+				s.name(ref)
+			}
+		}
+	}
+	for _, to := range s.found {
+		if to != i && doc.MatchString(g.Files[to]) {
+			g.from[to][i] = true
+		}
+	}
 }
 
 // silent files name others and use none.
@@ -213,6 +236,9 @@ func (s *scan) all() {
 	}
 	switch {
 	case webCode.MatchString(f) && len(s.folders["convex"]) > 0:
+		for _, m := range convexRef.FindAllStringSubmatch(text, -1) {
+			s.add(s.names["convex/"+m[1]])
+		}
 		for _, m := range convexAPI.FindAllStringSubmatch(text, -1) {
 			for p := "convex" + strings.ReplaceAll(m[1], ".", "/"); p != "convex" && !s.add(s.names[p]); {
 				p = path.Dir(p)

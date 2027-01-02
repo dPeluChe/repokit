@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `repokit orphans`: a function of Convex called by its name, `"module:function"`, uses the file
+- `data-files` says when `.gitignore` already has the file and git still tracks it
+- `file-size` and `repokit size` leave out `LICENSE`, `AUTHORS` and the other texts that go with no extension. Any other file with none still counts
+- `repokit docs` does not look for a command that the text denies, as in "Sin `npm run seed`" or "do not run `make x`"
+- `ci-hardening` gives no note about pull requests on your own machine in a private repo, and says when it could not tell
+- A rule that prints ten lines and "... more" says how to see all of them: `--json`
+- `repokit orphans`: a link in `TASK_TODO.md` counts for the doc it goes to
 - `repokit init`, `clean` and `prompt` mark with `heavy: true` the commands that compile, also behind a target of a Makefile or a script of `package.json`, and leave them out of `push`. `repokit status` names the ones that are not marked
 - They read the targets `lint`, `l10n`, `typecheck`, `test` and `build` of a Makefile: an app of Xcode had no command that repokit knew
 - Two lines of a `ship config` with the same command give one check, not two

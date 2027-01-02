@@ -126,6 +126,12 @@ func TestDataFiles(t *testing.T) {
 	b.silent(b.must("git", "commit", "-m", "x"), "data-files")
 	b.says(b.must("repokit", "orphans"), "data", "old.zip", "export.zip")
 
+	b.write(".gitignore", "prod-backup/\n")
+	out = b.must("repokit", "gate")
+	b.says(out, "  prod-backup/a.csv  2 bytes; .gitignore has it, but git still tracks it: `git rm --cached` takes it out")
+	b.silent(out, "dump.rdb  2 bytes;")
+	b.write(".gitignore", "")
+
 	b.must("git", "rm", "-q", "export.zip", "backup.sql", "db/migrations/001.sql") // gone from the end of the branch, not from what a push sends
 	b.must("git", "commit", "-m", "x")
 	b.says(b.must("repokit", "gate"), "  export.zip  not here any more, but a commit has it", "  dump.rdb  ", "  backup.sql  not here any more")
