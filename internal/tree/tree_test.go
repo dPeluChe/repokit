@@ -198,6 +198,7 @@ func TestDocsThatDenyACommand(t *testing.T) {
 		"Sin `npm run x`": 0, "No uses `npm run x`.": 0, "Starts without `npm run x`": 0, "**Do not run** `npm run x`": 0, "There is no `make x`": 0, "Don't use `make x`": 0,
 		"Run `npm run x`": 1, "Do not forget to run `npm run x`": 1, "No olvides correr `npm run x`": 1, "No. Run `npm run x`": 1, "Not only `npm run x`": 1,
 		"There is no config: run `npm run x`": 1, "Sin `npm run x`, usa `npm run y`": 1, "Kino `npm run x`": 1,
+		"Commands without Docker include `npm run x`": 1, "Don't expect `npm run x` to build the app": 1, "No need to run `npm run x`": 0, "Ya no hace falta correr `npm run x`": 0,
 	} {
 		broken, _ := Docs(repo(t, map[string]string{"package.json": `{"scripts":{"dev":"x"}}`, "Makefile": "up:\n", "README.md": text}))
 		if len(broken) != want {

@@ -40,7 +40,7 @@ func TestGeneratedFilesHaveNoSize(t *testing.T) {
 		}
 	}
 	text := strings.Repeat("words\n", 600)
-	for f, want := range map[string]int{"LICENSE": 0, "LICENSE-2.0": 0, "docs/COPYING.LESSER": 0, "words": 0, "Makefile": 600, "ci/Jenkinsfile": 600, "BUILD": 600, "license.ts": 600, "license-check.sh": 600} {
+	for f, want := range map[string]int{"LICENSE": 0, "LICENSE-2.0": 0, "docs/COPYING.LESSER": 0, "AUTHORS": 0, "license": 0, "PKGBUILD": 600, "bin/deploy": 600, "wscript": 600, "Makefile": 600, "ci/Jenkinsfile": 600, "BUILD": 600, "license.ts": 600, "license-check.sh": 600} {
 		if got := codeLines(f, text); got != want {
 			t.Errorf("%s: %d, want %d", f, got, want)
 		}
