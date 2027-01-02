@@ -121,6 +121,13 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"src/real.rs": NotCode, "src/said.rs": NotCode, "src/helper.rs": NotCode},
 		},
+		"the links of a list of tasks": {
+			files: map[string]string{
+				"README.md": "", "src/old.sh": "", "docs/a.md": "", "docs/b.md": "", "docs/c.md": "", "docs/said.md": "", "docs/past.md": "",
+				"docs/TASK_TODO.md": "- [ ] [a](a.md#part) [s](../src/old.sh), and take out said.md\n\n[b]: ./b.md\n", "docs/TASK_COMPLETED/2701.md": "[p](../past.md)", "x.test.ts": "'docs/c.md'",
+			},
+			want: map[string]Why{"src/old.sh": Nobody, "docs/said.md": Nobody, "docs/past.md": Nobody, "docs/c.md": NotCode},
+		},
 		"swift": {
 			files: map[string]string{
 				"Package.swift": "", "Sources/App.swift": "@main struct App { let v = Home() }",
@@ -175,6 +182,19 @@ func TestDocsWrittenAsCode(t *testing.T) {
 	}
 	if !tr.Had(Broken{File: "README.md", Kind: Path, Target: "internal/job.Classify"}) {
 		t.Error("Had does not know a Go name")
+	}
+}
+
+func TestDocsThatDenyACommand(t *testing.T) {
+	for text, want := range map[string]int{
+		"Sin `npm run x`": 0, "No uses `npm run x`.": 0, "Starts without `npm run x`": 0, "**Do not run** `npm run x`": 0, "There is no `make x`": 0, "Don't use `make x`": 0,
+		"Run `npm run x`": 1, "Do not forget to run `npm run x`": 1, "No olvides correr `npm run x`": 1, "No. Run `npm run x`": 1, "Not only `npm run x`": 1,
+		"There is no config: run `npm run x`": 1, "Sin `npm run x`, usa `npm run y`": 1, "Kino `npm run x`": 1,
+	} {
+		broken, _ := Docs(repo(t, map[string]string{"package.json": `{"scripts":{"dev":"x"}}`, "Makefile": "up:\n", "README.md": text}))
+		if len(broken) != want {
+			t.Errorf("%q: %v", text, broken)
+		}
 	}
 }
 

@@ -88,8 +88,8 @@ func (w flow) open(name string) bool {
 
 // Exposed lists what a change since fork lets into CI: the code of somebody else by a name they can
 // move, a job with whatever the token can do, and the code of a pull request on a machine of the owner.
-// us is the owner of this repo, who is no third party.
-func (fs Flows) Exposed(us string) (out []string) {
+// us is the owner of this repo, who is no third party. seen says "public", "private" or "" when nobody knows.
+func (fs Flows) Exposed(us string, seen func() string) (out []string) {
 	for _, f := range fs.files {
 		before, old := fs.before(f), map[string]bool{}
 		for _, b := range before {
@@ -111,7 +111,10 @@ func (fs Flows) Exposed(us string) (out []string) {
 				open = append(open, name)
 			}
 			if w.lends(j) && !slices.ContainsFunc(before, flow.lent) { // one that did already decided it
-				out = append(out, fmt.Sprintf("%s:%d  %s  runs the code of a pull request on your own machine: in a public repo, anybody's", f, j.RunsOn.Line, name))
+				who := map[string]string{"public": "this repo is public, so anybody's", "": "anybody's if this repo is public, which could not be checked"}[seen()]
+				if who != "" {
+					out = append(out, fmt.Sprintf("%s:%d  %s  runs the code of a pull request on your own machine: %s", f, j.RunsOn.Line, name, who))
+				}
 			}
 		}
 		if len(open) > 0 {

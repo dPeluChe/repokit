@@ -131,7 +131,8 @@ Things in `.github/workflows/` that a branch can add without anybody seeing them
   The ones of `actions/`, `github/` and the owner of this repo are left out.
 - **A new job with no `permissions:`**, in it or in the workflow. Its token can do what the setting of the repo says, which can
   be to write. Start with `contents: read`.
-- **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one.
+- **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one, so a private
+  one gets no note. CI says which it is; on your machine it asks `gh`, and the note says so when it could not tell.
 - **A job on a runner that is not yours**, only in a repo with `ci.runners`: a new job, or one that moves, whose `runs-on` has
   none of those labels. An expression such as `${{ matrix.os }}` is not judged.
 
@@ -150,6 +151,8 @@ names built from parts, and the aliases `@/`, `~/` and `$lib/`. What it never re
 | Only another file of this list names them | It goes when that one goes |
 | Something reads or describes their whole folder | Data or content that may be read without its name |
 
+A list of tasks (`TASK_*.md`) names code that is to go, so a name in it does not count. Its links to a doc do.
+
 Markdown in a `docs/` folder goes apart, one line for each folder, because people may read it with no link to it. The gate
 still names one that a branch adds or leaves with no link.
 
@@ -158,6 +161,8 @@ an agent to decide on, and the command never fails. Go is judged by package, wit
 `go:embed`; one that only the tests of others import is in use when its name says so, such as `testdb` or `mocks`. And Swift and Kotlin by the
 types they declare. In Rust, the modules a test declares are tests, except inside an inline `mod x { }`. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
+
+A command that the text denies, as in "Sin `npm run seed`" or "do not run `make x`", is not looked up.
 
 `repokit docs` does not look up a path that `.gitignore` takes, such as `core/target`: it is right in a clone that has not
 built it. In `docs/RESEARCH/`, a link to code that is gone does not count, because a study cites it as it was that day.

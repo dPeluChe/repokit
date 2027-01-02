@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `file-size` and `repokit size` leave out `LICENSE` and other text with no extension. A `Makefile` and a script with `#!` still count
+- `repokit docs` does not look for a command that the text denies, as in "Sin `npm run seed`" or "do not run `make x`"
+- `ci-hardening` gives no note about pull requests on your own machine in a private repo, and says when it could not tell
+- A rule that prints ten lines and "... more" says how to see all of them: `--json`
+- `repokit orphans`: a link in `TASK_TODO.md` counts for the doc it goes to
 - `file-size` and `repokit size` leave out generated files by their name (`*.gen.ts`, `*.pb.go`, `*.g.dart`) and by what their first lines say, such as `This file was automatically generated`
 - `file-size` and `repokit size` also leave out what `.gitattributes` calls `linguist-generated`
 - `elsewhere` takes commands too, as in `make check`: the docs of a workspace name the ones of its other repos

@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -216,6 +218,8 @@ func TestSizeOfTheWholeRepo(t *testing.T) {
 	b.write(".gitattributes", "b.ts linguist-generated\n")
 	b.silent(b.must("repokit", "gate"), "note file-size")
 	b.silent(b.must("repokit", "size", "400"), "b.ts")
+	b.write("LICENSE", strings.Repeat("words\n", 600))
+	b.silent(b.must("repokit", "size", "400"), "LICENSE")
 	b.write(".gitattributes", "")
 	// of this machine and not of the repo: no PR shows it
 	b.write(".git/info/attributes", "b.ts linguist-generated\n")
@@ -327,6 +331,30 @@ func TestANewAllowIsSaid(t *testing.T) {
 	b.silent(b.must("repokit", "gate"), "`allow`") // it was there before this branch
 }
 
+func TestTheGateAsksWhoSeesTheRepo(t *testing.T) {
+	b := sandbox(t)
+	b.commit("a.txt", "x", "x")
+	b.remote()
+	b.must("git", "switch", "-qc", "work")
+	b.commit(".github/workflows/ci.yml", "on: pull_request\npermissions: {}\njobs:\n  a: {runs-on: self-hosted, timeout-minutes: 5}\n", "x")
+	bin := filepath.Join(b.home, "bin")
+	b.env = append(b.env, "PATH="+bin+string(os.PathListSeparator)+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_EVENT_PATH=")
+	gh := func(script string) {
+		if err := errors.Join(os.MkdirAll(bin, 0o755), os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gh("echo PRIVATE")
+	b.says(b.must("repokit", "gate"), "ok   ci-hardening")
+	gh("echo PUBLIC")
+	b.says(b.must("repokit", "gate"), "this repo is public, so anybody's")
+	gh("exit 1")
+	b.says(b.must("repokit", "gate"), "which could not be checked")
+	b.write("../event.json", `{"repository":{"private":true}}`)
+	b.env = append(b.env, "GITHUB_EVENT_PATH="+filepath.Join(b.home, "event.json"))
+	b.says(b.must("repokit", "gate"), "ok   ci-hardening")
+}
+
 func TestANoteThatTheRepoWantsToBlock(t *testing.T) {
 	b := sandbox(t)
 	b.commit(".repokit.yml", "off: [orphans]\n", "x")
@@ -344,6 +372,10 @@ func TestANoteThatTheRepoWantsToBlock(t *testing.T) {
 	b.says(b.must("repokit", "gate", "--all"), "note swallowed-errors", "nothing here blocks")
 	b.fails([]string{`"blocked"`, `"fail"`}, "repokit", "gate", "--json")
 	b.commit("b.ts", "try { f() } catch {}\n", "x") // a commit still goes in
+	b.write("many.ts", strings.Repeat("try { f() } catch {}\n", 12))
+	b.says(b.must("repokit", "gate", "--all"), "more\n", "the same command with `--json` has all of them")
+	b.says(b.must("repokit", "gate", "--all", "--json"), "many.ts:12")
+	b.write("many.ts", "")
 
 	b.write("a.ts", "f()\n")
 	b.write("b.ts", "f()\n")

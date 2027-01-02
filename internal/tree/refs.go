@@ -149,6 +149,28 @@ func (g *graph) scanAll() {
 		}()
 	}
 	wg.Wait()
+	for i, text := range g.text {
+		if f := g.Files[i]; taskFile.MatchString(f) && !g.made[f] && !history.MatchString(f) {
+			g.pages(i, text)
+		}
+	}
+}
+
+// pages: a list of tasks talks about code that is to go, but its links take a person to a doc.
+func (g *graph) pages(i int, text string) {
+	s := &scan{graph: g, f: g.Files[i]}
+	for l := range strings.SplitSeq(text, "\n") {
+		for _, m := range link.FindAllStringSubmatch(l, -1) {
+			if ref := m[1] + m[2] + m[3] + m[4]; !external.MatchString(ref) {
+				s.name(ref)
+			}
+		}
+	}
+	for _, to := range s.found {
+		if to != i && doc.MatchString(g.Files[to]) {
+			g.from[to][i] = true
+		}
+	}
 }
 
 // silent files name others and use none.

@@ -54,7 +54,7 @@ later is a finding of `lowered-bar`, like to turn a rule off.
 
 `file_lines` counts code, not the lines of the file: with the other count, the quickest way under the limit is to
 delete the comments. `repokit size` lists every file over it in the whole repo, and `repokit size 400` the ones
-that are close. A generated file does not count. repokit knows it by its name, by its first lines, or by
+that are close. A license and other text with no extension do not count, nor does a generated file. repokit knows it by its name, by its first lines, or by
 `src/api/schema.ts linguist-generated` in `.gitattributes`, which also folds it in the PRs of GitHub.
 
 `elsewhere` is for the root of a workspace whose repos may not be cloned, and for a tool whose docs talk about the files
