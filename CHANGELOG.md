@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `repokit init`, `clean` and `prompt` mark with `heavy: true` the commands that compile, also behind a target of a Makefile or a script of `package.json`, and leave them out of `push`. `repokit status` names the ones that are not marked
+- They read the targets `lint`, `l10n`, `typecheck`, `test` and `build` of a Makefile: an app of Xcode had no command that repokit knew
+- Two lines of a `ship config` with the same command give one check, not two
 - `file-size` and `repokit size` leave out generated files by their name (`*.gen.ts`, `*.pb.go`, `*.g.dart`) and by what their first lines say, such as `This file was automatically generated`
 - `file-size` and `repokit size` also leave out what `.gitattributes` calls `linguist-generated`
 - `elsewhere` takes commands too, as in `make check`: the docs of a workspace name the ones of its other repos
