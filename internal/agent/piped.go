@@ -1,17 +1,33 @@
 package agent
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
 var (
-	verb    = regexp.MustCompile(`%[-+ #0-9.]*[a-zA-Z]`)
-	escapes = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\x20`, " ", `\040`, " ")
+	zeroOctal = regexp.MustCompile(`(?s)\\(?:0[0-7]{3}|.)`)
+	// an escape, or a verb: %2$-*.*s
+	directive = regexp.MustCompile(`(?s)\\(?:[0-7]{1,3}|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|.)|%(?:(\d+)\$)?([-+ #0\x27]*)(\*|\d*)(\.(\*|-?\d*))?[hlLjqtz]*?([a-zA-Z%])`)
 )
+
+// unescaped reads \n, \x67 and \147, and the \0147 of echo and %b.
+func unescaped(s string) string {
+	s = zeroOctal.ReplaceAllStringFunc(s, func(e string) string {
+		if len(e) == 5 {
+			return `\` + e[2:]
+		}
+		return e
+	})
+	s, _, _ = expand.Format(nil, s, nil)
+	return s
+}
 
 // printed is the text that echo, printf and cat write in a command, when it is in the command itself. A filter after
 // them can change it, so this is the most that can come out.
@@ -35,8 +51,11 @@ func (p *parser) printed(s *syntax.Stmt) string {
 			for len(text) > 0 && strings.HasPrefix(text[0], "-") {
 				text = text[1:]
 			}
-			out.WriteString(escapes.Replace(strings.Join(text, " ")) + "\n")
+			out.WriteString(unescaped(strings.Join(text, " ")) + "\n")
 		case "printf":
+			if len(text) > 0 && text[0] == "--" {
+				text = text[1:]
+			}
 			if len(text) > 0 {
 				out.WriteString(formatted(text[0], text[1:]) + "\n")
 			}
@@ -54,20 +73,55 @@ func (p *parser) printed(s *syntax.Stmt) string {
 	return out.String()
 }
 
+const widest = 1000 // a width pads with spaces, and more of them say nothing
+
 // formatted is what printf writes: it starts the format again while there are values.
 func formatted(format string, values []string) string {
 	var out strings.Builder
 	for {
-		left := len(values)
-		out.WriteString(verb.ReplaceAllStringFunc(escapes.Replace(format), func(string) string {
-			if len(values) == 0 {
-				return ""
+		all := values
+		next := func() (v string) {
+			if len(values) > 0 {
+				v, values = values[0], values[1:]
 			}
-			v := values[0]
-			values = values[1:]
-			return escapes.Replace(v)
+			return v
+		}
+		number := func(s string) int {
+			if s == "*" {
+				s = next()
+			}
+			n, _ := strconv.Atoi(s)
+			return max(-widest, min(n, widest))
+		}
+		out.WriteString(directive.ReplaceAllStringFunc(format, func(part string) string {
+			m := directive.FindStringSubmatch(part)
+			at, flags, width, dot, most, verb := m[1], m[2], number(m[3]), m[4] != "", number(m[5]), m[6]
+			switch verb {
+			case "":
+				return unescaped(part)
+			case "%":
+				return "%"
+			case "c":
+				dot, most = true, 1
+			}
+			var v string
+			if at == "" {
+				v = next()
+			} else if n, _ := strconv.Atoi(at); n > 0 && n <= len(all) {
+				v = all[n-1]
+			}
+			if verb == "b" {
+				v = unescaped(v)
+			}
+			if dot && most >= 0 && strings.Contains("sbc", verb) {
+				v = v[:min(most, len(v))]
+			}
+			if width < 0 || strings.Contains(flags, "-") {
+				return fmt.Sprintf("%-*s", max(width, -width), v)
+			}
+			return fmt.Sprintf("%*s", width, v)
 		}))
-		if len(values) == 0 || len(values) == left {
+		if len(values) == 0 || len(values) == len(all) || out.Len() > 1<<16 {
 			return out.String()
 		}
 	}
@@ -77,7 +131,7 @@ func formatted(format string, values []string) string {
 func readsInput(args []string) bool {
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
-		case a == "-" || a == "--" || a == "/dev/stdin":
+		case a == "-" || a == "--" || slices.Contains([]string{"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}, a):
 		case inline.MatchString(a):
 			return false
 		case strings.HasPrefix(a, "-") && strings.HasSuffix(a, "s") && !strings.HasPrefix(a, "--"):
