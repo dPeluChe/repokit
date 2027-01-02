@@ -28,14 +28,10 @@ func takesNext(option, values string) bool {
 func unwrap(k call) call {
 	for len(k.args) > 0 {
 		name := path.Base(k.args[0])
-		if name == "repokit" && len(k.args) > 1 && k.args[1] == "turn" {
-			k.args = k.args[2:]
-			if len(k.args) > 0 && k.args[0] == "--" {
-				k.args = k.args[1:]
-			}
-			continue
-		}
 		values, ok := wrappers[name]
+		if name == "repokit" && len(k.args) > 1 && k.args[1] == "turn" {
+			k.args, ok = k.args[1:], true // its `--` goes with the options below
+		}
 		if !ok {
 			return k
 		}

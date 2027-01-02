@@ -87,11 +87,11 @@ repokit turn -- taskpolicy -c utility xcodebuild test   # also with low priority
 ```
 
 It keeps the input, the output and the exit code (128 and the number of the signal, as a shell says it). To stop it, send
-`TERM` or `HUP` to repokit, which passes the signal to the command and to everything that it started. The turn lasts as long as
+`TERM` or `HUP` to repokit, which passes the signal to the command and to everything still running below it. The turn lasts as long as
 the command does, also when it takes its time to stop or ignores the signal. Once it ends, the turn waits ten seconds at most
 for the others that got the signal.
 
-So the next one can start with work still running when one of them ignores the signal, when the signal went to the command and not to
+So the next one can start with work still running when one of those others ignores the signal, when the signal went to the command and not to
 repokit, after a `kill -9` to repokit, and when the command leaves something in the background.
 
 Inside a turn nobody waits again, so a target of a Makefile can use

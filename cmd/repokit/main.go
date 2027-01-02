@@ -96,9 +96,6 @@ func main() {
 	if err == nil {
 		err = run(os.Args[1:])
 	}
-	if errors.Is(err, errGuard) {
-		os.Exit(2) // the code Claude Code and Codex read as "do not run it"
-	}
 	if code := exitCode(0); errors.As(err, &code) {
 		os.Exit(int(code))
 	}
