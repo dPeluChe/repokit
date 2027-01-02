@@ -79,7 +79,7 @@ const widest = 1000 // a width pads with spaces, and more of them say nothing
 func formatted(format string, values []string) string {
 	var out strings.Builder
 	for {
-		all := values
+		all, named := values, 0 // the last one that a %2$s asks for
 		next := func() (v string) {
 			if len(values) > 0 {
 				v, values = values[0], values[1:]
@@ -108,7 +108,7 @@ func formatted(format string, values []string) string {
 			if at == "" {
 				v = next()
 			} else if n, _ := strconv.Atoi(at); n > 0 && n <= len(all) {
-				v = all[n-1]
+				v, named = all[n-1], max(named, n)
 			}
 			if verb == "b" {
 				v = unescaped(v)
@@ -121,6 +121,7 @@ func formatted(format string, values []string) string {
 			}
 			return fmt.Sprintf("%*s", width, v)
 		}))
+		values = all[max(named, len(all)-len(values)):]
 		if len(values) == 0 || len(values) == len(all) || out.Len() > 1<<16 {
 			return out.String()
 		}
