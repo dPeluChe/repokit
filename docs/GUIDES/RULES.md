@@ -8,7 +8,7 @@
 | `trust` | commit: note. Push: blocks | The commands of `.repokit.yml` this change needs were not approved in this clone, or they changed. Read them, then `repokit trust` | Never |
 | `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
 | `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
-| `file-size` | commit, gate | Note: this change made a file longer than `limits.file_lines` | Yes |
+| `file-size` | commit, gate | Note: this change made a file longer than `limits.file_lines`. Not for a generated one: by its name (`*.gen.ts`, `*.pb.go`) or by what its first 15 lines say (`This file was automatically generated`, `DO NOT EDIT`) | Yes |
 | `default-branch` | commit | Note: you are committing on the main branch of a published repo | Yes |
 | `lockfile` | commit | Note: a new linter version can leave files out | Yes |
 | `docs` | push | Note: code changed and no `.md` did | Yes |

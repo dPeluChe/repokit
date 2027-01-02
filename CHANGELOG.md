@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `file-size` and `repokit size` leave out generated files by their name (`*.gen.ts`, `*.pb.go`, `*.g.dart`) and by what their first lines say, such as `This file was automatically generated`
+
 ## 0.2.14 (2027-01-01)
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing

@@ -121,3 +121,4 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | One blocked command with a line of 2 MB made `feedback list` fail for good | 0.2.12 reads lines of any length, and cuts what it attaches |
 | Review | `update` said that there was no release when GitHub answered with its limit of requests | 0.2.12 says what it answered |
 | Review | The new test of `install.sh` passed on one Mac and failed in CI: the `sha256sum` that macOS brings exits with 0 for a line that it cannot read | 0.2.12 compares the checksum itself, and the test also runs with only the tools of the system |
+| Issue 85 | `file-size` asked to split the route tree that a router writes | 0.2.15 leaves out generated files, by their name or by what their first lines say |
