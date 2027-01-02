@@ -127,13 +127,17 @@ func (c Call) Guard(out io.Writer, s Scanner, p Place) (blocked bool, question s
 		if blocked.What == "" && c.asks() {
 			return false, toAsk(asked, let), nil
 		}
-		if blocked.What == "" && len(asked) > 0 {
-			blocked = asked[0]
+		way := "Only if the person you work for approves it: put " + Off + " right in front of that command."
+		if !c.asks() { // nobody would see the question, so the agent would approve itself
+			way = "Nobody can approve it in this session. If it has to run, ask the person you work for to run it in a terminal of their own."
+			if asked = append(asked, let...); blocked.What == "" && len(asked) > 0 {
+				blocked = asked[0]
+			}
 		}
 		if blocked.What == "" {
 			return false, "", nil
 		}
-		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\nOnly if the person you work for approves it: put %s right in front of that command.\n", blocked.What, blocked.Instead, Off)
+		fmt.Fprintf(out, "BLOCKED by repokit: %s\n%s\n%s\n", blocked.What, blocked.Instead, way)
 		return true, "", nil
 	}
 	for _, w := range c.writes() {

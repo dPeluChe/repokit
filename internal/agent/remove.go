@@ -66,7 +66,7 @@ func (p Place) cd(c call) (dirs []string) {
 // remove judges `rm -r`. What it cannot read, such as a variable set in another command, passes.
 func (p Place) remove(c call) verdict {
 	long, short, targets := flags(slices.Concat(c.full[1:]...), "", "")
-	if !slices.Contains(long, "--recursive") && !strings.ContainsAny(short, "rR") {
+	if !says(long, "--recursive") && !strings.ContainsAny(short, "rR") {
 		return verdict{}
 	}
 	return p.taken("rm -r ", c.dirs, targets, false)
@@ -219,7 +219,7 @@ func linked(c call) (all [][2]string) {
 // link is one `ln -s`, with each of its words known.
 func link(args, dirs []string) (all [][2]string) {
 	long, short, rest := flags(args[1:], "S", "")
-	if len(rest) == 0 || !slices.Contains(long, "--symbolic") && !strings.Contains(short, "s") {
+	if len(rest) == 0 || !says(long, "--symbolic") && !strings.Contains(short, "s") {
 		return nil
 	}
 	name, targets := ".", rest
