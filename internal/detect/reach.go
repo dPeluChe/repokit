@@ -24,9 +24,6 @@ var (
 	noWork      = []string{"echo", "printf", "true", ":", "exit", "cd", "for", "make", "gmake", "set", "export", "mkdir", "rm", "cp", "mv", "test", "[", "trap", "sleep", "command", "which"}
 	takesFolder = []string{"--prefix", "-C", "--dir", "--cwd", "--directory", "--project", "--manifest-path", "--package-path"}
 	shells      = []string{"sh", "bash", "zsh"}
-	nodeRuns    = []string{"npm", "pnpm", "yarn", "bun"}
-	nodeFolder  = map[string][]string{"npm": {"--prefix", "-C"}, "pnpm": {"--dir", "-C", "--prefix"}, "yarn": {"--cwd"}, "bun": {"--cwd"}}
-	nodeOthers  = map[string][]string{"npm": {"-ws", "--workspaces"}, "pnpm": {"-r", "--recursive", "-F", "--filter", "-w", "--workspace-root"}, "bun": {"-F", "--filter"}}
 	dockerTakes = []string{"-H", "--host", "-c", "--context", "-l", "--log-level", "--config", "-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "--ansi", "--progress", "--parallel"}
 )
 
@@ -81,13 +78,13 @@ func (c call) works() bool { return !slices.Contains(noWork, filepath.Base(c.wor
 
 // workedIn also knows the ways to say a folder without a `cd`, as in `npm --prefix web test`.
 func (c call) workedIn(dir string) bool {
-	if inside(c.dir, dir) {
-		return true
-	}
 	if w, ok := c.after(nodeRuns...); ok {
 		if in, script := c.nodeScript(w); script != "" { // the other flags are for the script
 			return inside(in, dir)
 		}
+	}
+	if inside(c.dir, dir) {
+		return true
 	}
 	for i, w := range c.words {
 		flag, value, _ := strings.Cut(w, "=")
@@ -286,37 +283,6 @@ func (c call) leads() (dir string, texts []string) {
 		return dir, shellText(w)
 	}
 	return dir, nil
-}
-
-// nodeScript is the folder and the text of the script that `npm --prefix web run build` runs; w is what follows npm. npm
-// reads its flags up to a `--`, and the other programs give the script all that comes after its name.
-func (c call) nodeScript(w []string) (dir, text string) {
-	program := filepath.Base(c.words[len(c.words)-len(w)-1])
-	dir, script, member := c.dir, "", ""
-	for i := 0; i < len(w) && w[i] != "--" && (script == "" || program == "npm"); i++ {
-		flag, value, _ := strings.Cut(w[i], "=")
-		folder := slices.Contains(nodeFolder[program], flag)
-		one := program == "npm" && (flag == "-w" || flag == "--workspace")
-		if (folder || one) && value == "" && i+1 < len(w) {
-			i++
-			value = w[i]
-		}
-		switch {
-		case folder:
-			dir = at(dir, value)
-		case one && member == "":
-			member = value
-		case one || slices.Contains(nodeOthers[program], flag): // several packages
-			return dir, ""
-		case script == "" && flag != "" && flag[0] != '-' && w[i] != "run" && w[i] != "run-script":
-			script = w[i]
-		}
-	}
-	dir = at(dir, member) // a workspace by its name is not a folder, and leads nowhere
-	if pkg := readPackage(dir); pkg != nil {
-		text = pkg.Scripts[script]
-	}
-	return dir, text
 }
 
 // shellText is what a shell runs from its own words: `-l -o pipefail -c 'make app'`. A script in a file is not one.

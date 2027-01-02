@@ -139,8 +139,9 @@ func TestHeavy(t *testing.T) {
 func TestScriptOfAnotherFolder(t *testing.T) {
 	root := t.TempDir()
 	for f, text := range map[string]string{
-		"package.json":     `{"scripts": {"build": "echo root", "app": "xcodebuild build"}}`,
-		"web/package.json": `{"scripts": {"build": "xcodebuild build", "app": "echo web"}}`,
+		"package.json":        `{"workspaces": ["web"], "scripts": {"build": "echo root", "app": "xcodebuild build", "test": "xcodebuild test", "deploy": "xcodebuild archive"}}`,
+		"web/package.json":    `{"name": "web", "scripts": {"build": "xcodebuild build", "app": "echo web"}}`,
+		"pnpm-workspace.yaml": "packages:\n  - web\n",
 	} {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o700), os.WriteFile(filepath.Join(root, f), []byte(text), 0o600)); err != nil {
 			t.Fatal(err)
@@ -153,6 +154,9 @@ func TestScriptOfAnotherFolder(t *testing.T) {
 		"yarn run build --prefix web": false, "yarn run app --prefix web": true, "yarn --cwd web build": true, "yarn app --cwd web": true,
 		"pnpm -C web build": true, "pnpm run app -C web": true, "pnpm --filter web app": false, "pnpm app --filter web": true,
 		"bun --cwd web run build": true, "bun run app --cwd web": true, "bun run --filter web app": false,
+		"pnpm -w app": true, "cd web && pnpm --workspace-root app": true, "cd web && pnpm -w run build": false, "pnpm -C web -w app": true, "cd / && pnpm -w app": false,
+		"bun test": false, "bun run test": true, "bun app": true, "cd web && bun build": false, "cd web && bun run build": true,
+		"npm app": false, "npm test": true, "pnpm test": true, "pnpm deploy": false, "pnpm run deploy": true, "yarn deploy": true,
 	} {
 		if Heavy(root, cmd) != want {
 			t.Errorf("%q: %v", cmd, !want)
@@ -160,6 +164,7 @@ func TestScriptOfAnotherFolder(t *testing.T) {
 	}
 	for cmd, want := range map[string]bool{
 		"npm run build -w web": true, "npm run build --prefix web": true, "yarn build --cwd web": false, "yarn --cwd web build": true, "npm --prefix web ci": true, "npm run build": false,
+		"cd web && pnpm app": true, "cd web && pnpm -w app": false, "cd web && npm --prefix .. test": false,
 	} {
 		if delegates(root, cmd, []string{"web"}) != want {
 			t.Errorf("delegates %q: %v", cmd, !want)
