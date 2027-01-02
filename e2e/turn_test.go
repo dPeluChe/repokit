@@ -14,12 +14,12 @@ func TestHeavyChecksTakeTurns(t *testing.T) {
 	b := sandbox(t)
 	b.env = append(b.env, "CI=")
 	log := filepath.Join(b.home, "log")
-	check := func(name string) string {
-		return "min_version: 0.2.6\nchecks:\n  build:\n    run: echo in-" + name + " >> " + log + "; sleep 1; echo out-" + name + " >> " + log + "\n    heavy: true\npush: []\n"
+	check := func(name, hold string) string {
+		return "min_version: 0.2.6\nchecks:\n  build:\n    run: echo in-" + name + " >> " + log + "; " + hold + "echo out-" + name + " >> " + log + "\n    heavy: true\npush: []\n"
 	}
-	b.write(".repokit.yml", strings.Replace(check("a"), "push:", "  more: {run: echo more-a >> "+log+", heavy: true}\npush:", 1))
+	b.write(".repokit.yml", strings.Replace(check("a", "for i in $(seq 600); do [ -e "+log+".go ] && break; sleep 0.05; done; "), "push:", "  more: {run: echo more-a >> "+log+", heavy: true}\npush:", 1))
 	other := sandbox2(b, "other")
-	other.write(".repokit.yml", check("b"))
+	other.write(".repokit.yml", check("b", ""))
 
 	first := make(chan string)
 	go func() {
@@ -27,7 +27,14 @@ func TestHeavyChecksTakeTurns(t *testing.T) {
 		first <- out
 	}()
 	waitFor(t, log, "in-a")
-	out := other.must("repokit", "run")
+	second := make(chan string)
+	go func() {
+		out, _ := other.run("sh", "-c", "repokit run --yes 2>&1 | tee "+log+".other")
+		second <- out
+	}()
+	waitFor(t, log+".other", "wait build")
+	b.write("../log.go", "") // the first one ends only now
+	out := <-second
 	other.says(out, "wait build  another heavy one is running: build in "+b.dir+" (PID ", "its turn came after", "repokit ok: build")
 	b.silent(<-first, "wait build")
 	if got, _ := os.ReadFile(log); string(got) != "in-a\nout-a\nin-b\nout-b\nmore-a\n" {

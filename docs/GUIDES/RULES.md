@@ -66,7 +66,8 @@ A secret is not the only thing a backup can hold, and no rule can tell the data 
 So `data-files` names each new archive, database file (`.sqlite`, `.db`, `.rdb`, `.dump`), `.sql` that
 `pg_dump` or `mysqldump` wrote with rows, and data file in a folder called `backups`, `dumps` or
 `respaldos`. It leaves out tests, fixtures and `vendor/`. The gate looks at each commit of the branch, so it also
-names one that a later commit takes out. `repokit orphans` lists the ones that git already has.
+names one that a later commit takes out. A rule in `.gitignore` does not take out a file that git already has, and the line
+of that file says so. `repokit orphans` lists the ones that git already has.
 
 Taking one out of the branch is not enough when it had real data: it stays in the history, and GitHub keeps the
 commits of a pull request even after a force push. Ask GitHub Support to remove them.
@@ -128,10 +129,12 @@ Things in `.github/workflows/` that a branch can add without anybody seeing them
 
 - **An action of a third party by a tag or a branch**, as in `someone/deploy@v2`. Whoever controls that repo can move the
   name to other code, and it runs with the secrets of the job. Use the commit, and say the version in a comment: `someone/deploy@<sha> # v2`.
-  The ones of `actions/`, `github/` and the owner of this repo are left out.
+  The ones of `actions/`, `github/` and the owner of this repo are left out, so an `ok` here does not say that they are
+  pinned. If your team pins those too, check it by hand: `grep -rnE 'uses: (actions|github)/' .github | grep -vE '@[0-9a-f]{40}'`.
 - **A new job with no `permissions:`**, in it or in the workflow. Its token can do what the setting of the repo says, which can
   be to write. Start with `contents: read`.
-- **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one.
+- **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one, so a private
+  one gets no note. CI says which it is; on your machine it asks `gh`, and the note says so when it could not tell.
 - **A job on a runner that is not yours**, only in a repo with `ci.runners`: a new job, or one that moves, whose `runs-on` has
   none of those labels. An expression such as `${{ matrix.os }}` is not judged.
 
@@ -150,6 +153,8 @@ names built from parts, and the aliases `@/`, `~/` and `$lib/`. What it never re
 | Only another file of this list names them | It goes when that one goes |
 | Something reads or describes their whole folder | Data or content that may be read without its name |
 
+A list of tasks (`TASK_*.md`) names code that is to go, so a name in it does not count. Its links to a doc do.
+
 Markdown in a `docs/` folder goes apart, one line for each folder, because people may read it with no link to it. The gate
 still names one that a branch adds or leaves with no link.
 
@@ -158,6 +163,8 @@ an agent to decide on, and the command never fails. Go is judged by package, wit
 `go:embed`; one that only the tests of others import is in use when its name says so, such as `testdb` or `mocks`. And Swift and Kotlin by the
 types they declare. In Rust, the modules a test declares are tests, except inside an inline `mod x { }`. Java, C#, Ruby, PHP and other languages that load whole folders are counted and not
 judged. A file that only something outside the repo loads goes in [`keep`](CONFIG.md).
+
+A command that the text denies, as in "Sin `npm run seed`" or "do not run `make x`", is not looked up.
 
 `repokit docs` does not look up a path that `.gitignore` takes, such as `core/target`: it is right in a clone that has not
 built it. In `docs/RESEARCH/`, a link to code that is gone does not count, because a study cites it as it was that day.

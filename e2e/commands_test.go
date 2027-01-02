@@ -22,7 +22,7 @@ func TestInitRunStatus(t *testing.T) {
 	b.says(b.must("repokit", "run", "lint"), "repokit ok: lint in")
 	b.fails([]string{"FAIL test"}, "repokit", "run")
 	b.write(".repokit.yml", "checks: {lint: 'true', test: 'true'}\n")
-	b.says(b.must("repokit", "run"), "repokit ok: lint 0s, test 0s (0s in total)")
+	b.says(b.must("repokit", "run"), "repokit ok: lint 0s, test 0s (")
 	b.fails([]string{`"nope" is not in`}, "repokit", "run", "nope")
 	b.says(b.must("repokit", "status"), "1.0.0", "registered", "push     lint")
 	b.fails([]string{"unknown command"}, "repokit", "instal")

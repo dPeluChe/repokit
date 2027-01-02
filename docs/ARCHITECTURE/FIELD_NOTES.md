@@ -140,4 +140,11 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Issue 96 | `doctor` in a clone only to read mixed what fails in the machine with what fails in the repo | 0.2.15 prints them apart |
 | Issue 97 | A linter that was not installed looked like a red lint, because `make` hides the 127 | 0.2.15 names the tool. The logs stay in the git folder: git does not see them, and the checks write more than that |
 | Issue 98 | `file-size` counted the types that a tool writes from an API, with no mark in their text | 0.2.15 reads `linguist-generated`. There is no `exclude` of our own: GitHub reads that one too |
+| Issue 100 | `repokit size` listed `LICENSE`, and each review had to explain it | 0.2.15 knows those texts by their name. Any other file with no extension still counts: `PKGBUILD` and `bin/deploy` are code |
+| Issue 101 | "Sin `npm run seed`" in a README gave a missing command | 0.2.15 reads the words right before it |
+| Issue 102 | A private repo got the note of public ones about its own runners, and nothing said how to see the other 17 lines of a rule | 0.2.15 asks who sees the repo, and names `--json` |
+| Issue 103 | A doc that only `TASK_TODO.md` links was an orphan. The links of `docs/README.md` did count | 0.2.15 follows the links of a list of tasks to docs, and still no name in its text |
+| Issue 105 | `ok ci-hardening` read as "every action is pinned" in a repo with `actions/checkout` by a tag | The guide says that it leaves those out, and how to list them |
+| Issue 106 | A Convex module that only an e2e script calls, as `"module:function"`, was an orphan | 0.2.15 reads that form |
+| Issue 107 | A folder of backups went into `.gitignore` and its files stayed in git. The note did not say why it came back | 0.2.15 says it in the line of the file |
 | Issues 74, 78, 79, 80 | A review of the install, the update and the deletes, with no case in a real repo | 0.2.15: provenance in each release, https only, no tag from outside `main`, no write through a link. Left as it was: `janitor --apply` and its window of milliseconds, because git does not delete a branch that somebody has open, which is where a new commit would land |

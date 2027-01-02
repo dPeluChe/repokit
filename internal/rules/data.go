@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/dPeluChe/repokit/internal/gitx"
 	"github.com/dPeluChe/repokit/internal/secrets"
 	"github.com/dPeluChe/repokit/internal/tree"
 )
@@ -39,6 +41,15 @@ func DataFiles(root string, files []string, before func(string) string) (out []s
 			out = append(out, f+"  not here any more, but a commit has it")
 		case err == nil && info.Mode().IsRegular() && (named || dumpAt(filepath.Join(root, f))):
 			out = append(out, f+"  "+size(info.Size()))
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	ignored, _ := gitx.Files(root, "ls-files", "-c", "-i", "-z", "--exclude-standard")
+	for i, line := range out {
+		if f, _, _ := strings.Cut(line, "  "); slices.Contains(ignored, f) {
+			out[i] += "; .gitignore has it, but git still tracks it: `git rm --cached` takes it out"
 		}
 	}
 	return out
