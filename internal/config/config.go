@@ -47,6 +47,24 @@ type Allow struct {
 	Why   string `yaml:"why"`
 }
 
+// UnmarshalYAML says what is wrong in the words of the file: the decoder names types of Go.
+func (a *Allow) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: an allow entry has rule, files, until and why", n.Line)
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		key, value := n.Content[i], n.Content[i+1]
+		if !slices.Contains([]string{"rule", "files", "until", "why"}, key.Value) {
+			return fmt.Errorf("line %d: %q is not part of an allow entry: it has rule, files, until and why", key.Line, key.Value)
+		}
+		if value.Kind == yaml.SequenceNode || value.Kind == yaml.MappingNode {
+			return fmt.Errorf("line %d: %s of an allow entry is one text, not a list: for several files, \"src/{a,b}.ts\" or one entry each", key.Line, key.Value)
+		}
+	}
+	type plain Allow
+	return n.Decode((*plain)(a))
+}
+
 type Limits struct {
 	FileLines int `yaml:"file_lines,omitempty"`
 	// Enforce makes the gate fail for a file over the limit that the branch made longer

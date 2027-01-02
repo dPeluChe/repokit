@@ -80,8 +80,8 @@ for the ways that happens:
 | Kind | Example |
 |---|---|
 | `suppression` | `eslint-disable`, `@ts-ignore`, `# noqa`, `//nolint`, `#[allow(...)]` with no reason. With a reason on the same line it is listed for the reviewer and does not block |
-| `any` | `any` in TypeScript |
-| `test-skipped`, `test-deleted`, `assertions-lost` | `.skip`, a test file deleted or renamed so that nothing runs it, three or more assertions fewer in one |
+| `any` | The type `any` in TypeScript. In a file that declares or imports something called `any`, `key: any` is that value |
+| `test-skipped`, `test-deleted`, `assertions-lost` | `.skip`, a test file deleted or renamed so that nothing runs it, three or more assertions fewer in one. Assertions that move to another test do not count, nor one copy in each test of what goes to a file that they share, in a folder of tests |
 | `threshold` | Coverage or complexity, in any config; a `max` or a `limit` only in a file that configures checks, not in a `compose.yml`. Never the version of a dependency |
 | `rule-weakened`, `loosened` | A lint rule from `error` to `warn` or `off`; `strict: false` |
 | `gate-softened` | `continue-on-error: true`, `npm test \|\| true`, `--max-warnings 0` removed, hooks skipped in a script |

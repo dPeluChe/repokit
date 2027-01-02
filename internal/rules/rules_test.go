@@ -2,6 +2,8 @@ package rules
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -156,6 +158,7 @@ func TestMoved(t *testing.T) {
 	all := func(sign, file string) string { return diffOf(file, sign+one, sign+two, sign+three) }
 	left := all("-", "a_test.go")
 	gone := goneOf("a_test.go", "-func TestA(t *testing.T) {", "-"+one)
+	setup := func(file string) string { return diffOf(file, "-assert.ok(1)", "-assert.ok(2)", "-assert.ok(3)") }
 	each := goneOf("a.test.ts", "-test.each([[1], [2]])('adds', (n) => {", "-  expect(add(n)).toBe(n + 1)")
 	for name, c := range map[string]struct{ diff, want string }{
 		"to two files":             {left + diffOf("b_test.go", "+"+one, "+"+two) + diffOf("c_test.go", "+\t"+three), ""},
@@ -171,6 +174,9 @@ func TestMoved(t *testing.T) {
 		"gone with a skipped test": {goneOf("a_test.go", "-\tt.Skip(1)") + diffOf("b_test.go", "+\tt.Skip(1)"), "test-deleted a_test.go"},
 		"gone with two cases":      {each + diffOf("b.test.ts", "+  const n = 1", "+  expect(add(n)).toBe(n + 1)"), "test-deleted a.test.ts"},
 		"any and nolint":           {diffOf("b.ts", "+let x: any") + goneOf("a.ts", "-  let x: any") + diffOf("a.go", "-x() //nolint") + diffOf("b.go", "+x() //nolint"), ""},
+		"to what they share":       {setup("a.test.ts") + setup("b.test.ts") + diffOf("test/people.ts", "+assert.ok(1)", "+assert.ok(2)", "+assert.ok(3)"), ""},
+		"shared, and all the rest": {setup("a.test.ts") + setup("a.test.ts") + diffOf("test/people.ts", "+assert.ok(1)", "+assert.ok(2)", "+assert.ok(3)"), "assertions-lost a.test.ts"},
+		"to one file with tests":   {setup("a.test.ts") + setup("b.test.ts") + diffOf("test/people.ts", "+it('x', () => {", "+assert.ok(1)", "+assert.ok(2)", "+assert.ok(3)"), "assertions-lost b.test.ts"},
 		"a skipped test":           {diffOf("a_test.go", "-\tt.Skip(1)") + diffOf("b_test.go", "+\tt.Skip(1)"), ""},
 		"any, and one more":        {diffOf("a.ts", "-let x: any") + diffOf("b.ts", "+let x: any", "+let x: any"), "any b.ts"},
 		"any that a doc named":     {diffOf("a.md", "-let x: any") + diffOf("b.ts", "+let x: any"), "any b.ts"},
@@ -295,5 +301,23 @@ func TestRenamedOutOfTheSuite(t *testing.T) {
 	}
 	if got := kinds(move("src/a.test.ts", "tests/a.test.ts") + move("src/a.ts", "src/b.ts")); got != "" {
 		t.Errorf("moved: %q", got)
+	}
+}
+
+// An API described with schemas had one called `any`, and each use of it blocked the gate.
+func TestAnyOfTheFile(t *testing.T) {
+	root := t.TempDir()
+	lines := []string{"+  detail: any,", "+  payload: any", "+  any: () => schema,", "+  f: any()", "+  x: any) {", "+  const y: any = 1", "+  z(a as any, { b: any })"}
+	for head, want := range map[string]int{
+		"import {\n  str,\n  any,\n} from './schema'\n": 3,
+		"export const any: Schema = {}\n":               3,
+		"import type { Many } from 'x'\n":               6,
+	} {
+		if err := os.WriteFile(filepath.Join(root, "a.ts"), []byte(head), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := Weaker(root, "", nil, "HEAD", diffOf("a.ts", lines...)); len(got) != want {
+			t.Errorf("%q: %v", head, got)
+		}
 	}
 }

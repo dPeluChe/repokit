@@ -38,6 +38,8 @@ var (
 	limitPath = regexp.MustCompile(checkFile + `|pre-commit|gitlab-ci|circleci|buildkite|-pipelines|lefthook|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
 	docPath   = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
 	gatePath  = regexp.MustCompile(checkFile + `|\.ya?ml$|\.toml$`)
+	// a file with its tests by its name; any other in a folder of tests may be what they share
+	namedTest = regexp.MustCompile(`(^|/)__tests__/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|Tests?\.(swift|kt|java|cs)$`)
 	shPath    = regexp.MustCompile(`\.(sh|bash)$`)
 	tsPath    = regexp.MustCompile(`\.tsx?$`)
 
@@ -209,6 +211,9 @@ func (b *bar) added(s string) {
 	if b.test && assertion.MatchString(s) {
 		b.asserts.add(b.file, s, -1)
 	}
+	if start := testStart(b.file); start != nil && start.MatchString(s) {
+		b.asserts.tests[b.file] = true
+	}
 	if b.gate {
 		if k, v, higher := threshold(s); k != "" {
 			if was, ok := b.numbers[k]; ok && (higher && v < was || !higher && v > was) {
@@ -231,9 +236,12 @@ func (b *bar) added(s string) {
 type tally struct {
 	lines map[string]map[string]int
 	gone  map[string]bool // the deleted files
+	tests map[string]bool // the ones that got a test
 }
 
-func newTally() tally { return tally{map[string]map[string]int{}, map[string]bool{}} }
+func newTally() tally {
+	return tally{map[string]map[string]int{}, map[string]bool{}, map[string]bool{}}
+}
 
 func (t tally) add(file, line string, fewer int) {
 	line = strings.TrimSpace(line)
@@ -245,7 +253,7 @@ func (t tally) add(file, line string, fewer int) {
 
 // perFile leaves out the lines that only moved to another file: file-size asks for that split.
 // With fewer copies than losses, the files that are gone take them first and the one that lost most
-// takes them last: that is the one to name.
+// takes them last: that is the one to name. A copy that goes to what the tests share stands for one in each of them.
 func (t tally) perFile() map[string]int {
 	lost := t.sum()
 	for f := range t.gone {
@@ -254,7 +262,15 @@ func (t tally) perFile() map[string]int {
 	order := func(x, y string) int { return cmp.Or(cmp.Compare(lost[x], lost[y]), cmp.Compare(x, y)) }
 	for _, in := range t.lines {
 		files := slices.SortedFunc(maps.Keys(in), order)
+		shared := 0
+		for f, n := range in {
+			if n < 0 && testPath.MatchString(f) && !namedTest.MatchString(f) && !t.tests[f] {
+				shared -= n
+				in[f] = 0
+			}
+		}
 		for _, from := range files {
+			in[from] -= max(0, min(in[from], shared))
 			for _, to := range files {
 				if n := min(in[from], -in[to]); n > 0 {
 					in[from] -= n
@@ -384,6 +400,7 @@ func FewerTests(diff string) (gone int, where []string) {
 			starts.add(file, l.Text, 1)
 		case l.Sign == '+':
 			starts.add(file, l.Text, -1)
+			starts.tests[file] = true
 		}
 	}
 	for f, n := range starts.perFile() {

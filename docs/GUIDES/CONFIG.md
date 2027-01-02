@@ -26,7 +26,7 @@ ci:
   runners: [team-small]       # a new CI job on any other label is a note of `ci-hardening`
 allow:                        # exceptions to lowered-bar; they always end
   - rule: any
-    files: "src/legacy/**"
+    files: "src/legacy/**"    # one glob; for several, "src/{a,b}.ts" or an entry for each
     until: 2027-03-01
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here

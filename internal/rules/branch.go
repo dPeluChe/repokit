@@ -3,6 +3,9 @@ package rules
 import (
 	"cmp"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -50,7 +53,28 @@ func Weaker(root, version string, cfg *config.Config, fork, diff string) (found 
 	if !on {
 		return nil, false
 	}
-	return append(Bar(diff), ConfigWeakened(old, cfg)...), true
+	return append(notTypes(root, Bar(diff)), ConfigWeakened(old, cfg)...), true
+}
+
+var (
+	// a file that has something of its own called any: a schema, or any() of a library
+	ownAny  = regexp.MustCompile(`\b(?:const|let|var|function)\s+any\b|\bimport\s*\{[^}]*\bany\b[^}]*\}`)
+	anyUsed = regexp.MustCompile(`:\s*any\s*(?:[,}(]|$)`) // as the value of a key
+)
+
+// notTypes takes out the lines where `any` is that value and not the type.
+func notTypes(root string, found []Lowered) []Lowered {
+	own := map[string]bool{}
+	return slices.DeleteFunc(found, func(l Lowered) bool {
+		if l.Kind != "any" || anyType.MatchString(anyUsed.ReplaceAllString(l.Text, "")) {
+			return false
+		}
+		if _, seen := own[l.File]; !seen {
+			b, _ := os.ReadFile(filepath.Join(root, l.File))
+			own[l.File] = ownAny.Match(b)
+		}
+		return own[l.File]
+	})
 }
 
 // maxAllow is how long a new exception can last.
