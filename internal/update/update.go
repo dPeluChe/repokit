@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -32,7 +33,12 @@ const (
 // Background is the flag of an update nobody is looking at.
 const Background = "--background"
 
-var client = &http.Client{Timeout: 2 * time.Minute}
+var client = &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(to *http.Request, via []*http.Request) error {
+	if via[0].URL.Scheme == "https" && to.URL.Scheme != "https" || len(via) > 9 {
+		return errors.New("refused to follow " + to.URL.Redacted())
+	}
+	return nil
+}}
 
 // Latest is the version of the release marked latest: marking an older one rolls every
 // machine back.
@@ -70,7 +76,7 @@ func Apply(bin, version string) error {
 		return err
 	}
 	sum := sha256.Sum256(archive)
-	if !strings.Contains(string(sums), hex.EncodeToString(sum[:])+"  "+asset()) {
+	if !slices.Contains(strings.Split(string(sums), "\n"), hex.EncodeToString(sum[:])+"  "+asset()) {
 		return errors.New("the download does not match its checksum: nothing changed")
 	}
 	next, err := extract(archive)
