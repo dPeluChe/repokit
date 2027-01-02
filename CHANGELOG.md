@@ -7,6 +7,10 @@
 - `.ENV` counts as `.env`
 - The commit and the push name the lines added to `.gitleaksignore`, as the gate did, also the ones that a merge adds
 - The gate lists the `allow` entries that a branch adds, and blocks one for every file or for longer than a year: with it, a branch could exempt itself from `lowered-bar`
+- Each release carries a provenance signed by GitHub: `gh attestation verify <file> -R dPeluChe/repokit` says which workflow and commit made it. A tag that is not in `main` is not published
+- `install.sh` and `repokit update` only follow https, and a download cut short runs nothing. `update` compares the whole line of the checksum
+- `repokit init` does not write through a link named `.repokit.yml`, and `repokit skills` stops reading a `SKILL.md` at 1 MB
+- `repokit clean --machine` takes for a wrapper of flowkit only a hook that starts as one, and not any that names it
 
 ## 0.2.14 (2027-01-01)
 
