@@ -25,24 +25,63 @@ func changes(root, since string, env []string) (string, error) {
 	return gitx.RunWith(root, env, "", plain, "diff", "-U0", "--no-ext-diff", since)
 }
 
+// configAt is the config before a branch that changes it, or nil. One that we cannot read is empty: nobody can say
+// what it had off.
+func configAt(root, version, fork, diff string) *config.Config {
+	if !strings.Contains(diff, config.File) {
+		return nil
+	}
+	before, err := gitx.Run(root, "show", fork+":"+config.File)
+	if err != nil {
+		return nil
+	}
+	old, err := config.Parse([]byte(before), version)
+	if err != nil {
+		return &config.Config{}
+	}
+	return old
+}
+
 // Weaker finds what the diff since fork does to make a check pass without fixing the code. on is
 // false when the project has the rule off, and had it off at the fork: no change turns off its own review.
 func Weaker(root, version string, cfg *config.Config, fork, diff string) (found []Lowered, on bool) {
-	var old *config.Config
-	on = cfg.Enabled("lowered-bar")
-	if strings.Contains(diff, config.File) {
-		if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
-			old, err = config.Parse([]byte(before), version)
-			if err != nil {
-				old = &config.Config{} // nobody can say what one that we cannot read had off
-			}
-			on = on || old.Enabled("lowered-bar")
-		}
-	}
+	old := configAt(root, version, fork, diff)
+	on = cfg.Enabled("lowered-bar") || old != nil && old.Enabled("lowered-bar")
 	if !on {
 		return nil, false
 	}
 	return append(Bar(diff), ConfigWeakened(old, cfg)...), true
+}
+
+// maxAllow is how long a new exception can last.
+const maxAllow = 366 * 24 * time.Hour
+
+// NewAllows are the exceptions that the branch brings. blanket are the ones for every file or for longer than a
+// year: a branch must not go past its own review with one.
+func NewAllows(root, version string, cfg *config.Config, fork, diff string) (fresh, blanket []string) {
+	if cfg == nil || !strings.Contains(diff, config.File) {
+		return nil, nil
+	}
+	var had []config.Allow
+	if old := configAt(root, version, fork, diff); old != nil {
+		had = old.Allow
+	}
+	latest := time.Now().Add(maxAllow).Format(time.DateOnly)
+	for _, a := range cfg.Allow {
+		if slices.Contains(had, a) {
+			continue
+		}
+		text := fmt.Sprintf("%s in %s until %s: %s", a.Rule, a.Files, a.Until, a.Why)
+		switch {
+		case config.Match(a.Files, "any.file") && config.Match(a.Files, "any/folder/any.file"):
+			blanket = append(blanket, text+"  (every file: name the ones it is for)")
+		case a.Until > latest:
+			blanket = append(blanket, text+"  (more than a year)")
+		default:
+			fresh = append(fresh, text)
+		}
+	}
+	return fresh, blanket
 }
 
 // allowKinds are the names that an allow can use; lowered-bar is all of them.

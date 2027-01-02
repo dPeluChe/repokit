@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -26,9 +27,56 @@ const (
 
 var archive = regexp.MustCompile(`(?i)\.(zip|tar|tgz|gz|tbz2?|bz2|txz|xz|tzst|zst|7z|rar)$`)
 
-// IsArchive goes by the name. The scan opens all but 7z, whose reader takes all the memory with a broken
+// IsArchive goes by the name; see archiveName for the ones with another. The scan opens all but 7z, whose reader takes all the memory with a broken
 // one, and rar.
 func IsArchive(file string) bool { return archive.MatchString(file) }
+
+var (
+	// how each kind begins; a tar says it later
+	magic = map[string]string{"\x1f\x8b\x08": ".gz", "PK\x03\x04": ".zip", "\xfd7zXZ\x00": ".xz", "\x28\xb5\x2f\xfd": ".zst", "7z\xbc\xaf\x27\x1c": ".7z", "Rar!\x1a\x07": ".rar"}
+	bzip  = regexp.MustCompile(`^BZh[1-9]1AY&SY`) // the digit is how much it compressed
+	// documents and packages that are a zip inside: nobody puts a backup in one
+	document = regexp.MustCompile(`(?i)\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|od[tspg]|epub|pages|numbers|key|jar|war|aar|apk|aab|ipa|whl|nupkg|vsix|xpi|crx|sketch|fig)$`)
+)
+
+// archiveName is the name to open a file by: its own, or one with the ending that its first bytes ask for.
+// It is empty for what is no archive.
+func archiveName(file string, text []byte) string {
+	if IsArchive(file) {
+		return file
+	}
+	if document.MatchString(file) {
+		return ""
+	}
+	if bzip.Match(text) {
+		return file + ".bz2"
+	}
+	for start, ext := range magic {
+		if bytes.HasPrefix(text, []byte(start)) {
+			return file + ext
+		}
+	}
+	if len(text) >= 262 && string(text[257:262]) == "ustar" {
+		return file + ".tar"
+	}
+	return ""
+}
+
+// isText is false for a binary. git calls one any file with a zero byte, also a log or an export with one
+// lost in it.
+func isText(text []byte) bool {
+	text = text[:min(len(text), 8000)]
+	if !bytes.Contains(text, []byte{0}) {
+		return true
+	}
+	odd := 0
+	for _, c := range text {
+		if c < ' ' && !bytes.ContainsRune([]byte("\t\n\r\f\x1b"), rune(c)) {
+			odd++
+		}
+	}
+	return odd*50 < len(text)
+}
 
 var (
 	short = map[string]string{".tgz": ".gz", ".tbz": ".bz2", ".tbz2": ".bz2", ".txz": ".xz", ".tzst": ".zst"}
@@ -53,9 +101,9 @@ type walk struct {
 }
 
 // archive says why it could not read all of one, or nothing.
-func (w *walk) archive(f binary, content []byte) (why string) {
+func (w *walk) archive(f binary, name string, content []byte) (why string) {
 	w.file, w.skipped = f, false
-	err := w.read(bytes.NewReader(content), f.path, f.path, 0)
+	err := w.read(bytes.NewReader(content), name, f.path, 0)
 	switch {
 	case errors.Is(err, errFull):
 		return "was not read to the end, there is too much inside"
@@ -77,7 +125,7 @@ func (w *walk) read(r io.Reader, name, shown string, depth int) (err error) {
 			err = errBroken
 		}
 	}()
-	ext := path.Ext(name)
+	whole, ext := name, path.Ext(name)
 	name = strings.TrimSuffix(name, ext)
 	ext = strings.ToLower(ext)
 	if long := short[ext]; long != "" {
@@ -94,7 +142,12 @@ func (w *walk) read(r io.Reader, name, shown string, depth int) (err error) {
 	kind := packed[ext]
 	switch {
 	case kind == nil && !IsArchive(ext):
-		return w.leaf(r, shown)
+		in := bufio.NewReader(r)
+		start, _ := in.Peek(262)
+		if name := archiveName(whole, start); name != "" && depth < maxDepth {
+			return w.read(in, name, shown, depth+1)
+		}
+		return w.leaf(in, shown)
 	case kind == nil || depth == maxDepth:
 		return errKind
 	}
@@ -143,8 +196,8 @@ func (w *walk) leaf(r io.Reader, shown string) error {
 	for line, kept, first := 1, 0, true; ; first = false {
 		n, err := io.ReadFull(r, w.piece[kept:])
 		text := w.piece[:kept+n]
-		if first && bytes.Contains(text[:min(len(text), 8000)], []byte{0}) {
-			return nil // no text, as git sees it
+		if first && !isText(text) {
+			return nil
 		}
 		if w.text -= n; w.text < 0 {
 			return errFull

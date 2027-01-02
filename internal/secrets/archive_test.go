@@ -96,7 +96,7 @@ func TestArchive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var got []string
 			w := walk{text: 1 << 20, flow: 1 << 20, scan: func(f sources.Fragment) { got = append(got, strings.TrimPrefix(f.FilePath, name)) }}
-			if why := w.archive(binary{path: name}, []byte(c.content)); why != c.why || !slices.Equal(got, c.want) {
+			if why := w.archive(binary{path: name}, name, []byte(c.content)); why != c.why || !slices.Equal(got, c.want) {
 				t.Errorf("got %q %q, want %q %q", got, why, c.want, c.why)
 			}
 		})
@@ -117,7 +117,7 @@ func TestArchiveHasLimits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := walk{text: 8000, flow: 9000, scan: func(sources.Fragment) {}}
 			for i, want := range c[1:] {
-				if why := w.archive(binary{path: name}, []byte(c[0])); why != want {
+				if why := w.archive(binary{path: name}, name, []byte(c[0])); why != want {
 					t.Errorf("%d: got %q, want %q", i, why, want)
 				}
 			}
@@ -128,7 +128,7 @@ func TestArchiveHasLimits(t *testing.T) {
 // An archive reader that panics must not stop a commit.
 func TestArchiveThatPanics(t *testing.T) {
 	w := walk{text: 1 << 20, flow: 1 << 20, scan: func(sources.Fragment) { panic("no") }}
-	if why := w.archive(binary{path: "a.zip"}, []byte(zipOf(t, 0, inner{"a", "x"}))); why != "has files that could not be read" {
+	if why := w.archive(binary{path: "a.zip"}, "", []byte(zipOf(t, 0, inner{"a", "x"}))); why != "has files that could not be read" {
 		t.Error(why)
 	}
 }
@@ -157,5 +157,37 @@ func TestPiecesOverlap(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestArchiveName(t *testing.T) {
+	a := inner{"a.txt", "x"}
+	for file, c := range map[string]struct{ content, want string }{
+		"notes.dat":   {gzOf(t, "x"), "notes.dat.gz"},
+		"backup":      {zipOf(t, 0, a), "backup.zip"},
+		"old":         {tarOf(t, a), "old.tar"},
+		"x.bin":       {"7z\xBC\xAF\x27\x1C", "x.bin.7z"},
+		"a.zip":       {"no zip", "a.zip"},
+		"fast":        {"BZh11AY&SY", "fast.bz2"},
+		"best":        {"BZh91AY&SY", "best.bz2"},
+		"Report.DOCX": {zipOf(t, 0, a), ""},
+		"BZh.txt":     {"BZh", ""},
+		"empty":       {"", ""},
+	} {
+		if got := archiveName(file, []byte(c.content)); got != c.want {
+			t.Errorf("%s: %q", file, got)
+		}
+	}
+}
+
+func TestIsText(t *testing.T) {
+	log := strings.Repeat("a line of a log\n", 20)
+	for text, want := range map[string]bool{
+		"": true, "ñ\n": true, log + "\x00" + log: true,
+		"\x00": false, "a\x00b\x00": false, "SQLite format 3\x00" + strings.Repeat("\x00", 90) + log: false,
+	} {
+		if isText([]byte(text)) != want {
+			t.Errorf("%q", text)
+		}
 	}
 }
