@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.14 (2027-01-01)
+
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing
 - `repokit janitor` knows that the work of a branch is in the main branch when a commit there has the same files, also without a pull request or without GitHub. `--apply` deletes those too, and writes the line that brings each one back. A branch with a file back as it was before stays for you to decide, with the name of the file
 - `repokit janitor` lists the folders in `.claude/worktrees` that git no longer knows, with their size. One of them made `repokit janitor --repos` fail for the whole workspace
@@ -10,6 +12,8 @@
 - `janitor --repos` and `repos` see a repo whose folder is named `dist`, `build` or `target`, and say how many folders down they look. `janitor --repos` also takes a folder of worktrees whose clone is somewhere else or is bare
 - When a push stops because nobody approved the commands, it says which file to read, and the exact command with its folder
 - `repokit doctor --lint` says when `typecheck` reads the files that no lint sees, and then it does not suggest another name for it. It also names a kind of file that is only in `public/`, which it does not try
+- The guard reads more ways to write a command: a variable set by `export` after another one, `${ command;}`, and a heredoc that never ends. A dangerous command in one of those got past it
+- 8 libraries are up to date
 
 ## 0.2.13 (2027-01-01)
 
