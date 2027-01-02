@@ -49,13 +49,16 @@ is read too. It reads no other binary file and no text in UTF-16, and gives no n
 
 ## Files full of hashes
 
-In the files below, the scan looks only for keys with a shape of their own, such as `ghp_...` or a private key. It leaves out the rules that go by a word like
+In the files below, the scan looks only for keys with a shape of their own, such as `ghp_...`, `tfp_...` or a private key. It leaves out the rules that go by a word like
 `token` next to a long text, because there a hash looks the same:
 
 - lockfiles of npm, pnpm, yarn, Deno, pip, Poetry, Cargo and Gradle, `go.mod` and `go.sum`
 - `.svg` and the other image and font formats
 - `node_modules/`, `bower_components/`, `vendor/` of Go and Ruby, the packages of a Python environment
 - copies of jQuery, Bootstrap, Angular, Plotly and Swagger UI, `gradlew` and `mvnw`
+
+`.envrc` is not one of the `env-files`, because most only load a tool and the team shares them. The scan reads it, but a password
+in it that looks like a common word goes in: keep those in a `.env` that it loads.
 
 It does not read a `gitleaks.toml`, which lists examples of what to let through.
 

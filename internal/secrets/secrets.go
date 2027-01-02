@@ -221,8 +221,25 @@ var builtin = sync.OnceValues(func() (config.Config, error) {
 // looks like a secret, and a real one can be there too: see likely.
 var hashes []*regexp.Regexp
 
-// guess is how the rules of gitleaks begin that go by a word next to any long text.
-const guess = `[\w.-]{0,50}?`
+// guess is how the rules of gitleaks begin that go by a word next to a text, and value is where that text is.
+const (
+	guess = `[\w.-]{0,50}?`
+	value = `[\x60'"\s=]{0,5}(`
+)
+
+// shape is a value that begins with something of its own, `tfp_` or the digits and `:A` of Telegram. The others are any letters, as in a hash.
+var (
+	shape = regexp.MustCompile(`^(\(?\w|\[0-9\]\{5,16\}:)`)
+	// a mark that a rule does not ask for (Sonar), or that comes last (Mailchimp)
+	marked = regexp.MustCompile(`^sq[upa]_|-us\d\d$`)
+)
+
+// guessed is true for what a rule found only by the word next to it.
+func guessed(rule string, f report.Finding) bool {
+	_, after, _ := strings.Cut(rule, value)
+	return strings.Contains(rule, guess) && !shape.MatchString(after) && !marked.MatchString(f.Secret) &&
+		!strings.HasPrefix(f.Match, f.Secret) // some rules have another way in, with no word
+}
 
 // likely drops what a rule only guesses in a file full of hashes. A key with a shape of its own counts anywhere.
 func likely(cfg config.Config, found []report.Finding) []report.Finding {
@@ -231,7 +248,7 @@ func likely(cfg config.Config, found []report.Finding) []report.Finding {
 			return true
 		}
 		r := cfg.Rules[f.RuleID].Regex
-		return r != nil && strings.Contains(r.String(), guess) &&
+		return r != nil && guessed(r.String(), f) &&
 			slices.ContainsFunc(hashes, func(p *regexp.Regexp) bool { return p.MatchString(f.File) })
 	})
 }

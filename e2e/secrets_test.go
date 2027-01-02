@@ -420,3 +420,19 @@ func TestAPushSaysWhatIsIgnored(t *testing.T) {
 	b.commit("b.txt", "x", "x")
 	b.silent(b.must("git", "push"), "gitleaksignore")
 }
+
+func TestAMergeSaysWhatItIgnores(t *testing.T) {
+	b := sandbox(t)
+	b.remote()
+	b.must("git", "switch", "-qc", "side")
+	b.commit(".gitleaksignore", "side.ts:generic-api-key:1\n", "x")
+	b.must("git", "switch", "-qc", "feat", "main")
+	b.commit("b.txt", "x", "x")
+	b.must("git", "merge", "--no-commit", "--no-ff", "side")
+	b.write(".gitleaksignore", "side.ts:generic-api-key:1\nown.ts:generic-api-key:2\n")
+	b.must("git", "add", ".")
+	out := b.must("git", "commit", "-m", "x")
+	b.says(out, "note secrets  this commit adds", "own.ts:generic-api-key:2")
+	b.silent(out, "side.ts")
+	b.says(b.must("git", "push", "-u", "origin", "feat"), "own.ts:generic-api-key:2", "side.ts:generic-api-key:1")
+}

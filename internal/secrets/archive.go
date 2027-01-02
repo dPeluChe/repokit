@@ -33,7 +33,8 @@ func IsArchive(file string) bool { return archive.MatchString(file) }
 
 var (
 	// how each kind begins; a tar says it later
-	magic = map[string]string{"\x1f\x8b\x08": ".gz", "PK\x03\x04": ".zip", "BZh9": ".bz2", "\xfd7zXZ\x00": ".xz", "\x28\xb5\x2f\xfd": ".zst", "7z\xbc\xaf\x27\x1c": ".7z", "Rar!\x1a\x07": ".rar"}
+	magic = map[string]string{"\x1f\x8b\x08": ".gz", "PK\x03\x04": ".zip", "\xfd7zXZ\x00": ".xz", "\x28\xb5\x2f\xfd": ".zst", "7z\xbc\xaf\x27\x1c": ".7z", "Rar!\x1a\x07": ".rar"}
+	bzip  = regexp.MustCompile(`^BZh[1-9]1AY&SY`) // the digit is how much it compressed
 	// documents and packages that are a zip inside: nobody puts a backup in one
 	document = regexp.MustCompile(`(?i)\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|od[tspg]|epub|pages|numbers|key|jar|war|aar|apk|aab|ipa|whl|nupkg|vsix|xpi|crx|sketch|fig)$`)
 )
@@ -46,6 +47,9 @@ func archiveName(file string, text []byte) string {
 	}
 	if document.MatchString(file) {
 		return ""
+	}
+	if bzip.Match(text) {
+		return file + ".bz2"
 	}
 	for start, ext := range magic {
 		if bytes.HasPrefix(text, []byte(start)) {

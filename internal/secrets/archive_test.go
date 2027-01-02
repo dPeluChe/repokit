@@ -168,6 +168,8 @@ func TestArchiveName(t *testing.T) {
 		"old":         {tarOf(t, a), "old.tar"},
 		"x.bin":       {"7z\xBC\xAF\x27\x1C", "x.bin.7z"},
 		"a.zip":       {"no zip", "a.zip"},
+		"fast":        {"BZh11AY&SY", "fast.bz2"},
+		"best":        {"BZh91AY&SY", "best.bz2"},
 		"Report.DOCX": {zipOf(t, 0, a), ""},
 		"BZh.txt":     {"BZh", ""},
 		"empty":       {"", ""},

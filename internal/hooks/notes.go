@@ -17,13 +17,13 @@ import (
 
 // commitNotes never block and never fail a commit.
 func (h Hook) commitNotes(cfg *config.Config, files []string) {
-	if len(files) == 0 || h.quiet(cfg) {
-		return
-	}
 	if slices.Contains(files, ignoreFile) {
 		if diff, err := rules.StagedDiff(h.Root); err == nil {
-			h.ignored("this commit", diff)
+			h.ignored("this commit", diff, gitx.MergeHeads(h.Root)...)
 		}
+	}
+	if len(files) == 0 || h.quiet(cfg) {
+		return
 	}
 	if cfg.Enabled("default-branch") {
 		h.defaultBranch()
@@ -54,9 +54,15 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 
 const ignoreFile = ".gitleaksignore"
 
-// ignored names what the secret scan will not say again, so that it does not go in unseen.
-func (h Hook) ignored(who, diff string) {
-	if lines := rules.NewlyIgnored(diff); len(lines) > 0 {
+// ignored names what the secret scan will not say again, so that it does not go in unseen. What the merged
+// commits already had was said when it went in.
+func (h Hook) ignored(who, diff string, merged ...string) {
+	lines := rules.NewlyIgnored(diff)
+	for _, sha := range merged {
+		had, _ := gitx.Run(h.Root, "show", sha+":"+ignoreFile) // a side without the file had no lines
+		lines = slices.DeleteFunc(lines, func(l string) bool { return slices.Contains(strings.Split(had, "\n"), l) })
+	}
+	if len(lines) > 0 {
 		h.note("secrets", who+" adds these lines to "+ignoreFile+": check that none is a real secret", lines)
 	}
 }
@@ -98,14 +104,14 @@ func pick(files []string, re *regexp.Regexp) (out []string) {
 }
 
 func (h Hook) pushNotes(cfg *config.Config, commits gitx.Commits, files []string) {
-	if h.quiet(cfg) {
-		return
-	}
 	if slices.Contains(files, ignoreFile) {
-		args := slices.Concat([]string{"log", "-p", "-U0", "--no-ext-diff", "--format="}, commits.Args, []string{"--", ignoreFile})
+		args := slices.Concat([]string{"log", "-p", "-U0", "--remerge-diff", "--no-ext-diff", "--format="}, commits.Args, []string{"--", ignoreFile})
 		if diff, err := gitx.RunWith(h.Root, nil, commits.Stdin, args...); err == nil {
 			h.ignored("this push", diff)
 		}
+	}
+	if h.quiet(cfg) {
+		return
 	}
 	if cfg == nil && len(pick(files, codeFile)) > 0 && h.firstToday("no-config") {
 		h.note("checks", "no lint or test ran: this repo has no "+config.File+". `repokit prompt` explains how to write it", nil)
