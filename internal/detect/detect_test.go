@@ -135,6 +135,38 @@ func TestHeavy(t *testing.T) {
 	}
 }
 
+// npm takes its flags from anywhere before a `--`; the others give the script what comes after its name.
+func TestScriptOfAnotherFolder(t *testing.T) {
+	root := t.TempDir()
+	for f, text := range map[string]string{
+		"package.json":     `{"scripts": {"build": "echo root", "app": "xcodebuild build"}}`,
+		"web/package.json": `{"scripts": {"build": "xcodebuild build", "app": "echo web"}}`,
+	} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o700), os.WriteFile(filepath.Join(root, f), []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for cmd, want := range map[string]bool{
+		"npm run build -w web": true, "npm run build --workspace web": true, "npm run build --workspace=web": true, "npm -w web run build": true,
+		"npm run build -C web": true, "npm run build --prefix web": true, "npm run build -- --prefix web": false, "npm run app -w web": false,
+		"npm run app -w @x/web": false, "npm run app -w web -w api": false, "npm run app --workspaces": false, "npm run app -- -w web": true,
+		"yarn run build --prefix web": false, "yarn run app --prefix web": true, "yarn --cwd web build": true, "yarn app --cwd web": true,
+		"pnpm -C web build": true, "pnpm run app -C web": true, "pnpm --filter web app": false, "pnpm app --filter web": true,
+		"bun --cwd web run build": true, "bun run app --cwd web": true, "bun run --filter web app": false,
+	} {
+		if Heavy(root, cmd) != want {
+			t.Errorf("%q: %v", cmd, !want)
+		}
+	}
+	for cmd, want := range map[string]bool{
+		"npm run build -w web": true, "npm run build --prefix web": true, "yarn build --cwd web": false, "yarn --cwd web build": true, "npm --prefix web ci": true, "npm run build": false,
+	} {
+		if delegates(root, cmd, []string{"web"}) != want {
+			t.Errorf("delegates %q: %v", cmd, !want)
+		}
+	}
+}
+
 func TestReaches(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte("says:\n\techo web looks fine\nall:\n\tfor d in web api; do (cd $$d && x); done\n"), 0o600); err != nil {
