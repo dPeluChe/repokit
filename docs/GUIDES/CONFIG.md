@@ -70,7 +70,8 @@ they can break or save a check.
 
 ## Checks at the same time
 
-The checks run one after another. The ones in `parallel` start together, before the others, and each one prints
+The name of a check is one line with no control characters, and does not begin with `-`: repokit puts it in commands
+for you to copy. The checks run one after another. The ones in `parallel` start together, before the others, and each one prints
 its result in the order of `checks`. List only checks that do not write the same folder: two that build into
 `.next/` or `dist/` break each other in a way that looks like a bug of the project. Compare the time with and without
 it: checks that already use every core gain little. A `heavy` one still waits for its turn. The key is new in 0.2.7: write

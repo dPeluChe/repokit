@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `file-size` and `repokit size` leave out generated files by their name (`*.gen.ts`, `*.pb.go`, `*.g.dart`) and by what their first lines say, such as `This file was automatically generated`
+- `repokit run`, `repokit gate` and `repokit doctor --lint` do not run the commands of a clone that nobody approved: they show them and stop, and `--yes` runs them that time. Reviewing the branch of somebody else ran their code. CI works as before
+- The secret scan also reads lockfiles, `go.sum`, `.svg` and `node_modules`, which gitleaks skips, for keys with a shape of their own. It gave no false alarm in 13,697 of those files, from 534 repos
+- It opens an archive by its first bytes too, as a `notes.dat` that is a gzip, and reads a text that has a stray zero byte
+- `.ENV` counts as `.env`
+- The commit and the push name the lines added to `.gitleaksignore`, as the gate did, also the ones that a merge adds
+- The gate lists the `allow` entries that a branch adds, and blocks one for every file or for longer than a year: with it, a branch could exempt itself from `lowered-bar`
 - `repokit turn -- <command>` runs any command when no other heavy one is running on this machine, in line with the checks that have `heavy: true`: a build by hand, in a Makefile or in a script. It keeps the output and the exit code, and the guard reads the command inside
 - A `heavy` check also waits for its turn in a self-hosted runner of GitHub Actions: it shares the machine with other builds. In the other CI nobody waits, as before
 - The guard reads the command that `taskpolicy` launches

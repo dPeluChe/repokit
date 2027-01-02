@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,6 +68,7 @@ type box struct {
 	t         *testing.T
 	home, dir string
 	env       []string
+	asks      bool // leave out the --yes of the commands that run what the repo says
 }
 
 // sandbox is an empty repo with the hooks installed in a throwaway global config.
@@ -107,6 +109,9 @@ func sandbox2(b *box, name string) *box {
 
 func (b *box) run(name string, args ...string) (string, error) {
 	b.t.Helper()
+	if name == "repokit" && !b.asks && (args[0] == "run" || args[0] == "gate" || args[0] == "doctor" && len(args) > 1) {
+		args = append(slices.Clone(args), "--yes")
+	}
 	cmd := exec.Command(name, args...)
 	if name == "repokit" {
 		cmd = exec.Command(filepath.Join(binDir, name), args...)
