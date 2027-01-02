@@ -22,14 +22,18 @@ The format. Everything is optional, and an unknown key is an error:
     test:
       run: npm test
       when: src/**           # on commit and push, only if one of these files changed
+    build:
+      run: make build
+      heavy: true            # it compiles: one at a time on this machine, in any repo or session
   commit: [lint]             # keep it to a few seconds
   push: [lint]               # without this line: the checks named lint and typecheck
   limits: {file_lines: 500}
   off: [docs]                # rules to leave out
   keep: [public/press/**]    # files something outside the repo loads, for ` + "`repokit orphans`" + `
-  min_version: 0.2.0         # needed with ` + "`keep`" + `
+  min_version: 0.2.6         # needed with ` + "`heavy`" + ` and ` + "`keep`" + `
 Tests and builds usually stay out of commit and push: ` + "`repokit gate`" + ` runs every check
-before a PR.
+before a PR. A build started by hand, or by a Makefile, waits in the same line with
+` + "`repokit turn -- <command>`" + `.
 `
 
 const limits = `
@@ -128,8 +132,12 @@ func prompt(root string) error {
 
 // unlisted are the projects in folders that no check mentions.
 func unlisted(root string, cfg *config.Config) []string {
+	all := ""
+	for _, c := range cfg.Checks {
+		all += detect.Reach(root, c.Cmd) + "\n"
+	}
 	return slices.DeleteFunc(detect.Projects(root), func(dir string) bool {
-		return detect.Member(root, dir) || slices.ContainsFunc(cfg.Checks, func(c config.Check) bool { return strings.Contains(c.Cmd, dir) })
+		return detect.Member(root, dir) || strings.Contains(all, dir)
 	})
 }
 

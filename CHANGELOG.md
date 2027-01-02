@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `repokit init`, `clean` and `prompt` mark with `heavy: true` the commands that compile, also behind a target of a Makefile or a script of `package.json`, and leave them out of `push`. `repokit status` names the ones that are not marked
+- They read the targets `lint`, `l10n`, `typecheck`, `test` and `build` of a Makefile: an app of Xcode had no command that repokit knew
+- Two lines of a `ship config` with the same command give one check, not two
+
 ## 0.2.14 (2027-01-01)
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing

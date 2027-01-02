@@ -49,10 +49,13 @@ func Checks(root string) (checks []config.Check, source string) {
 			from = append(from, dir+" ("+stack+")")
 		}
 	}
-	if len(checks) == 0 {
-		return build(root)
+	if len(checks) > 0 {
+		return checks, strings.Join(from, ", ")
 	}
-	return checks, strings.Join(from, ", ")
+	if checks = makeTargets(root, true); len(checks) > 0 {
+		return checks, "make"
+	}
+	return build(root)
 }
 
 // build is the only proof a site without lint, types or tests has.
@@ -110,14 +113,19 @@ func stacks(root string) (checks []config.Check, source string) {
 	all := []struct {
 		name string
 		find func(string) []config.Check
-	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}, {"shell", shell}}
+	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}, {"make", nil}, {"shell", shell}}
 	var from []string
 	taken := map[string]bool{}
 	for _, s := range all {
 		if s.name == "shell" && len(checks) > 0 {
 			continue
 		}
-		found := s.find(root)
+		var found []config.Check
+		if s.name == "make" { // only what nobody else gave, and its build when it is the only one that knows
+			found = slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool { return taken[c.Name] || c.Name == "build" && len(checks) > 0 })
+		} else {
+			found = s.find(root)
+		}
 		if len(found) > 0 {
 			from = append(from, s.name)
 		}

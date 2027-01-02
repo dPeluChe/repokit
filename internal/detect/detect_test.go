@@ -1,8 +1,13 @@
 package detect
 
 import (
+	"errors"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +41,64 @@ func TestNode(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestMakefile(t *testing.T) {
+	const ios = "XB := xcodebuild -scheme App \\\n  -quiet\nBUILD ?= $(XB)\n.PHONY: build\nbuild: generate ## the app\n\t$(BUILD) build\ngenerate:\n\txcodegen\nlint: ## strict\n\txcrun swift-format lint\nl10n: ; python3 x.py\ntest: test-app\ntest-app: generate\n\t$(call FREE) $(XB) test\n"
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"an app of Xcode":                      {map[string]string{"Makefile": ios}, "lint: make lint l10n: make l10n test: make test* build: make build*"},
+		"it fills what the language does not":  {map[string]string{"Makefile": ios, "Package.swift": ""}, "typecheck: swift build* test: swift test* lint: make lint l10n: make l10n"},
+		"the language first":                   {map[string]string{"Makefile": "lint:\n\tx\nbuild:\n\tx\n", "go.mod": ""}, "lint: go vet ./... test: go test ./..."},
+		"no lint, and a project in a folder":   {map[string]string{"Makefile": "test:\n\tdocker compose -f x.yml build\n", "web/package.json": `{"scripts": {"lint": "x"}}`}, "lint-web: cd web && npm run lint"},
+		"no lint, and nothing else":            {map[string]string{"Makefile": "test:\n\tdocker compose -f x.yml build\n"}, "test: make test*"},
+		"a variable and a pattern are no rule": {map[string]string{"Makefile": "lint := x\ntest ::= y\n%.o: %.c\n\tcc\n"}, ""},
+	} {
+		root := t.TempDir()
+		for _, f := range slices.Sorted(maps.Keys(c.files)) {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o700), os.WriteFile(filepath.Join(root, f), []byte(c.files[f]), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+		var got []string
+		checks, _ := Checks(root)
+		for _, k := range checks {
+			if Heavy(root, k.Cmd) {
+				k.Cmd += "*"
+			}
+			got = append(got, k.Name+": "+k.Cmd)
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s: %q, want %q", name, s, c.want)
+		}
+	}
+}
+
+func TestHeavy(t *testing.T) {
+	root := t.TempDir()
+	for f, text := range map[string]string{
+		"package.json": `{"scripts": {"build": "npm run native && vite build", "native": "cd native && cargo build --release", "lint": "eslint .", "loop": "npm run loop"}}`,
+		"Makefile":     "app:\n\t@./gradlew assemble\nturn:\n\trepokit turn -- xcodebuild build\nself: self\n\tmake self\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for cmd, want := range map[string]bool{
+		"npm run build": true, "make app": true, "make": true, "make -j4 V=1 app": true, "cd native && make -C .. app": true, "cargo +nightly test": true,
+		"docker buildx build .": true, "docker build -t x .": true, "scripts/throttle.sh xcodebuild": true,
+		"cargo clippy --all-targets": false, "npm run lint": false, "npm run loop": false, "make self": false, "make turn": false, "make nothing": false,
+		"cargo fmt --check": false, "docker compose up -d": false, "swift-format lint": false, "go test ./...": false, "cat docs/xcodebuild.md": false,
+	} {
+		if Heavy(root, cmd) != want {
+			t.Errorf("%q: %v", cmd, !want)
 		}
 	}
 }

@@ -97,6 +97,7 @@ type checkStatus struct {
 	When    string `json:"when,omitempty"`
 	Commit  bool   `json:"commit"`
 	Push    bool   `json:"push"`
+	Heavy   bool   `json:"heavy"`
 }
 
 func statusData(root string) (statusJSON, error) {
@@ -111,7 +112,7 @@ func statusData(root string) (statusJSON, error) {
 	s.commit, s.push = cfg.Commit, cfg.Push
 	s.Trusted = len(cfg.Commit)+len(cfg.Push) == 0 || hooks.Trusted(root, cfg)
 	for _, c := range cfg.Checks {
-		s.Checks = append(s.Checks, checkStatus{c.Name, c.Cmd, c.When, slices.Contains(cfg.Commit, c.Name), slices.Contains(cfg.Push, c.Name)})
+		s.Checks = append(s.Checks, checkStatus{c.Name, c.Cmd, c.When, slices.Contains(cfg.Commit, c.Name), slices.Contains(cfg.Push, c.Name), c.Heavy})
 	}
 	return s, nil
 }
@@ -147,10 +148,24 @@ func status(root string, asJSON bool) error {
 	if len(s.Off) > 0 {
 		fmt.Printf("off      %s\n", list(s.Off))
 	}
+	sayHeavy(root, s.Checks)
 	if !s.Trusted {
 		fmt.Println("trust    NO: nobody approved the commands, so " + hooks.Untrusted + ". Read them, then `repokit trust`")
 	}
 	return nil
+}
+
+// sayHeavy names the checks that build with every core and do not wait for their turn.
+func sayHeavy(root string, checks []checkStatus) {
+	var names []string
+	for _, c := range checks {
+		if !c.Heavy && detect.Heavy(root, c.Command) {
+			names = append(names, c.Name)
+		}
+	}
+	if len(names) > 0 {
+		fmt.Printf("heavy    %s: it compiles and does not wait for its turn on this machine. Add `heavy: true`, with `min_version: 0.2.6`\n", list(names))
+	}
 }
 
 func list(names []string) string {

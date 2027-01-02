@@ -35,7 +35,11 @@ func Propose(root string) (cfg *config.Config, source string) {
 		cfg.Checks, source = detect.Checks(root)
 	}
 	cfg.Push = []string{}
-	for _, c := range cfg.Checks {
+	for i, c := range cfg.Checks {
+		if detect.Heavy(root, c.Cmd) { // a push must not wait for the build of another repo: the gate runs it
+			cfg.Checks[i].Heavy, cfg.MinVersion = true, "0.2.6"
+			continue
+		}
 		if strings.HasPrefix(c.Name, "lint") || strings.HasPrefix(c.Name, "typecheck") {
 			cfg.Push = append(cfg.Push, c.Name)
 		}
@@ -117,7 +121,7 @@ func fromPreship(cfg *config.Config, doc string) bool {
 		}
 	}
 	add := func(name, cmd, when string) {
-		if notACommand.MatchString(cmd) {
+		if notACommand.MatchString(cmd) || slices.ContainsFunc(cfg.Checks, func(c config.Check) bool { return c.Cmd == cmd && c.When == when }) {
 			return
 		}
 		for base, i := name, 2; slices.ContainsFunc(cfg.Checks, func(c config.Check) bool { return c.Name == name }); i++ {

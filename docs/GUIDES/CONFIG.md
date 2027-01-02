@@ -76,6 +76,10 @@ went from 44 to 172 seconds. A check with `heavy: true` waits while another heav
 the machine, in any repo or session, and says which one it waits for. The turn ends when repokit does, also when
 somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
 
+`repokit init` marks the commands that compile (`cargo`, `swift`, `xcodebuild`, `gradle`, `docker build`), also behind a
+target of a Makefile or a script of `package.json`, and leaves them out of `push`. `repokit status` names the ones that are
+not marked. A linter is not one of them: it runs on push, and there nobody should wait for the build of another repo.
+
 ## A root with several projects
 
 When the root has no project, `repokit init` looks in the folders: each one gets its own checks, such
