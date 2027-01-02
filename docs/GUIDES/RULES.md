@@ -66,7 +66,8 @@ A secret is not the only thing a backup can hold, and no rule can tell the data 
 So `data-files` names each new archive, database file (`.sqlite`, `.db`, `.rdb`, `.dump`), `.sql` that
 `pg_dump` or `mysqldump` wrote with rows, and data file in a folder called `backups`, `dumps` or
 `respaldos`. It leaves out tests, fixtures and `vendor/`. The gate looks at each commit of the branch, so it also
-names one that a later commit takes out. `repokit orphans` lists the ones that git already has.
+names one that a later commit takes out. A rule in `.gitignore` does not take out a file that git already has, and the line
+of that file says so. `repokit orphans` lists the ones that git already has.
 
 Taking one out of the branch is not enough when it had real data: it stays in the history, and GitHub keeps the
 commits of a pull request even after a force push. Ask GitHub Support to remove them.
@@ -128,7 +129,8 @@ Things in `.github/workflows/` that a branch can add without anybody seeing them
 
 - **An action of a third party by a tag or a branch**, as in `someone/deploy@v2`. Whoever controls that repo can move the
   name to other code, and it runs with the secrets of the job. Use the commit, and say the version in a comment: `someone/deploy@<sha> # v2`.
-  The ones of `actions/`, `github/` and the owner of this repo are left out.
+  The ones of `actions/`, `github/` and the owner of this repo are left out, so an `ok` here does not say that they are
+  pinned. If your team pins those too, check it by hand: `grep -rnE 'uses: (actions|github)/' .github | grep -vE '@[0-9a-f]{40}'`.
 - **A new job with no `permissions:`**, in it or in the workflow. Its token can do what the setting of the repo says, which can
   be to write. Start with `contents: read`.
 - **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one, so a private

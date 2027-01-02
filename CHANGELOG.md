@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `repokit orphans`: a function of Convex called by its name, `"module:function"`, uses the file
+- `data-files` says when `.gitignore` already has the file and git still tracks it
 - `file-size` and `repokit size` leave out `LICENSE` and other text with no extension. A `Makefile` and a script with `#!` still count
 - `repokit docs` does not look for a command that the text denies, as in "Sin `npm run seed`" or "do not run `make x`"
 - `ci-hardening` gives no note about pull requests on your own machine in a private repo, and says when it could not tell

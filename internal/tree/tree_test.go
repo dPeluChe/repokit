@@ -121,6 +121,14 @@ func TestOrphans(t *testing.T) {
 			},
 			want: map[string]Why{"src/real.rs": NotCode, "src/said.rs": NotCode, "src/helper.rs": NotCode},
 		},
+		"convex by name": {
+			files: map[string]string{
+				"package.json": `{"main":"bin/run.mjs"}`, "bin/run.mjs": "await client.mutation(\"seed:start\", {}); call('admin/tools:wipe'); go(`http:x`)",
+				"e2e/a.test.mjs": "call('fixtures:fill')", "convex/fixtures.ts": "",
+				"convex/seed.ts": "", "convex/admin/tools.ts": "", "convex/old.ts": "", "convex/schema.ts": "", "convex/http.ts": "", "seed.ts": "",
+			},
+			want: map[string]Why{"convex/old.ts": Nobody, "seed.ts": Nobody, "convex/fixtures.ts": NotCode},
+		},
 		"the links of a list of tasks": {
 			files: map[string]string{
 				"README.md": "", "src/old.sh": "", "docs/a.md": "", "docs/b.md": "", "docs/c.md": "", "docs/said.md": "", "docs/past.md": "",

@@ -21,6 +21,7 @@ var (
 	built     = regexp.MustCompile(`[\w./%\-]*%[\w./%\-]*\.\w+`) // $DIR/$name.json, each variable as a %
 	shellVar  = regexp.MustCompile(`\$\{?\w+\}?`)
 	convexRun = regexp.MustCompile(`\bconvex run [^\n]*?([\w/]+):\w+`)
+	convexRef = regexp.MustCompile("[\"'`]([\\w/-]+):\\w+[\"'`]") // "module:function"
 	convexAPI = regexp.MustCompile(`\b(?:api|internal)((?:\.\w+)+)`)
 	pyImport  = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([^\n]+))`)
 	pyName    = regexp.MustCompile(`[\w.]+`)
@@ -235,6 +236,9 @@ func (s *scan) all() {
 	}
 	switch {
 	case webCode.MatchString(f) && len(s.folders["convex"]) > 0:
+		for _, m := range convexRef.FindAllStringSubmatch(text, -1) {
+			s.add(s.names["convex/"+m[1]])
+		}
 		for _, m := range convexAPI.FindAllStringSubmatch(text, -1) {
 			for p := "convex" + strings.ReplaceAll(m[1], ".", "/"); p != "convex" && !s.add(s.names[p]); {
 				p = path.Dir(p)
