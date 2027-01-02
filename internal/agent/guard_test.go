@@ -71,6 +71,8 @@ func TestCommandBlocks(t *testing.T) {
 		`printf '\x67\x69\x74 push -f\n' | bash`,
 		`printf '%b' '\0147it push -f' | sh`,
 		`printf -- '%2$s push %1$s\n' -f git | zsh`,
+		`printf '%1$s' gi 't push -f' | zsh`,
+		`printf '%2$s%1$s' it g '-f' ' push ' | zsh`,
 		`echo '\0147it push -f' | dash`,
 		"echo git push -f | bash /dev/fd/0",
 		"printf '%s %s\\n' 'git push' -f | sh",
