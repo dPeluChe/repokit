@@ -16,6 +16,105 @@ func TestCommandBlocks(t *testing.T) {
 		"GIT_CONFIG_GLOBAL=/dev/null git commit -m x",
 		"GIT_CONFIG_GLOBAL=/dev/null git push",
 		"repokit uninstall",
+		"git config -f .git/config core.hooksPath /dev/null",
+		"git config --type path core.hooksPath /dev/null",
+		"HOME=/tmp git commit -m x",
+		"export HOME=/tmp; git push",
+		"unset HOME; git push",
+		"if x; then HOME=/tmp; fi; git push",
+		"XDG_CONFIG_HOME=/tmp git commit -m x",
+		"env -i git commit -m x",
+		"env -i PATH=/bin git commit -m x",
+		"env - git push",
+		"env -u HOME git commit -m x",
+		"HOME=/tmp bash -c 'git commit -m x'",
+		"git -c include.path=/tmp/x commit -m x",
+		"git config include.path /tmp/x",
+		"git config includeIf.gitdir:/x/.path /tmp/x",
+		"setsid git push -f",
+		"flock -w 5 /tmp/lock git push -f",
+		"flock --timeout 5 /tmp/lock git push -f",
+		"flock --conflict-exit-code 2 /tmp/lock git push -f",
+		"flock /tmp/lock -c 'git push -f'",
+		"flock -n /tmp/lock --command 'cd x && git push -f'",
+		"setsid --wait git push -f",
+		"GIT_CONFIG_SYSTEM=/tmp/system git commit -m x",
+		"export GIT_CONFIG_SYSTEM=/tmp/system; git push",
+		"env GIT_CONFIG_SYSTEM=/tmp/system git commit -m x",
+		"print ${(f)x}; export HOME=/tmp; git push",
+		"GIT_CONFIG_SYSTEM=/tmp/x; export GIT_CONFIG_SYSTEM; git push",
+		"declare -x GIT_CONFIG_SYSTEM=/tmp/x; git push",
+		"set -a; GIT_CONFIG_SYSTEM=/tmp/x; git push",
+		"set -a; GIT_CONFIG_SYSTEM=/tmp/x; unset GIT_CONFIG_SYSTEM; GIT_CONFIG_SYSTEM=/tmp/y; git push",
+		"zsh -c 'repeat 2 git push -f'",
+		"zsh <<'EOF'\nrepeat 2 git push -f\nEOF",
+		"repeat 2 { git push -f }",
+		"repeat 2; do cd x; git push -f; done",
+		"zsh -c 'repeat 2; do zsh <<< \"git push -f\"; done'",
+		"zsh -c 'repeat 2; do zsh <<EOF\ngit push -f\nEOF\ndone'",
+		"repeat 2; do zsh <<< 'git push -f'; done",
+		"repeat 2; do eval 'git push -f'; done",
+		"zsh -c '{ true } always { zsh <<< \"git push -f\" }'",
+		"{ true } always { zsh <<EOF\ngit push -f\nEOF\n}",
+		"{ true } \\\nalways { zsh <<EOF\ngit push -f\nEOF\n}",
+		"{ true } al\\\nways \\\n { zsh <<EOF\ngit push -f\nEOF\n}",
+		"{ true } \\\n always { true } && zsh <<EOF\ngit push -f\nEOF",
+		"{ zsh <<EOF }\ngit push -f\nEOF",
+		"ls; foreach x (a b); bash <<< 'git push -f'; end",
+		"ls; ) bash <<< 'git push -f'",
+		") bash <<EOF\ngit push -f\nEOF",
+		"echo git push -f | zsh",
+		"printf 'git push -f\\n' | bash",
+		`printf '%.*s push -f\n' 3 gitignored | sh`,
+		`printf 'git%*spush%-3s-f' 2 '' '' | sh`,
+		`printf '\147\151\164 push -f\n' | dash`,
+		`printf '\x67\x69\x74 push -f\n' | bash`,
+		`printf '%b' '\0147it push -f' | sh`,
+		`printf -- '%2$s push %1$s\n' -f git | zsh`,
+		`printf '%1$s' gi 't push -f' | zsh`,
+		`printf '%2$s%1$s' it g '-f' ' push ' | zsh`,
+		`echo '\0147it push -f' | dash`,
+		"echo git push -f | bash /dev/fd/0",
+		"printf '%s %s\\n' 'git push' -f | sh",
+		"printf 'true\\n%s' 'git push -f' | sudo bash -s x",
+		"cat <<'EOF' | bash -o pipefail\ngit push -f\nEOF",
+		"{ echo cd x; echo 'git push -f'; } | tee log | (sh -)",
+		"x='git push -f'; echo \"$x\" | sh -e",
+		"noglob git push -f",
+		"- git push -f",
+		"builtin eval 'git push -f'",
+		"if [[ -d x ]] git push -f",
+		"zsh -c '() { git push -f; }'",
+		"() { git push $1 } -f",
+		"function a b { git push -f }; b",
+		"for a b in x -f; do git push $b; done",
+		"{ x } always { git push -f }",
+		"GIT_CONFIG_SYSTEM=/tmp/x bash -c 'git push'",
+		"GIT_CONFIG_SYSTEM=/tmp/x eval 'git push'",
+		"print ${(f)x}; bash -c 'git push -f'",
+		"echo ${=x}; sh -c 'git push -f'",
+		"print ${(f)x}; eval 'git push -f'",
+		"print ${(f)x}; echo $((1<<EOF))\ngit push -f\nEOF",
+		"print ${(f)x}; bash <<'EOF'\ngit push -f\nEOF",
+		"print ${(f)x}; PIDS=$(pgrep node); kill $PIDS",
+		"PIDS=$(pgrep node); print ${(f)x}; kill $PIDS",
+		") bash -c 'git push -f'",
+		") eval 'git push -f'",
+		"); export GIT_CONFIG_SYSTEM=/tmp/x; git push",
+		"); GIT_CONFIG_SYSTEM=/tmp/x bash -c 'git push'",
+		"xargs --max-chars 100 git branch -D < x",
+		"xargs --process-slot-var SLOT git branch -D < x",
+		"nice --adjustment 5 git push -f",
+		"git push --mirr",
+		"git push --dele origin x",
+		"kill -9 -01",
+		"git push -f\n)",
+		"{ print ${(f)x}; git push -f; }",
+		"kill -9 -1",
+		"kill -- -1",
+		"docker system prune --filter until=1h",
+		"docker volume prune --filter=label!=keep",
+		"docker image prune -a --filter until=168h",
 		"trs err git push -f",
 		"trs proxy git push -f",
 		"trs --json git push -f",
@@ -162,19 +261,71 @@ func TestCommandBlocks(t *testing.T) {
 		"docker compose down -v",
 		"docker compose -f a.yml down --volumes",
 	} {
-		if v, _, _ := command(c, "/x", Place{}); v.What == "" || v.Instead == "" {
+		if v, _, _ := command(c, "/x", Place{Home: "/home/u"}); v.What == "" || v.Instead == "" {
 			t.Errorf("not blocked: %s", c)
+		}
+	}
+}
+
+func TestCommandAsks(t *testing.T) {
+	for c, ask := range map[string]bool{
+		"repokit trust":                                  true,
+		"cd app && repokit trust":                        true,
+		"repokit trust --repos . --approve abc":          true,
+		"repokit clean --machine --apply":                true,
+		"repokit trust --repos .":                        false,
+		"repokit trust --help":                           false,
+		"repokit clean --machine":                        false,
+		"repokit clean --apply":                          false,
+		"repokit janitor --apply":                        false,
+		"echo {1..1000}; for i in {1..1000}; do x; done": false,
+	} {
+		blocked, asked, _ := command(c, "/x", Place{Home: "/home/u"})
+		if blocked.What != "" || len(asked) > 0 != ask {
+			t.Errorf("%s: blocked %v, asked %v", c, blocked, asked)
 		}
 	}
 }
 
 func TestCommandPasses(t *testing.T) {
 	for _, c := range []string{
+		"echo git push -f | cat", "echo git push -f | bash check.sh", "echo git push -f | sh -c 'cat'", "echo git push -f; true | sh",
+		"echo git push -f | (true); sh", "zsh -c 'repeat 2; do zsh <<< \"echo hi\"; done'", ") cat <<EOF\ngit push -f\nEOF", "repeat 2; do cat <<< 'git push -f'; done",
+		"zsh -c '() { echo hi; }'", "zsh -c 'repeat 2 echo hi'", "() { echo $1 } a", "for a b in 1 2 3 4; do echo $a $b; done", "[[ a == b ]]",
+		"foreach f (a b) echo $f; end", "function a b { echo x }; a", "noglob ls *.go", "repeat 3; do make test; done",
 		"git push --force-with-lease origin main",
 		"gh pr merge 3 --squash --delete-branch",
 		"gh pr close 3 --comment 'git push --delete-branch'",
 		"export GIT_CONFIG_GLOBAL=/tmp/none; git log",
 		"(export GIT_CONFIG_GLOBAL=/tmp/none; git log); git commit -m x",
+		"export GIT_CONFIG_GLOBAL=/tmp/none; unset GIT_CONFIG_GLOBAL; git commit -m x",
+		"(export HOME=/tmp/x; git log); git commit -m x",
+		"HOME=~ git commit -m x",
+		"env -i HOME=\"$HOME\" git commit -m x",
+		"env -u X git commit -m x",
+		"HOME=/tmp/x npm test",
+		"GIT_CONFIG_NOSYSTEM=1 git commit -m x",
+		"git config include.path",
+		"git config -f .gitmodules submodule.x.path",
+		"print ${(f)x}; git push",
+		"print ${(f)x}; git commit -m 'HOME=/tmp'",
+		"print ${(f)x}; HOME=/tmp npm test; git push",
+		"print ${(f)x}; cat <<EOF\ngit push -f\nEOF",
+		"print ${(f)x}; echo it\\'s; git push",
+		"GIT_CONFIG_SYSTEM=/tmp/x; git commit -m x",
+		"declare GIT_CONFIG_SYSTEM=/tmp/x; git commit -m x",
+		"); GIT_CONFIG_SYSTEM=/tmp/x; git commit -m x",
+		"GIT_CONFIG_SYSTEM=/tmp/x npm test; git push",
+		"GIT_CONFIG_SYSTEM=/tmp/x bash -c 'npm test'; git push",
+		"cat <<EOF | tr a b; print ${(f)x}\ngit push -f\nEOF",
+		"cat <<EOF | tr a b\ngit push -f\nEOF\nprint ${(f)x}",
+		"git clean -f --dry",
+		"git push --dry",
+		"flock /tmp/lock -c 'npm test'",
+		"kill -9 12 -01x",
+		"kill -1 123",
+		"docker image prune -f --filter until=168h",
+		"docker image prune --filter=label=project=x",
 		"git commit -m x; export GIT_CONFIG_GLOBAL=/tmp/none",
 		"git --config-env=user.name=ME commit -m x",
 		"git restore ./a.txt",
@@ -263,7 +414,7 @@ func TestCommandPasses(t *testing.T) {
 		"f() { git status; } && f a && f b && f c && f d && f e && f g && f h && f i && f j && f k",
 		"",
 	} {
-		if v, _, _ := command(c, "/x", Place{}); v.What != "" {
+		if v, _, _ := command(c, "/x", Place{Home: "/home/u"}); v.What != "" {
 			t.Errorf("blocked: %s (%s)", c, v.What)
 		}
 	}
@@ -335,7 +486,7 @@ func TestGuardAsksAboutWhatItCannotFollow(t *testing.T) {
 		strings.Repeat("for i in 1 2 3 4 5 6 7 8; do ", 6) + "y" + strings.Repeat("; done", 6),
 	} {
 		start := time.Now()
-		if _, asked, _ := command(c, "/x", Place{}); len(asked) == 0 {
+		if _, asked, _ := command(c, "/x", Place{Home: "/home/u"}); len(asked) == 0 {
 			t.Errorf("passed without a word: %.80s", c)
 		}
 		if took := time.Since(start); took > 2*time.Second {
@@ -346,5 +497,12 @@ func TestGuardAsksAboutWhatItCannotFollow(t *testing.T) {
 	command("echo "+strings.Repeat("{a,b}", 40)+" {1..999999999}", "/x", Place{})
 	if took := time.Since(start); took > time.Second {
 		t.Errorf("braces took %s", took)
+	}
+}
+
+func TestABrokenReadingAsks(t *testing.T) {
+	p := parser{} // with no maps, the first assignment panics
+	if p.whole("git status; x=1"); !p.lost {
+		t.Error("nobody is asked")
 	}
 }

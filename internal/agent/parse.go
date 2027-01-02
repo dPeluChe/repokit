@@ -2,7 +2,6 @@ package agent
 
 import (
 	"maps"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,7 +37,9 @@ func listed(file *syntax.File, src string) map[string]bool {
 			}
 		case *syntax.WordIter:
 			if slices.ContainsFunc(n.Items, finds) {
-				vars[n.Name.Value] = true
+				for _, name := range names(n.Name, n.Names) {
+					vars[name] = true
+				}
 			}
 		}
 		return true
@@ -56,6 +57,7 @@ type parser struct {
 	calls   []call
 	in      *script
 	running map[*syntax.Stmt]bool // a function that calls itself is read once
+	piped   string                // what the command before the pipe prints, when it is written here
 	off     bool                  // everything here was launched with the way out in front
 	depth   int
 	steps   int
@@ -78,7 +80,8 @@ const (
 	maxExact = 16    // turns of a loop to follow one by one
 )
 
-const otherGlobal = "GIT_CONFIG_GLOBAL" // it leaves the hooks out
+// elsewhere are the variables that send git to another config: one with no hooks, or one that turns them off.
+var elsewhere = []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "XDG_CONFIG_HOME", "HOME"}
 
 func (p *parser) add(k call) {
 	if len(k.full) > len(k.args) { // unwrap took words from the front
@@ -86,40 +89,21 @@ func (p *parser) add(k call) {
 	}
 	k.dirs = p.dirs
 	k.off = p.off || slices.Contains(k.env, Off)
-	if v := p.vars[otherGlobal]; len(v) > 0 { // set by an earlier command
-		k.env = append(k.env, otherGlobal+"="+v[0])
+	for _, name := range elsewhere { // set by an earlier command
+		if v := p.vars[name]; len(v) > 0 && slices.Contains(p.sent, name) && !slices.ContainsFunc(k.env, func(e string) bool { return strings.HasPrefix(e, name+"=") }) {
+			i := slices.IndexFunc(v, func(v string) bool { return v != p.place.Home })
+			k.env = append(k.env, name+"="+v[max(i, 0)])
+		}
 	}
 	p.calls = append(p.calls, k)
 	p.builtin(k)
 }
 
-func (p *parser) parse(src string) {
-	if p.depth >= maxDepth {
-		p.lost = true
-		return
-	}
-	p.depth++
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
-	if err != nil { // zsh-only syntax: split it by hand rather than let it through
-		for _, words := range split(src) {
-			k := fromFields(words)
-			for _, w := range words {
-				if value, ok := strings.CutPrefix(w, otherGlobal+"="); ok {
-					p.vars[otherGlobal] = []string{value}
-				}
-			}
-			for _, w := range k.args {
-				if strings.ContainsAny(w, "$`~") {
-					w = unknown
-				}
-				k.full = append(k.full, []string{w})
-			}
-			p.add(k)
-		}
-	} else {
-		p.within(&script{src, listed(file, src)}, file)
-	}
-	p.depth--
+// exports is true for what gives a variable to the commands that run later: without it they do not see it.
+func exports(name string, options []string) bool {
+	return name == "export" || slices.ContainsFunc(options, func(o string) bool {
+		return strings.HasPrefix(o, "-") && strings.Contains(o, "x")
+	})
 }
 
 // within walks a node that comes from another source than the current one.
@@ -165,11 +149,22 @@ func (p *parser) visit(n syntax.Node) bool {
 			}
 			rest, body = append(rest, b), b.X
 		}
-		p.funcs[n.Name.Value] = []function{{body, p.in}}
-		p.apart(func() {
-			p.dirs, p.args = []string{unknown}, nil
-			p.walk(body)
-		})
+		called := names(n.Name, n.Names)
+		for _, name := range called {
+			p.funcs[name] = []function{{body, p.in}}
+		}
+		if len(called) == 0 { // one of zsh with no name runs here
+			var args [][]string
+			for _, w := range n.Args {
+				args = append(args, p.words(w)...)
+			}
+			p.run([]function{{body, p.in}}, args)
+		} else {
+			p.apart(func() {
+				p.dirs, p.args = []string{unknown}, nil
+				p.walk(body)
+			})
+		}
 		for _, b := range slices.Backward(rest) {
 			if b.Op == syntax.AndStmt {
 				p.walk(b.Y)
@@ -204,10 +199,23 @@ func (p *parser) visit(n syntax.Node) bool {
 	case *syntax.ForClause:
 		p.turns(n)
 		return false
+	case *syntax.RepeatClause:
+		p.loop(nil, n.Do)
+		return false
 	case *syntax.DeclClause:
+		var options []string
+		for _, a := range n.Args {
+			if a.Name == nil {
+				options = append(options, p.text(a.Value))
+			}
+		}
+		sends := exports(n.Variant.Value, options)
 		for _, a := range n.Args {
 			if a.Name == nil {
 				continue
+			}
+			if sends {
+				p.sent = either(p.sent, []string{a.Name.Value})
 			}
 			scoped := n.Variant.Value != "export" && n.Variant.Value != "readonly"
 			if scoped {
@@ -224,55 +232,6 @@ func (p *parser) visit(n syntax.Node) bool {
 		return p.stmt(n)
 	}
 	return true
-}
-
-// turns follows a `for`: turn by turn when it is short and its words are known.
-func (p *parser) turns(n *syntax.ForClause) {
-	it, ok := n.Loop.(*syntax.WordIter)
-	if !ok {
-		p.loop(nil, n.Do)
-		return
-	}
-	var turns [][]string
-	for _, w := range it.Items {
-		p.walk(w)
-		turns = append(turns, p.words(w)...)
-	}
-	all := slices.Concat(turns...)
-	if len(turns) == 0 || len(turns) > maxExact || slices.ContainsFunc(all, func(v string) bool { return strings.Contains(v, unknown) }) {
-		p.vars[it.Name.Value] = append(all, unknown)
-		p.loop(nil, n.Do)
-		return
-	}
-	outer := p.broke
-	p.broke = nowhere()
-	for _, values := range turns {
-		p.vars[it.Name.Value] = values
-		p.stmts(n.Do)
-		p.state = join(p.state, p.broke)
-	}
-	p.broke = outer
-}
-
-// loop reads a body until another turn brings nothing new; past a few turns the folder is unknown.
-func (p *parser) loop(cond, do []*syntax.Stmt) {
-	outer := p.broke
-	p.broke = nowhere()
-	after := p.fork()
-	settled := false
-	for turn := 0; turn < 3 && !settled; turn++ {
-		p.stmts(cond)
-		tested := p.fork()
-		p.stmts(do)
-		next := join(join(after, tested), join(p.state, p.broke))
-		settled = reflect.DeepEqual(next, after)
-		after = next
-		p.state = after.fork()
-	}
-	if !settled {
-		p.dirs = append(slices.Clip(p.dirs), unknown)
-	}
-	p.broke = outer
 }
 
 func (p *parser) stmt(n *syntax.Stmt) bool {
@@ -292,7 +251,10 @@ func (p *parser) stmt(n *syntax.Stmt) bool {
 	case *syntax.BinaryCmd:
 		if c.Op != syntax.AndStmt && c.Op != syntax.OrStmt {
 			p.aside(c.X)
+			piped := p.piped
+			p.piped += p.printed(c.X)
 			p.aside(c.Y)
+			p.piped = piped
 			return false
 		}
 		for _, f := range p.try(n) {
@@ -347,20 +309,42 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 		}
 		return
 	}
-	k = p.calls[len(p.calls)-1]
+	var texts []string
+	for _, r := range n.Redirs {
+		if r.Hdoc != nil {
+			texts = append(texts, p.text(r.Hdoc))
+		} else if r.Op == syntax.WordHdoc {
+			texts = append(texts, p.text(r.Word))
+		}
+	}
+	if run := p.calls[len(p.calls)-1]; p.piped != "" && isShell(run.name()) && readsInput(run.args[1:]) {
+		texts = append(texts, p.piped)
+	}
+	p.launch(p.calls[len(p.calls)-1], texts, func(i int, e string) {
+		if i < len(c.Assigns) {
+			p.set(c.Assigns[i])
+		} else { // of `env D=x`
+			name, value, _ := strings.Cut(e, "=")
+			p.vars[name] = []string{value}
+		}
+	})
+}
+
+// launch follows a command into what it runs here: the text of a shell, or a function. The texts are its input.
+func (p *parser) launch(k call, texts []string, set func(i int, e string)) {
 	off := p.off
 	p.off = k.off
 	before := p.fork()
 	var scoped []string // D=x in front counts for this command only
 	for i, e := range k.env {
-		name, value, _ := strings.Cut(e, "=")
+		name, _, _ := strings.Cut(e, "=")
 		scoped = append(scoped, name)
-		if i < len(c.Assigns) {
-			p.set(c.Assigns[i])
-		} else { // of `env D=x`
-			p.vars[name] = []string{value}
-		}
+		set(i, e)
 	}
+	sent := p.sent
+	p.sent = either(sent, scoped)
+	piped := p.piped
+	p.piped = ""
 	switch name := k.name(); {
 	case name == "eval":
 		p.parse(strings.Join(k.args[1:], " "))
@@ -370,18 +354,18 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 				p.args = k.full[min(i+3, len(k.full)):] // the word after the script is its $0
 				p.parse(k.args[i+1])
 			}
-			for _, r := range n.Redirs {
-				if r.Hdoc != nil {
-					p.parse(p.text(r.Hdoc))
-				} else if r.Op == syntax.WordHdoc {
-					p.parse(p.text(r.Word))
-				}
+			for _, text := range texts {
+				p.parse(text)
 			}
 		})
 	default:
 		p.run(p.funcs[name], k.full[1:])
 	}
+	p.piped = piped
 	p.restore(scoped, before)
+	p.sent = slices.DeleteFunc(slices.Clone(p.sent), func(name string) bool {
+		return slices.Contains(scoped, name) && !slices.Contains(sent, name)
+	})
 	p.off = off
 }
 
