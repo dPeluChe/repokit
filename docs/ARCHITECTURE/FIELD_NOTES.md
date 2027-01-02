@@ -50,6 +50,10 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Issue 69 | A branch could let itself go past `lowered-bar` with an `allow` of its own for `**` until 2099 | 0.2.15 lists each new `allow`, and blocks the ones for every file or for longer than a year. Blocking every new one would leave no way to accept one |
 | Issues 70, 77 | A key in an `.svg`, a lockfile or an archive with another name went by with an `ok` | 0.2.15 reads them. `.envrc` is still free to go in: most only load a tool, and the scan reads it |
 | Issue 71 | Only the gate said that a line was added to `.gitleaksignore` | 0.2.15 says it in the commit and in the push too |
+| 63 | `heavy` did not wait in CI, and a self-hosted runner in the Mac of the team built at the same time as everybody | It waits when `RUNNER_ENVIRONMENT` is `self-hosted`. The other CI has a machine for each job |
+| 64 | Agents run `xcodebuild` or `cargo test` by hand, and a Makefile does too: none of them waited, and a project wrote its own script for that | `repokit turn -- <command>` takes the same turn. Low priority is a command in front (`taskpolicy -c utility`), not an option of repokit |
+| Issue 81 | Repos that wanted a note to stop a merge wrote their own script next to the gate; only `file-size` could | 0.2.15 has `block` |
+| Issue 82 | A new job on a runner that the team does not use passed the gate, and was seen by eye or not at all | 0.2.15 has `ci.runners` |
 
 ## docs
 
@@ -71,6 +75,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | 28 | A folder imported through an alias of one word, `@/types` | 0.2.7 follows it in the closest project, also to its index |
 | 34 | A Go package that only tests import | 0.2.7: in use when its name says it is for tests, and with another name it is listed as code that only tests use |
 | 40 | A Rust file that a test loads with `#[path]` | 0.2.8: what a test declares is a test. A module inside an inline `mod x { }` is not followed: none in 3,253 real declarations |
+| Issue 83 | Of 16 files in the list of a workspace, 3 were dead code and 10 were research notes | 0.2.15 puts the markdown of `docs/` apart, one line for each folder |
 
 ## Leaving flowkit
 

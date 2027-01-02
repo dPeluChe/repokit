@@ -11,7 +11,7 @@
 ## Ideas
 
 - [ ] **`lowered-bar` no ve una regla de ESLint que entra ya apagada** (`"no-unused-vars": "off"` agregada sobre un preset): solo compara un nivel que baja en el mismo hunk. Lo mostró la revisión del skill `preship`, que mientras lo pide a mano. Antes de bloquear, medir cuántas de esas líneas en repos reales son un ajuste legítimo del preset. `added: 2026-12-29`
-- [ ] **Prioridad baja para los checks pesados**: el turno de `heavy` ya evita que coincidan; falta medir si `taskpolicy -c utility` alarga un build que corre solo. Mientras, un proyecto puede ponerlo en su `run`. `added: 2026-12-29`
+- [ ] **Prioridad baja para los checks pesados**: el turno de `heavy` ya evita que coincidan; falta medir si `taskpolicy -c utility` alarga un build que corre solo. Mientras, un proyecto puede ponerlo en su `run`, o con `repokit turn -- taskpolicy -c utility <comando>`. `added: 2026-12-29`
 - [ ] **`janitor`, carpetas temporales de otros agentes**: solo conoce las de Claude Code, y la única prueba de dueño es un checkout dentro. Falta ver dónde las dejan Codex y los demás, y si la sesión sigue viva (hoy: cuatro días sin escribir). `added: 2027-01-01`
 - [ ] **`janitor`, imágenes de Docker de un repo**: dos scripts de proyecto borran las que llevan su etiqueta; `janitor` no mira imágenes ni caché. `added: 2027-01-01`
 - [ ] **Windows**: solo no compila `internal/update` (`Setsid`), pero también falta encontrar el `sh` de Git, instalador, reemplazar el `.exe` en uso, que el guard lea PowerShell y CI. Cuando alguien del equipo lo necesite. `added: 2026-12-22`

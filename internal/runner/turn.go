@@ -21,11 +21,12 @@ const longestInFolder = 5 * time.Minute
 
 const poll = 200 * time.Millisecond
 
-// turn waits until no other heavy check runs for this person on this machine. Two builds at a time
-// take longer than one after the other. Without a lock the check runs as always.
-func turn(w io.Writer, root, name string) (done func()) {
+// Turn waits until no other heavy command runs for this person on this machine. Two builds at a time
+// take longer than one after the other. Without a lock the command runs as always.
+func Turn(w io.Writer, root, name string) (done func()) {
 	nothing := func() {}
-	if os.Getenv("CI") != "" || os.Getenv(inTurn) != "" {
+	hosted := os.Getenv("CI") != "" && os.Getenv("RUNNER_ENVIRONMENT") != "self-hosted" // nobody else builds there
+	if hosted || os.Getenv(inTurn) != "" {
 		return nothing
 	}
 	cache, err := os.UserCacheDir()
@@ -38,7 +39,7 @@ func turn(w io.Writer, root, name string) (done func()) {
 	}
 	file := filepath.Join(dir, "turn")
 	who, _ := os.ReadFile(file)
-	f := hold(w, file, lock, longest, name, "another heavy check is running: "+string(who))
+	f := hold(w, file, lock, longest, name, "another heavy one is running: "+string(who))
 	if f == nil {
 		return nothing
 	}
@@ -49,6 +50,9 @@ func turn(w io.Writer, root, name string) (done func()) {
 		time.Sleep(poll + poll/4) // the next check of this run would take it before the one that waits looks
 	}
 }
+
+// InTurn is the environment of a command that has the turn.
+func InTurn(env []string) []string { return append(env, inTurn+"=1") }
 
 // hold is nil when there is no lock to take, or when the other one has not ended after the longest wait.
 func hold(w io.Writer, file string, take func(*os.File) bool, most time.Duration, name, why string) *os.File {

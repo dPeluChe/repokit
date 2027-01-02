@@ -306,3 +306,34 @@ func TestANewAllowIsSaid(t *testing.T) {
 	b.commit("a.txt", "x", "x")
 	b.silent(b.must("repokit", "gate"), "`allow`") // it was there before this branch
 }
+
+func TestANoteThatTheRepoWantsToBlock(t *testing.T) {
+	b := sandbox(t)
+	b.commit(".repokit.yml", "off: [orphans]\n", "x")
+	b.remote()
+	b.must("git", "switch", "-qc", "work")
+	b.commit("a.ts", "try { f() } catch {}\n", "x")
+	job := "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+	b.commit(".github/workflows/ci.yml", job, "x")
+	out := b.must("repokit", "gate")
+	b.says(out, "note swallowed-errors", "a.ts:1")
+	b.silent(out, "runs on", "BLOCKED")
+
+	b.write(".repokit.yml", "off: [orphans]\nblock: [swallowed-errors]\nci: {runners: [team-small]}\n")
+	b.fails([]string{"BLOCKED swallowed-errors", "a.ts:1", "note ci-hardening", "ci.yml:5  a  runs on ubuntu-latest", "FAIL\n"}, "repokit", "gate", "--rules")
+	b.says(b.must("repokit", "gate", "--all"), "note swallowed-errors", "nothing here blocks")
+	b.fails([]string{`"blocked"`, `"fail"`}, "repokit", "gate", "--json")
+	b.commit("b.ts", "try { f() } catch {}\n", "x") // a commit still goes in
+
+	b.write("a.ts", "f()\n")
+	b.write("b.ts", "f()\n")
+	b.says(b.must("repokit", "gate"), "ok   swallowed-errors")
+	b.must("git", "add", "-A")
+	b.must("git", "commit", "-qm", "x")
+	b.must("git", "push", "-q", "origin", "HEAD:main")
+	b.must("git", "fetch", "-q")
+	b.write(".repokit.yml", "off: [orphans]\nci: {runners: [team-small]}\n")
+	b.fails([]string{"swallowed-errors no longer fails the gate"}, "repokit", "gate")
+	b.write(".repokit.yml", "off: [orphans]\nblock: [swallowed-errors]\nci: {runners: [team-small, ubuntu-latest]}\n")
+	b.fails([]string{"now lets a job run on ubuntu-latest"}, "repokit", "gate", "--rules")
+}

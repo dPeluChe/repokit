@@ -25,20 +25,28 @@ func changes(root, since string, env []string) (string, error) {
 	return gitx.RunWith(root, env, "", plain, "diff", "-U0", "--no-ext-diff", since)
 }
 
+// configAt is the config before a branch that changes it, or nil. One that we cannot read is empty: nobody can say
+// what it had off.
+func configAt(root, version, fork, diff string) *config.Config {
+	if !strings.Contains(diff, config.File) {
+		return nil
+	}
+	before, err := gitx.Run(root, "show", fork+":"+config.File)
+	if err != nil {
+		return nil
+	}
+	old, err := config.Parse([]byte(before), version)
+	if err != nil {
+		return &config.Config{}
+	}
+	return old
+}
+
 // Weaker finds what the diff since fork does to make a check pass without fixing the code. on is
 // false when the project has the rule off, and had it off at the fork: no change turns off its own review.
 func Weaker(root, version string, cfg *config.Config, fork, diff string) (found []Lowered, on bool) {
-	var old *config.Config
-	on = cfg.Enabled("lowered-bar")
-	if strings.Contains(diff, config.File) {
-		if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
-			old, err = config.Parse([]byte(before), version)
-			if err != nil {
-				old = &config.Config{} // nobody can say what one that we cannot read had off
-			}
-			on = on || old.Enabled("lowered-bar")
-		}
-	}
+	old := configAt(root, version, fork, diff)
+	on = cfg.Enabled("lowered-bar") || old != nil && old.Enabled("lowered-bar")
 	if !on {
 		return nil, false
 	}
@@ -54,15 +62,13 @@ func NewAllows(root, version string, cfg *config.Config, fork, diff string) (fre
 	if cfg == nil || !strings.Contains(diff, config.File) {
 		return nil, nil
 	}
-	var old config.Config
-	if before, err := gitx.Run(root, "show", fork+":"+config.File); err == nil {
-		if was, err := config.Parse([]byte(before), version); err == nil && was != nil {
-			old = *was
-		}
+	var had []config.Allow
+	if old := configAt(root, version, fork, diff); old != nil {
+		had = old.Allow
 	}
 	latest := time.Now().Add(maxAllow).Format(time.DateOnly)
 	for _, a := range cfg.Allow {
-		if slices.Contains(old.Allow, a) {
+		if slices.Contains(had, a) {
 			continue
 		}
 		text := fmt.Sprintf("%s in %s until %s: %s", a.Rule, a.Files, a.Until, a.Why)
@@ -153,8 +159,20 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 	if len(before.Only) > 0 && len(after.Only) == 0 {
 		add("the `only` list is gone, so any file can go in")
 	}
-	if before.Limits.Enforce && !after.Limits.Enforce {
-		add("limits.enforce is off, so a long file no longer fails the gate")
+	for _, r := range missing(before.Blocking(), after.Blocking()) {
+		if after.Enabled(r) { // turned off is said above
+			add(r + " no longer fails the gate")
+		}
+	}
+	if had, has := before.Runners(), after.Runners(); len(had) > 0 {
+		if len(has) == 0 {
+			add("the `ci.runners` list is gone, so a job can run anywhere")
+		}
+		for _, r := range has {
+			if !anyCase(had, r) {
+				add("`ci.runners` now lets a job run on " + r)
+			}
+		}
 	}
 	return out // a raised limit is already a threshold finding
 }
@@ -185,6 +203,10 @@ func either(when string) []string {
 		return []string{when}
 	}
 	return strings.Split(inside, ",")
+}
+
+func anyCase(list []string, s string) bool {
+	return slices.ContainsFunc(list, func(l string) bool { return strings.EqualFold(l, s) })
 }
 
 func missing(from, in []string) (out []string) {

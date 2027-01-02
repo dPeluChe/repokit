@@ -22,7 +22,7 @@
 | `data-files` | commit, gate | Note: a new archive, database file or backup. See below | Yes |
 | `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
-A note never stops anything. During a merge there are no notes.
+A note never stops anything, unless the repo lists its rule in [`block`](CONFIG.md): then it fails the gate, and is still a note on commit. During a merge there are no notes.
 
 Every rule of the gate looks at what the branch changes, except `doc-links` and `orphans`, which read the whole repo and
 name only what the branch broke. So in the main branch there is nothing to review: the gate says `skip every rule`,
@@ -84,7 +84,7 @@ for the ways that happens:
 | `threshold` | Coverage or complexity, in any config; a `max` or a `limit` only in a file that configures checks, not in a `compose.yml`. Never the version of a dependency |
 | `rule-weakened`, `loosened` | A lint rule from `error` to `warn` or `off`; `strict: false` |
 | `gate-softened` | `continue-on-error: true`, `npm test \|\| true`, `--max-warnings 0` removed, hooks skipped in a script |
-| `config` | A check removed, changed or no longer run, a rule turned off or an `only` list gone, in `.repokit.yml` itself |
+| `config` | A check removed, changed or no longer run, a rule turned off, an `only` list gone or a label added to `ci.runners`, in `.repokit.yml` itself |
 
 What only moves to another file, as when a long one is split, does not count: a line that leaves one file has to be
 new in another, once for each time. When there are fewer copies than losses, the file that lost most is the one
@@ -124,7 +124,7 @@ channel that nobody may be listening to, and code that only moved. The comment c
 
 ## ci-hardening
 
-Three things in `.github/workflows/` that a branch can add without anybody seeing them:
+Things in `.github/workflows/` that a branch can add without anybody seeing them:
 
 - **An action of a third party by a tag or a branch**, as in `someone/deploy@v2`. Whoever controls that repo can move the
   name to other code, and it runs with the secrets of the job. Use the commit, and say the version in a comment: `someone/deploy@<sha> # v2`.
@@ -132,6 +132,8 @@ Three things in `.github/workflows/` that a branch can add without anybody seein
 - **A new job with no `permissions:`**, in it or in the workflow. Its token can do what the setting of the repo says, which can
   be to write. Start with `contents: read`.
 - **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one.
+- **A job on a runner that is not yours**, only in a repo with `ci.runners`: a new job, or one that moves, whose `runs-on` has
+  none of those labels. An expression such as `${{ matrix.os }}` is not judged.
 
 With actions fixed to a commit, something has to say that there is a newer one: Dependabot and Renovate do.
 
@@ -147,6 +149,9 @@ names built from parts, and the aliases `@/`, `~/` and `$lib/`. What it never re
 | Code that only a test or a doc names | The code is alive only for its test |
 | Only another file of this list names them | It goes when that one goes |
 | Something reads or describes their whole folder | Data or content that may be read without its name |
+
+Markdown in a `docs/` folder goes apart, one line for each folder, because people may read it with no link to it. The gate
+still names one that a branch adds or leaves with no link.
 
 It reads names and does not run the project, so it can be wrong both ways. The list is for a person or
 an agent to decide on, and the command never fails. Go is judged by package, with what it takes in with

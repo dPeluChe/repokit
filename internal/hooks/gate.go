@@ -46,6 +46,7 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 		return err
 	}
 	h.report.Base = base
+	h.report.blocking = cfg.Blocking()
 	fmt.Fprintf(h.Out, "repokit gate  %s..HEAD, uncommitted changes included\n", base)
 
 	failed := false
@@ -115,7 +116,6 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 
 // rules is every rule on what the branch changes. leaked is true when the guard already stopped something.
 func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string, leaked bool) (ok bool, err error) {
-	ok = true
 	if !leaked {
 		h.ok("secrets", "env-files")
 	}
@@ -124,20 +124,13 @@ func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string,
 		return false, fmt.Errorf("the branch diff did not finish: %w", err)
 	}
 	h.ignored("this branch", diff)
-	if !h.bar(cfg, fork, diff) {
-		ok = false
-	}
+	h.bar(cfg, fork, diff)
 	if cfg.Enabled("file-size") {
 		long, err := rules.Grown(h.Root, fork, rules.WorkTree, files, cfg.FileLines())
 		if err != nil {
 			return false, err
 		}
-		if cfg != nil && cfg.Limits.Enforce && len(long) > 0 {
-			h.block("file-size", "limits.enforce is on: split by responsibility", long)
-			ok = false
-		} else {
-			h.found("file-size", "split by responsibility", long)
-		}
+		h.found("file-size", "split by responsibility", long)
 	}
 	if err := h.fileNotes(cfg, fork, diff, files); err != nil {
 		return false, err
@@ -152,10 +145,10 @@ func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string,
 	if err := h.whole(cfg, fork, files); err != nil {
 		return false, err
 	}
-	return ok, nil
+	return !h.report.blocked(), nil
 }
 
-// fileNotes are the rules that read files and never block, on what is new since fork.
+// fileNotes are the rules that read files and block only when the repo asks for it, on what is new since fork.
 func (h Hook) fileNotes(cfg *config.Config, fork, diff string, files []string) error {
 	if cfg.Enabled("swallowed-errors") {
 		silent, err := rules.Swallowed(h.Root, fork, diff, files)
@@ -179,7 +172,7 @@ func (h Hook) fileNotes(cfg *config.Config, fork, diff string, files []string) e
 		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", flows.Endless())
 	}
 	if exposed {
-		h.found("ci-hardening", "a workflow trusts more than it needs", flows.Exposed(gitx.Owner(h.Root)))
+		h.found("ci-hardening", "a workflow trusts more than it needs", append(flows.Exposed(gitx.Owner(h.Root)), flows.Strange(cfg.Runners())...))
 	}
 	return nil
 }
@@ -212,10 +205,10 @@ func (h Hook) ok(rules ...string) {
 	fmt.Fprintf(h.Out, "ok   %s\n", strings.Join(rules, ", "))
 }
 
-func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
+func (h Hook) bar(cfg *config.Config, fork, diff string) {
 	found, on := rules.Weaker(h.Root, h.Version, cfg, fork, diff)
 	if !on {
-		return true
+		return
 	}
 	strict, reasoned, allowed := rules.Judge(cfg, found)
 	if idle := rules.Useless(cfg); len(idle) > 0 {
@@ -242,10 +235,9 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 		h.block("lowered-bar", "this branch adds an `allow` that covers too much", blanket)
 	}
 	if len(strict)+len(blanket) > 0 {
-		return false
+		return
 	}
 	h.ok("lowered-bar")
-	return true
 }
 
 func (h Hook) uncommitted() ([]string, error) {

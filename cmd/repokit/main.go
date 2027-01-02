@@ -31,6 +31,8 @@ This repo
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
                    --rules leaves the checks out; --require-checks fails when the repo declares none;
                    --all reads the whole repo and not a branch, and blocks nothing; --json for a program
+  turn -- <command>  run any command when no other heavy one is running on this machine: a build or a
+                   test suite by hand, in a Makefile or in a script. Same output and exit code
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
   janitor [--all]  what this repo leaves on the machine: branches and worktrees, and which ones are already
@@ -94,8 +96,8 @@ func main() {
 	if err == nil {
 		err = run(os.Args[1:])
 	}
-	if errors.Is(err, errGuard) {
-		os.Exit(2) // the code Claude Code and Codex read as "do not run it"
+	if code := exitCode(0); errors.As(err, &code) {
+		os.Exit(int(code))
 	}
 	if err != nil {
 		if !errors.Is(err, hooks.ErrBlocked) {
@@ -111,7 +113,7 @@ func run(args []string) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
-	if i := slices.IndexFunc(args, func(a string) bool { return a == "--help" || a == "-h" }); i == 0 || i > 0 && cmd != "feedback" { // there it can be part of the text
+	if i := slices.IndexFunc(args, func(a string) bool { return a == "--help" || a == "-h" }); i == 0 || i > 0 && cmd != "feedback" && cmd != "turn" { // there it is part of the text or of the command
 		cmd, args = "help", []string{cmd}
 	}
 	flag := func(name string) bool {
@@ -131,6 +133,8 @@ func run(args []string) error {
 		return nil
 	case "agent":
 		return agentHook()
+	case "turn":
+		return turn(args)
 	case secrets.PassCommand:
 		return secrets.RunPass(args)
 	case "install":
