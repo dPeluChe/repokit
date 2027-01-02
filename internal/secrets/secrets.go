@@ -227,11 +227,11 @@ const (
 	value = `[\x60'"\s=]{0,5}(`
 )
 
-// shape is a value that begins with something of its own, `tfp_` or the digits and `:A` of Telegram. The others are any letters, as in a hash.
+// shape is a value with something of its own in it, where the others are any letters, as in a hash: it begins with a
+// text (`tfp_`), or has one after some letters (Dropbox), or a `:` or a `-` where no hash has it (Telegram, Mailchimp).
 var (
-	shape = regexp.MustCompile(`^(\(?\w|\[0-9\]\{5,16\}:)`)
-	// a mark that a rule does not ask for (Sonar), or that comes last (Mailchimp)
-	marked = regexp.MustCompile(`^sq[upa]_|-us\d\d$`)
+	shape  = regexp.MustCompile(`^(\(?\w|\[[^\]]+\]\{(\d+\}\(?\w{4}|\d+,\d+\}[:-]|32\}-))`)
+	marked = regexp.MustCompile(`^sq[upa]_`) // the mark of Sonar, which its rule does not ask for
 )
 
 // guessed is true for what a rule found only by the word next to it.
