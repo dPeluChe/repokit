@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -64,7 +65,7 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 			return
 		}
 		ok = false
-		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, "repokit run "+o.Name, r.Log))
+		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, again(o.Name), r.Log))
 		if with := install(root, o); with != "" {
 			if !slices.Contains(hinted, with) {
 				fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", with)
@@ -171,4 +172,14 @@ func save(root, name, out string) string {
 		return ""
 	}
 	return p
+}
+
+// SaidYes is set while the commands run by --yes: to which ones, and in which clone.
+const SaidYes = "REPOKIT_SAID_YES"
+
+func again(name string) string {
+	if os.Getenv(SaidYes) != "" {
+		name += " --yes"
+	}
+	return "repokit run " + name
 }

@@ -171,7 +171,11 @@ func diagnose(lint, strict, yes bool) error {
 		}
 		if cfg, err := config.Load(root, version); err == nil && cfg != nil {
 			lints := slices.DeleteFunc(slices.Clone([]config.Check(cfg.Checks)), func(c config.Check) bool { return !c.IsLint() && !c.IsTypes() })
-			if !hooks.MayRun(os.Stdout, root, cfg, lints, yes, "repokit doctor --lint") {
+			again := "repokit doctor --lint"
+			if strict {
+				again = "repokit doctor --strict"
+			}
+			if !hooks.MayRun(os.Stdout, root, cfg, lints, yes, again) {
 				return hooks.ErrBlocked
 			}
 		}

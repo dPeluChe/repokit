@@ -436,10 +436,34 @@ func TestNothingRunsBeforeAPersonReadsIt(t *testing.T) {
 		t.Error("--yes did not run it")
 	}
 	b.fails(shown, "repokit", "run") // this time, not for good
+	b.fails([]string{"Run again: repokit run lint --yes"}, "repokit", "run", "lint", "--yes")
+	b.fails([]string{"`repokit doctor --strict --yes`"}, "repokit", "doctor", "--strict")
+	b.env = append(b.env, "CI=false")
+	b.fails(shown, "repokit", "run")
 	b.env = append(b.env, "CI=true")
 	b.must("repokit", "run", "typecheck")
 	b.env = append(b.env, "CI=")
 	b.must("repokit", "trust")
 	b.must("repokit", "run", "typecheck")
 	b.fails([]string{"FAIL lint"}, "repokit", "gate")
+}
+
+// The same commands in another clone run other files.
+func TestAYesIsForOneClone(t *testing.T) {
+	b := sandbox(t)
+	b.asks = true
+	b.env = append(b.env, "CI=")
+	b.write(".repokit.yml", "checks:\n  lint: repokit run typecheck\n  typecheck: touch ran\n  \"far\\n  lint\": cd other && repokit run typecheck\n")
+	b.must("git", "init", "-q", "other")
+	b.must("cp", ".repokit.yml", "other/.repokit.yml")
+	b.fails([]string{`"far\n  lint": cd other`}, "repokit", "run")
+	b.fails([]string{"can run too"}, "repokit", "run", "lint")
+	b.fails([]string{"BLOCKED trust"}, "repokit", "run", "far\n  lint", "--yes")
+	if b.has("other/ran") {
+		t.Error("the yes went to another clone")
+	}
+	b.must("repokit", "run", "lint", "--yes")
+	if !b.has("ran") {
+		t.Error("a check could not call another one")
+	}
 }

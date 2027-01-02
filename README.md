@@ -67,7 +67,7 @@ Then:
 A repo you just cloned cannot run its commands from the hooks until you say so with
 `repokit trust`. It asks again when those commands change. Until then a commit skips them and a push
 stops. `repokit run`, `repokit gate` and `repokit doctor --lint` show them and run nothing: read them, and then
-`--yes` runs them that time. In CI they run with no question. In a workspace, `repokit trust --repos [folder]`
+`--yes` runs them that time, with what they call: a check that calls `repokit run` can run the others of that clone. In CI they run with no question. In a workspace, `repokit trust --repos [folder]`
 shows the ones that wait in every repo up to 3 folders down (it follows no links), in its worktrees and in the branches not merged yet, to
 read and approve in one go.
 
