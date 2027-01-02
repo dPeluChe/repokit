@@ -20,8 +20,6 @@ import (
 	"github.com/dPeluChe/repokit/internal/update"
 )
 
-var errGuard = errors.New("stopped by the guard")
-
 // agentHook answers Claude Code and Codex: one command for every event.
 func agentHook() error {
 	call, err := agent.Read(os.Stdin)
@@ -34,7 +32,7 @@ func agentHook() error {
 			return err
 		}
 		if stop {
-			return errGuard
+			return exitCode(2) // the code Claude Code and Codex read as "do not run it"
 		}
 		if question != "" {
 			return call.Ask(os.Stdout, question)

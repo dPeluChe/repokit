@@ -47,7 +47,7 @@ func load(root string) (*config.Config, error) {
 	return cfg, err
 }
 
-func runChecks(w io.Writer, root string, names []string) error {
+func runChecks(w io.Writer, root string, names []string, yes bool) error {
 	cfg, err := load(root)
 	if err != nil {
 		return err
@@ -65,6 +65,9 @@ func runChecks(w io.Writer, root string, names []string) error {
 	}
 	if len(checks) == 0 {
 		return fmt.Errorf("%s has no checks", config.File)
+	}
+	if !hooks.MayRun(w, root, cfg, checks, yes, strings.TrimSpace("repokit run "+runner.Args(names))) {
+		return hooks.ErrBlocked
 	}
 	_, passed := runner.Run(w, root, checks, cfg.Parallel, false)
 	if why := hooks.Waiting(root, cfg); why != "" {
@@ -160,11 +163,21 @@ func list(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-func diagnose(lint, strict bool) error {
+func diagnose(lint, strict, yes bool) error {
 	root, inRepo := gitx.Root(".")
 	if lint {
 		if inRepo != nil {
 			return inRepo
+		}
+		if cfg, err := config.Load(root, version); err == nil && cfg != nil {
+			lints := slices.DeleteFunc(slices.Clone([]config.Check(cfg.Checks)), func(c config.Check) bool { return !c.IsLint() && !c.IsTypes() })
+			again := "repokit doctor --lint"
+			if strict {
+				again = "repokit doctor --strict"
+			}
+			if !hooks.MayRun(os.Stdout, root, cfg, lints, yes, again) {
+				return hooks.ErrBlocked
+			}
 		}
 		return doctor.Lint(os.Stdout, root, version, strict)
 	}

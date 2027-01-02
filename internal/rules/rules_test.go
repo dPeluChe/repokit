@@ -247,6 +247,24 @@ func TestConfigWeakened(t *testing.T) {
 	}
 }
 
+func TestConfigBlocksLess(t *testing.T) {
+	strict := &config.Config{Block: []string{"orphans", "file-size"}, CI: config.CI{Runners: []string{"x"}}}
+	got := fmt.Sprint(ConfigWeakened(strict, &config.Config{Limits: config.Limits{Enforce: true}, Off: []string{"orphans"}}))
+	if strings.Contains(got, "fails the gate") || !strings.Contains(got, "rule orphans turned off") || !strings.Contains(got, "`ci.runners` list is gone") {
+		t.Error(got)
+	}
+	if got := fmt.Sprint(ConfigWeakened(strict, &config.Config{Block: []string{"orphans"}, CI: config.CI{Runners: []string{"y"}}})); !strings.Contains(got, "file-size no longer fails the gate") || !strings.Contains(got, "now lets a job run on y") {
+		t.Error(got)
+	}
+	on := func(l ...string) *config.Config { return &config.Config{CI: config.CI{Runners: l}} }
+	if got := ConfigWeakened(on("x", "z"), on("X")); len(got) > 0 {
+		t.Error("fewer runners is stricter", got)
+	}
+	if got := ConfigWeakened(on("x"), on("x", "ubuntu-latest")); len(got) != 1 || len(ConfigWeakened(on(), on("x"))) > 0 {
+		t.Error(got)
+	}
+}
+
 func TestNewLines(t *testing.T) {
 	const diff = "+++ b/a.md\n@@ -1,0 +2,2 @@\n+++ b/not-a-file\n+two\n@@ -9 +11 @@\n-old\n+three\n+++ b/b.md\n@@ -1 +0,0 @@\n-gone\n"
 	var got []string

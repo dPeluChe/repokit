@@ -17,6 +17,11 @@ import (
 
 // commitNotes never block and never fail a commit.
 func (h Hook) commitNotes(cfg *config.Config, files []string) {
+	if slices.Contains(files, ignoreFile) {
+		if diff, err := rules.StagedDiff(h.Root); err == nil {
+			h.ignored("this commit", diff, gitx.MergeHeads(h.Root)...)
+		}
+	}
 	if len(files) == 0 || h.quiet(cfg) {
 		return
 	}
@@ -44,6 +49,21 @@ func (h Hook) commitNotes(cfg *config.Config, files []string) {
 	}
 	if locks := pick(files, lockfile); cfg.Enabled("lockfile") && len(locks) > 0 {
 		h.note("lockfile", "a new version can leave files out of the lint: `repokit doctor --lint` proves it still sees them", locks)
+	}
+}
+
+const ignoreFile = ".gitleaksignore"
+
+// ignored names what the secret scan will not say again, so that it does not go in unseen. What the merged
+// commits already had was said when it went in.
+func (h Hook) ignored(who, diff string, merged ...string) {
+	lines := rules.NewlyIgnored(diff)
+	for _, sha := range merged {
+		had, _ := gitx.Run(h.Root, "show", sha+":"+ignoreFile) // a side without the file had no lines
+		lines = slices.DeleteFunc(lines, func(l string) bool { return slices.Contains(strings.Split(had, "\n"), l) })
+	}
+	if len(lines) > 0 {
+		h.note("secrets", who+" adds these lines to "+ignoreFile+": check that none is a real secret", lines)
 	}
 }
 
@@ -83,7 +103,13 @@ func pick(files []string, re *regexp.Regexp) (out []string) {
 	return out
 }
 
-func (h Hook) pushNotes(cfg *config.Config, files []string) {
+func (h Hook) pushNotes(cfg *config.Config, commits gitx.Commits, files []string) {
+	if slices.Contains(files, ignoreFile) {
+		args := slices.Concat([]string{"log", "-p", "-U0", "--remerge-diff", "--no-ext-diff", "--format="}, commits.Args, []string{"--", ignoreFile})
+		if diff, err := gitx.RunWith(h.Root, nil, commits.Stdin, args...); err == nil {
+			h.ignored("this push", diff)
+		}
+	}
 	if h.quiet(cfg) {
 		return
 	}

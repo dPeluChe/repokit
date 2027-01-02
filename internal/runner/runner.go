@@ -64,7 +64,7 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 			return
 		}
 		ok = false
-		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, "repokit run "+o.Name, r.Log))
+		fmt.Fprint(w, report.Failure(o.Name, o.Cmd, seconds(o.took), root, o.out, again(o.Name), r.Log))
 		if with := install(root, o); with != "" {
 			if !slices.Contains(hinted, with) {
 				fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", with)
@@ -120,9 +120,9 @@ func one(w io.Writer, root string, c config.Check) outcome {
 	cmd.Dir, cmd.Env, cmd.WaitDelay = root, Env(root, c.Cmd), 2*time.Second // for what it leaves running
 	if c.Heavy {
 		asked := time.Now()
-		done = turn(w, root, c.Name)
+		done = Turn(w, root, c.Name)
 		o.waited = time.Since(asked)
-		cmd.Env = append(cmd.Env, inTurn+"=1")
+		cmd.Env = InTurn(cmd.Env)
 	}
 	t := time.Now()
 	out, err := cmd.CombinedOutput()
@@ -171,4 +171,27 @@ func save(root, name, out string) string {
 		return ""
 	}
 	return p
+}
+
+// SaidYes is set while the commands run by --yes: to which ones, and in which clone.
+const SaidYes = "REPOKIT_SAID_YES"
+
+// ByYes is true when nobody approved these commands and --yes runs them: running one again needs it too.
+var ByYes bool
+
+func again(name string) string {
+	command := "repokit run " + Args([]string{name})
+	if ByYes {
+		command += " --yes"
+	}
+	return command
+}
+
+// Args are the names of checks as the arguments of a command: the repo wrote them, and a person copies it.
+func Args(names []string) string {
+	var words []string
+	for _, n := range names {
+		words = append(words, gitx.Word(n))
+	}
+	return strings.Join(words, " ")
 }

@@ -20,6 +20,8 @@ func TestGeneratedFilesHaveNoSize(t *testing.T) {
 		"/* Auto-generated file, do not edit by hand. 3 items */\n":             0,
 		"// Auto-generated IDs are validated here\n":                            600,
 		"// auto-generated test fixtures are rebuilt by the test\n":             600,
+		"// This is an auto-generated file name, not a stable key\n":            600,
+		"// This is a generated file from the schema\n":                         0,
 		"// Auto-generated file names are kept\n":                               600,
 		"/* x */\nauto-generated()\n":                                           601,
 		"// Slugs are automatically generated when a post is saved\n":           600,
