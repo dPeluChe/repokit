@@ -130,6 +130,8 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | One blocked command with a line of 2 MB made `feedback list` fail for good | 0.2.12 reads lines of any length, and cuts what it attaches |
 | Review | `update` said that there was no release when GitHub answered with its limit of requests | 0.2.12 says what it answered |
 | Review | The new test of `install.sh` passed on one Mac and failed in CI: the `sha256sum` that macOS brings exits with 0 for a line that it cannot read | 0.2.12 compares the checksum itself, and the test also runs with only the tools of the system |
+| 62 | Of 39 repos on a Mac, 3 had `heavy: true`: nothing proposed it, and the load went over 70 on 10 cores | `init`, `clean` and `prompt` write it for the commands that compile, and `status` names the ones without it. Test suites that do not compile are left out: most end in seconds and would wait for a build of minutes |
+| 65 | In the apps of Xcode `prompt` said "No linter found" beside a `make lint`, wrote the same build twice and put it on push | It reads the Makefile. What compiles never goes on push by itself |
 | Issue 85 | `file-size` asked to split the route tree that a router writes | 0.2.15 leaves out generated files, by their name or by what their first lines say |
 | Issue 95 | The docs of a workspace name `make check` of its other repos, and a clone of only the root gave a note for each one | 0.2.15 takes commands in `elsewhere` |
 | Issue 96 | `doctor` in a clone only to read mixed what fails in the machine with what fails in the repo | 0.2.15 prints them apart |
