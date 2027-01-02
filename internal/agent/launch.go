@@ -2,6 +2,7 @@ package agent
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -39,8 +40,10 @@ func takesNext(option, values string) bool {
 func unwrap(k call) call {
 	for len(k.args) > 0 {
 		name := path.Base(k.args[0])
-		if gnu, ok := strings.CutPrefix(name, "g"); ok && wrappers[gnu] != "" { // Homebrew: genv, gtimeout, gxargs
-			name = gnu
+		if gnu, ok := strings.CutPrefix(name, "g"); ok { // Homebrew: genv, gnohup, gxargs
+			if _, ok := wrappers[gnu]; ok {
+				name = gnu
+			}
 		}
 		values, ok := wrappers[name]
 		if name == "repokit" && len(k.args) > 1 && k.args[1] == "turn" {
@@ -71,6 +74,7 @@ func unwrap(k call) call {
 					k.env = append(k.env, "HOME=") // without the home folder, where the global config of git is
 				}
 				if option == 'S' { // more arguments of env, in one text
+					value = envEscape.ReplaceAllStringFunc(value, envUnescape)
 					for _, w := range rest {
 						value += " " + gitx.Word(w)
 					}
@@ -93,6 +97,19 @@ func unwrap(k call) call {
 		k.args = rest
 	}
 	return k
+}
+
+// The text of `env -S` is not of a shell: \_ and \t part two arguments, and \c ends it.
+var envEscape = regexp.MustCompile(`(?s)\\c.*|\\.`)
+
+func envUnescape(s string) string {
+	switch s[1] {
+	case 'c':
+		return ""
+	case '_', 't', 'n', 'r', 'f', 'v':
+		return " "
+	}
+	return s
 }
 
 // envOption tells what matters in an option of env: i (no variables at all), u (without one) or S (more arguments in a
