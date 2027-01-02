@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -131,18 +130,9 @@ func (s *Session) mail(root string) string {
 		say = append(say, fmt.Sprintf("repokit: feedback this repo gave has an answer: `repokit feedback show %d`%s.", read[0], others(read)))
 	}
 	if solve > 0 {
-		say = append(say, fmt.Sprintf("repokit: %d open feedback for this repo: `repokit feedback list %s`. Tell the person; close each one with what changed.", solve, argument(repo)))
+		say = append(say, fmt.Sprintf("repokit: %d open feedback for this repo: `repokit feedback list %s`. Tell the person; close each one with what changed.", solve, gitx.Word(repo)))
 	}
 	return strings.Join(say, "\n")
-}
-
-var plain = regexp.MustCompile(`^[\w./-]+$`)
-
-func argument(s string) string {
-	if plain.MatchString(s) {
-		return s
-	}
-	return gitx.Quote(s)
 }
 
 func others(ids []int) string {
@@ -292,7 +282,7 @@ func (s *Session) review(t turn) string {
 	if left := runner.Pending(t.Root, now.Tree, quick); len(left) > 0 {
 		names := config.Names(left)
 		fmt.Fprintf(&say, "repokit: %s changed in %s and %s has not passed on it.\nRun `repokit run %s` there and fix what it finds. If this is unfinished on purpose, tell the person what is not checked yet.\n",
-			what, t.Root, strings.Join(names, ", "), strings.Join(names, " "))
+			what, t.Root, strings.Join(names, ", "), runner.Args(names))
 	}
 	if weaker := s.weaker(t, cfg, files); len(weaker) > 0 {
 		fmt.Fprintf(&say, "repokit: a check got weaker in %s since this turn started:\n", t.Root)

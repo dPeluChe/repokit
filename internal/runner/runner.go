@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -177,9 +176,22 @@ func save(root, name, out string) string {
 // SaidYes is set while the commands run by --yes: to which ones, and in which clone.
 const SaidYes = "REPOKIT_SAID_YES"
 
+// ByYes is true when nobody approved these commands and --yes runs them: running one again needs it too.
+var ByYes bool
+
 func again(name string) string {
-	if os.Getenv(SaidYes) != "" {
-		name += " --yes"
+	command := "repokit run " + Args([]string{name})
+	if ByYes {
+		command += " --yes"
 	}
-	return "repokit run " + name
+	return command
+}
+
+// Args are the names of checks as the arguments of a command: the repo wrote them, and a person copies it.
+func Args(names []string) string {
+	var words []string
+	for _, n := range names {
+		words = append(words, gitx.Word(n))
+	}
+	return strings.Join(words, " ")
 }

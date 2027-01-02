@@ -16,11 +16,7 @@ import (
 // Show prints the commands as a person has to read them.
 func Show(out io.Writer, checks []config.Check, indent string) {
 	for _, c := range checks {
-		name := Plainly(c.Name)
-		if strings.Contains(name, "\n") { // it would look like two checks
-			name = strconv.Quote(name)
-		}
-		fmt.Fprintf(out, "%s%s: %s\n", indent, name, strings.ReplaceAll(Plainly(strings.TrimRight(c.Cmd, "\n")), "\n", "\n"+indent+"    "))
+		fmt.Fprintf(out, "%s%s: %s\n", indent, Plainly(c.Name), strings.ReplaceAll(Plainly(strings.TrimRight(c.Cmd, "\n")), "\n", "\n"+indent+"    "))
 	}
 }
 
@@ -46,7 +42,7 @@ func MayRun(out io.Writer, root string, cfg *config.Config, checks []config.Chec
 	if yes && err == nil {
 		_ = os.Setenv(runner.SaidYes, said) // a check can call `repokit run` for another one
 	}
-	if yes || err == nil && os.Getenv(runner.SaidYes) == said {
+	if runner.ByYes = yes || err == nil && os.Getenv(runner.SaidYes) == said; runner.ByYes {
 		return true
 	}
 	fmt.Fprintf(out, "BLOCKED trust  nobody approved the commands in %s for this clone, or they changed. Nothing ran:\n", config.File)

@@ -66,7 +66,7 @@ func runChecks(w io.Writer, root string, names []string, yes bool) error {
 	if len(checks) == 0 {
 		return fmt.Errorf("%s has no checks", config.File)
 	}
-	if !hooks.MayRun(w, root, cfg, checks, yes, strings.Join(append([]string{"repokit run"}, names...), " ")) {
+	if !hooks.MayRun(w, root, cfg, checks, yes, strings.TrimSpace("repokit run "+runner.Args(names))) {
 		return hooks.ErrBlocked
 	}
 	_, passed := runner.Run(w, root, checks, cfg.Parallel, false)

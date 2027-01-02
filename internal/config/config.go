@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"gopkg.in/yaml.v3"
@@ -157,6 +158,9 @@ func (c *Config) validate() error {
 	for _, ch := range c.Checks {
 		if seen[ch.Name] {
 			return fmt.Errorf("check %q appears twice", ch.Name)
+		}
+		if strings.HasPrefix(ch.Name, "-") || strings.ContainsFunc(ch.Name, unicode.IsControl) { // repokit puts it in commands for a person to copy
+			return fmt.Errorf("check %q: a name is one line, with no control characters, and does not begin with -", ch.Name)
 		}
 		seen[ch.Name] = true
 	}

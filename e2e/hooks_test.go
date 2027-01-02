@@ -416,12 +416,12 @@ func TestNothingRunsBeforeAPersonReadsIt(t *testing.T) {
 	b := sandbox(t)
 	b.asks = true
 	b.env = append(b.env, "CI=")
-	b.commit(".repokit.yml", "checks:\n  lint: touch ran; false\n  typecheck: touch ran\n  \"\\e[8mtest\": touch ran\npush: [lint]\n", "x")
+	b.commit(".repokit.yml", "checks:\n  lint: touch ran; false\n  typecheck: touch ran\n  \"\\u202Etest\": touch ran\npush: [lint]\n", "x")
 	b.must("git", "switch", "-qc", "feat")
 	b.write("a.ts", "let a = 1\n")
 	b.must("git", "add", ".")
 	shown := []string{"BLOCKED trust  nobody approved the commands", "lint: touch ran; false"}
-	b.says(b.fails(append(shown, "`repokit run --yes`", `"\x1b[8mtest": touch ran`), "repokit", "run"), "Nothing ran")
+	b.says(b.fails(append(shown, "`repokit run --yes`", `"\u202etest": touch ran`), "repokit", "run"), "Nothing ran")
 	b.silent(b.fails([]string{"typecheck: touch ran", "`repokit run typecheck --yes`"}, "repokit", "run", "typecheck"), "lint:")
 	b.fails(append(shown, "ok   secrets", "FAIL", "`repokit gate --yes`"), "repokit", "gate")
 	b.fails([]string{"`repokit gate main --yes`"}, "repokit", "gate", "main")
@@ -453,12 +453,13 @@ func TestAYesIsForOneClone(t *testing.T) {
 	b := sandbox(t)
 	b.asks = true
 	b.env = append(b.env, "CI=")
-	b.write(".repokit.yml", "checks:\n  lint: repokit run typecheck\n  typecheck: touch ran\n  \"far\\n  lint\": cd other && repokit run typecheck\n")
+	b.write(".repokit.yml", "checks:\n  lint: repokit run typecheck\n  typecheck: touch ran\n  far lint: cd other && repokit run typecheck\n  \"it's $(x)\": \"false\"\n")
 	b.must("git", "init", "-q", "other")
 	b.must("cp", ".repokit.yml", "other/.repokit.yml")
-	b.fails([]string{`"far\n  lint": cd other`}, "repokit", "run")
+	b.fails([]string{"`repokit run 'far lint' 'it'\\''s $(x)' --yes`"}, "repokit", "run", "far lint", "it's $(x)")
+	b.fails([]string{"Run again: repokit run 'it'\\''s $(x)' --yes"}, "repokit", "run", "it's $(x)", "--yes")
 	b.fails([]string{"can run too"}, "repokit", "run", "lint")
-	b.fails([]string{"BLOCKED trust"}, "repokit", "run", "far\n  lint", "--yes")
+	b.fails([]string{"BLOCKED trust"}, "repokit", "run", "far lint", "--yes")
 	if b.has("other/ran") {
 		t.Error("the yes went to another clone")
 	}
@@ -466,4 +467,7 @@ func TestAYesIsForOneClone(t *testing.T) {
 	if !b.has("ran") {
 		t.Error("a check could not call another one")
 	}
+	b.write("other/.repokit.yml", "checks:\n  typecheck: echo no; false\n")
+	b.must("sh", "-c", "cd other && repokit trust")
+	b.silent(b.fails([]string{"Run again: repokit run typecheck"}, "repokit", "run", "far lint", "--yes"), "typecheck --yes")
 }
