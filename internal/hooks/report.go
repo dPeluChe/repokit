@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/dPeluChe/repokit/internal/config"
 	"github.com/dPeluChe/repokit/internal/gitx"
@@ -17,6 +18,8 @@ type Report struct {
 	Result  string          `json:"result"` // pass, fail, rules-only, nothing-reviewed or audit
 	Rules   []Finding       `json:"rules"`
 	Checks  []runner.Result `json:"checks"`
+
+	blocking []string // the notes that fail this gate
 }
 
 // Finding is what one rule said.
@@ -35,6 +38,11 @@ func (r *Report) add(rule, status, why string, lines []string) {
 	if r != nil { // a commit and a push make none
 		r.Rules = append(r.Rules, Finding{rule, status, why, lines})
 	}
+}
+
+// blocked is true once any rule stopped the gate.
+func (r *Report) blocked() bool {
+	return slices.ContainsFunc(r.Rules, func(f Finding) bool { return f.Status == "blocked" })
 }
 
 // end is the last line of the gate, and its result.

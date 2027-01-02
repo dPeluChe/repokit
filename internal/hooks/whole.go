@@ -79,5 +79,9 @@ func (h Hook) found(rule, why string, lines []string) {
 		h.ok(rule)
 		return
 	}
+	if slices.Contains(h.report.blocking, rule) {
+		h.block(rule, why, lines)
+		return
+	}
 	h.note(rule, why, lines)
 }

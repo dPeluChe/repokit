@@ -175,12 +175,21 @@ func TestDocsAndOrphans(t *testing.T) {
 	b.fails([]string{"FAIL docs", "README.md:1  docs/GUIDE.md  does not exist"}, "repokit", "docs")
 	out := b.must("repokit", "orphans")
 	b.says(out, "Nobody names them (1)", "src/old.ts  1 lines  not committed yet", "do not delete")
-	b.silent(out, "src/a.ts")
+	b.silent(out, "src/a.ts", "Docs that")
+	for _, n := range []string{"n1", "n2", "n3"} {
+		b.write("docs/RESEARCH/"+n+".md", "x\n")
+	}
+	out = b.must("repokit", "orphans")
+	b.says(out, "Nobody names them (1)", "Docs that no other doc links", "(3)", "  docs/RESEARCH/  3")
+	b.silent(out, "n1.md")
+	b.says(b.must("repokit", "orphans", "--all"), "  docs/RESEARCH/n1.md")
 	b.write(".repokit.yml", "keep: [src/old.ts]\n")
+	b.says(b.must("repokit", "orphans"), "docs/RESEARCH/  3", "somebody names every other file")
+	b.write(".repokit.yml", "keep: [src/old.ts, docs/RESEARCH/]\n")
 	b.write("docs/GUIDE.md", "`npm run nope`\n")
 	b.write("package.json", `{"main":"src/index.ts","scripts":{"dev":"x"}}`)
 	b.says(b.must("repokit", "orphans"), "somebody names every file")
-	b.says(b.must("repokit", "docs"), "looked up 1 links, 0 paths and 1 commands of 2 docs", "note  1 commands", "docs/GUIDE.md:1  npm run nope", "repokit ok")
+	b.says(b.must("repokit", "docs"), "looked up 1 links, 0 paths and 1 commands of 5 docs", "note  1 commands", "docs/GUIDE.md:1  npm run nope", "repokit ok")
 }
 
 func TestGateSaysWhatTheBranchLeftBehind(t *testing.T) {
