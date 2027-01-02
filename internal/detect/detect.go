@@ -22,7 +22,11 @@ func Exists(root, name string) bool {
 
 // Read is a file's text, empty when it is not there.
 func Read(root, name string) string {
-	b, _ := os.ReadFile(filepath.Join(root, name))
+	file := at(root, name)
+	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() { // `make -f /dev/stdin` would wait for ever
+		return ""
+	}
+	b, _ := os.ReadFile(file)
 	return string(b)
 }
 
@@ -33,7 +37,8 @@ func Checks(root string) (checks []config.Check, source string) {
 		return checks, source
 	}
 	var from []string
-	for _, dir := range Projects(root) {
+	dirs := Projects(root)
+	for _, dir := range dirs {
 		found, stack := stacks(filepath.Join(root, dir))
 		for _, c := range found {
 			name := c.Name + "-" + strings.ReplaceAll(dir, "/", "-")
@@ -49,10 +54,20 @@ func Checks(root string) (checks []config.Check, source string) {
 			from = append(from, dir+" ("+stack+")")
 		}
 	}
-	if len(checks) == 0 {
-		return build(root)
+	if len(checks) > 0 {
+		// the root can be an app that only its Makefile knows, or a Makefile that calls the folders again
+		own := slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool {
+			return delegates(root, c.Cmd, dirs)
+		})
+		if len(own) > 0 {
+			from = append(from, "make")
+		}
+		return append(own, checks...), strings.Join(from, ", ")
 	}
-	return checks, strings.Join(from, ", ")
+	if checks = makeTargets(root, true); len(checks) > 0 {
+		return checks, "make"
+	}
+	return build(root)
 }
 
 // build is the only proof a site without lint, types or tests has.
@@ -107,27 +122,35 @@ func quote(s string) string {
 }
 
 func stacks(root string) (checks []config.Check, source string) {
-	all := []struct {
-		name string
-		find func(string) []config.Check
-	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}, {"shell", shell}}
 	var from []string
 	taken := map[string]bool{}
-	for _, s := range all {
-		if s.name == "shell" && len(checks) > 0 {
-			continue
-		}
-		found := s.find(root)
+	add := func(name string, found []config.Check) {
 		if len(found) > 0 {
-			from = append(from, s.name)
+			from = append(from, name)
 		}
 		for _, c := range found {
 			if taken[c.Name] {
-				c.Name += "-" + s.name
+				c.Name += "-" + name
 			}
 			taken[c.Name] = true
 			checks = append(checks, c)
 		}
+	}
+	for _, s := range []struct {
+		name string
+		find func(string) []config.Check
+	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}} {
+		add(s.name, s.find(root))
+	}
+	lint := calls(root, "make lint")
+	scripts := len(checks) == 0
+	if scripts && !slices.ContainsFunc(lint, func(c call) bool { _, ok := c.after("shellcheck"); return ok }) {
+		add("shell", shell(root))
+	}
+	if len(checks) > 0 { // only what nobody else gave: its build is one of theirs
+		add("make", slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool {
+			return c.Name == "build" || taken[c.Name] && (!scripts || !slices.ContainsFunc(lint, call.works))
+		}))
 	}
 	return checks, strings.Join(from, ", ")
 }

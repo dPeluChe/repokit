@@ -60,8 +60,8 @@ var (
 	target    = regexp.MustCompile(`(?m)^([\w.-]+(?:[ \t]+[\w.-]+)*)[ \t]*::?(?:[^=]|$)`)
 )
 
-// Docs reads the Markdown that describes the repo today; history may point at what is gone. What matches away
-// is in another place, as the docs say.
+// Docs reads the Markdown that describes the repo today; history may point at what is gone. What matches away, a path
+// or a command, is in another place, as the docs say.
 func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 	folded := map[string]bool{}
 	for _, f := range t.Files {
@@ -121,7 +121,7 @@ func Docs(t *Tree, away ...string) (out []Broken, seen Seen) {
 				}
 				if r := runs.FindStringSubmatch(span); r != nil {
 					if names, problem := t.namesFor(r); names != nil {
-						if slices.Contains(names, r[3]) {
+						if slices.Contains(names, r[3]) || slices.ContainsFunc(away, func(a string) bool { return config.Match(a, strings.TrimSpace(r[0])) }) {
 							problem = ""
 						}
 						add(span, problem, Command)

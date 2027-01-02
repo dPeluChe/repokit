@@ -36,6 +36,7 @@ type Result struct {
 	Command string  `json:"command"`
 	Seconds float64 `json:"seconds"`
 	Log     string  `json:"log,omitempty"`
+	Missing string  `json:"missing,omitempty"` // the command that is not on this machine, when it failed for that
 }
 
 // Run executes the checks and reports whether all passed: first the ones in together, at the same time,
@@ -53,7 +54,7 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 	say := func(o outcome) {
 		r := Result{Name: o.Name, Status: "pass", Command: o.Cmd, Seconds: o.took.Round(time.Millisecond).Seconds()}
 		if o.err != nil {
-			r.Status, r.Log = "fail", save(root, o.Name, o.out)
+			r.Status, r.Log, r.Missing = "fail", save(root, o.Name, o.out), notHere(o.code, o.out)
 		}
 		results = append(results, r)
 		if o.err == nil {
@@ -70,8 +71,8 @@ func Run(w io.Writer, root string, checks []config.Check, together []string, eac
 				fmt.Fprintf(w, "Dependencies are not installed here: run `%s` first\n", with)
 			}
 			hinted = append(hinted, with)
-		} else if o.code == 127 {
-			fmt.Fprintf(w, "%s stopped at a command that is not here (exit 127): a tool to install, or a wrong path in the check. It says nothing about the code\n", o.Name)
+		} else if r.Missing != "" {
+			fmt.Fprintf(w, "%s stopped at a command that is not here (%s): a tool to install, or a wrong path in the check. It says nothing about the code\n", o.Name, r.Missing)
 		}
 	}
 	var group, rest []config.Check
@@ -133,6 +134,27 @@ func one(w io.Writer, root string, c config.Check) outcome {
 	done()
 	o.out, o.err, o.code = string(out), err, cmd.ProcessState.ExitCode()
 	return o
+}
+
+var (
+	noCommand = regexp.MustCompile(`(?m)^\S*sh: (?:(?:line )?\d+: )?(\S+): (?:command )?not found$`)
+	// make ends with 2 for this too, and the one of macOS starts a command of one word without a shell
+	noneInMake = regexp.MustCompile(`(?m)^g?make(?:\[\d+\])?: (\S+): (?:No such file or directory|Command not found)\ng?make(?:\[\d+\])?: \*\*\* \[`)
+	make127    = regexp.MustCompile(`(?m)^g?make(?:\[\d+\])?: \*\*\* \[.*\] Error 127$`)
+)
+
+// notHere is the command that a check did not find, or the exit code that says so.
+func notHere(code int, out string) string {
+	if m := noneInMake.FindStringSubmatch(out); m != nil {
+		return m[1]
+	}
+	if code != 127 && !make127.MatchString(out) {
+		return ""
+	}
+	if all := noCommand.FindAllStringSubmatch(out, -1); len(all) > 0 {
+		return all[len(all)-1][1]
+	}
+	return "exit 127"
 }
 
 func summary(passed []outcome, total time.Duration) string {

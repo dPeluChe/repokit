@@ -38,6 +38,7 @@ func (r *proof) note(name, text string) { fmt.Fprintf(r.out, "note  %-10s %s\n",
 // Machine commits a fake secret in a throwaway repo, through your real git config.
 func Machine(out io.Writer) error {
 	r := &proof{out: out}
+	fmt.Fprintln(out, "This machine, for every repo:")
 	cmd, installed := hooks.Installed("pre-commit")
 	r.line(installed, "hooks", "registered: "+strings.TrimSuffix(cmd, " hook pre-commit"), "not registered: `repokit install`")
 	if installed {
@@ -114,14 +115,10 @@ func push(r *proof, dir string, git func(...string) (string, error), try func(st
 	return nil
 }
 
-// Repo checks what this clone needs for the hooks to reach it.
+// Repo checks what the repo says, and then what this clone needs for the hooks to reach it.
 func Repo(out io.Writer, root, version string) error {
 	r := &proof{out: out}
-	for _, e := range hooks.Events {
-		if list, err := gitx.Run(root, "hook", "list", e); err != nil || !slices.Contains(strings.Fields(strings.ReplaceAll(list, "\t", ":")), "repokit-"+e) { // "disabled<tab>name" is off
-			r.line(false, "this repo", "", "git does not run repokit on "+e+" here: look at `git hook list "+e+"`")
-		}
-	}
+	fmt.Fprintln(out, "\nThe repo, the same in every clone:")
 	cfg, err := config.Load(root, version)
 	switch {
 	case err != nil:
@@ -130,12 +127,23 @@ func Repo(out io.Writer, root, version string) error {
 		r.note("config", "no "+config.File+": only the rules run. `repokit prompt` explains how to write it")
 	default:
 		r.line(true, "config", fmt.Sprintf("%d checks, %d on commit, %d on push", len(cfg.Checks), len(cfg.Commit), len(cfg.Push)), "")
-		if len(cfg.Commit)+len(cfg.Push) > 0 {
-			r.line(hooks.Trusted(root, cfg), "trust", "this clone may run them", "nobody approved the commands, so "+hooks.Untrusted+": read "+config.File+", then `repokit trust`")
-		}
 	}
 	if migrate.Wired(root) {
 		r.note("flowkit", "this repo still has flowkit: see `repokit clean`")
+	}
+	fmt.Fprintln(out, "\nThis clone, which only matters to commit and push from it:")
+	reached := true
+	for _, e := range hooks.Events {
+		if list, err := gitx.Run(root, "hook", "list", e); err != nil || !slices.Contains(strings.Fields(strings.ReplaceAll(list, "\t", ":")), "repokit-"+e) { // "disabled<tab>name" is off
+			reached = false
+			r.line(false, "hooks", "", "git does not run repokit on "+e+" here: look at `git hook list "+e+"`")
+		}
+	}
+	if reached {
+		r.line(true, "hooks", "git runs repokit here", "")
+	}
+	if cfg != nil && len(cfg.Commit)+len(cfg.Push) > 0 {
+		r.line(hooks.Trusted(root, cfg), "trust", "this clone may run the checks", "nobody approved the commands, so "+hooks.Untrusted+": read "+config.File+", then `repokit trust`")
 	}
 	if r.failed {
 		return hooks.ErrBlocked
