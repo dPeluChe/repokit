@@ -18,7 +18,8 @@ every repo's own hooks, and flowkit needed a wrapper to call them again.
 an update is applied only if its checksum matches and the new binary runs, a project can turn a
 rule off, and marking an older GitHub release as "latest" takes every machine back to it. The
 checksum comes from the same place as the binary: it catches a broken download, not a stolen
-account.
+account. Each release also has a provenance that GitHub signs: `gh attestation verify <file> -R dPeluChe/repokit` says
+which workflow and commit made it. `repokit update` does not check it: that needs `gh`, or a second copy of Sigstore inside.
 
 **Go, with gitleaks inside.** A hook runs on every commit, so it has to start in milliseconds, and
 gitleaks as a library leaves one file to install. gitleaks counts config extensions in a global

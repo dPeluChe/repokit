@@ -72,8 +72,13 @@ func Render(version string, cfg *config.Config) (string, error) {
 	return b.String(), nil
 }
 
+// Write makes the config. A link with its name could send it out of the repo.
 func Write(root, text string) error {
-	return os.WriteFile(filepath.Join(root, config.File), []byte(text), 0o644)
+	file := filepath.Join(root, config.File)
+	if info, err := os.Lstat(file); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is a link or a folder: take it out first", config.File)
+	}
+	return os.WriteFile(file, []byte(text), 0o644)
 }
 
 var (

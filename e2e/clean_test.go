@@ -253,3 +253,27 @@ func TestCleanInAWorktree(t *testing.T) {
 	b.must("git", "-C", main, "worktree", "add", "-q", b.dir)
 	b.says(b.must("repokit", "clean"), "only in the main clone", filepath.Join(main, ".claude/skills/ship/SKILL.md")+" (flowkit gate)", "Change `flowkit gate` first")
 }
+
+func TestInitDoesNotWriteThroughALink(t *testing.T) {
+	b := sandbox(t)
+	b.commit("go.mod", "module x\n\ngo 1.22\n", "x")
+	out := filepath.Join(b.home, "out.yml")
+	if err := os.Symlink(out, filepath.Join(b.dir, ".repokit.yml")); err != nil {
+		t.Fatal(err)
+	}
+	b.fails([]string{".repokit.yml is a link"}, "repokit", "init")
+	if _, err := os.Stat(out); err == nil {
+		t.Error("it wrote out of the repo")
+	}
+}
+
+func TestAHookThatNamesTheWrapperStays(t *testing.T) {
+	b := sandbox(t)
+	hooks := filepath.Join(b.home, "hooks")
+	b.must("git", "config", "--global", "core.hooksPath", hooks)
+	b.write("../hooks/pre-commit", "#!/bin/sh\n# Chain wrapper (flowkit): x\n")
+	b.write("../hooks/pre-push", "#!/bin/sh\n# mine, in place of the\n# Chain wrapper (flowkit)\n")
+	out := b.must("repokit", "clean", "--machine")
+	b.says(out, "remove "+filepath.Join(hooks, "pre-commit"), "core.hooksPath stays", "pre-push")
+	b.silent(out, "remove "+filepath.Join(hooks, "pre-push"))
+}

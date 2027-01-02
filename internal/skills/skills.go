@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -144,10 +145,20 @@ func look(dir, realDir, name string) (s *Skill, problem string) {
 	return nil, p + "  is linked but has no SKILL.md: no agent loads it"
 }
 
+// readSome stops at 1 MB: the file can be a link to anything, also to one that never ends.
+func readSome(file string) ([]byte, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, 1<<20))
+}
+
 const maxDescription = 1024 // the limit of agentskills.io
 
 func (r *Report) judge(s Skill) {
-	b, err := os.ReadFile(filepath.Join(s.Real, "SKILL.md"))
+	b, err := readSome(filepath.Join(s.Real, "SKILL.md"))
 	if err != nil {
 		r.Broken = append(r.Broken, err.Error())
 		return
