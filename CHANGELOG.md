@@ -5,6 +5,10 @@
 - `repokit turn -- <command>` runs any command when no other heavy one is running on this machine, in line with the checks that have `heavy: true`: a build by hand, in a Makefile or in a script. It keeps the output and the exit code, and the guard reads the command inside
 - A `heavy` check also waits for its turn in a self-hosted runner of GitHub Actions: it shares the machine with other builds. In the other CI nobody waits, as before
 - The guard reads the command that `taskpolicy` launches
+- Each release carries a provenance signed by GitHub: `gh attestation verify <file> -R dPeluChe/repokit` says which workflow and commit made it. A tag that is not in `main` is not published
+- `install.sh` and `repokit update` only follow https, and a download cut short runs nothing. `update` compares the whole line of the checksum
+- `repokit init` does not write through a link named `.repokit.yml`, and `repokit skills` stops reading a `SKILL.md` at 1 MB
+- `repokit clean --machine` takes for a wrapper of flowkit only a hook that starts as one, and not any that names it
 
 ## 0.2.14 (2027-01-01)
 
