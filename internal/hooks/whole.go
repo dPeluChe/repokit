@@ -80,7 +80,6 @@ func (h Hook) found(rule, why string, lines []string) {
 		return
 	}
 	if slices.Contains(h.report.blocking, rule) {
-		h.report.stopped = true
 		h.block(rule, why, lines)
 		return
 	}

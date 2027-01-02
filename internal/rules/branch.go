@@ -125,9 +125,10 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 			add(r + " no longer fails the gate")
 		}
 	}
-	if had, has := before.Runners(), after.Runners(); len(had) > 0 && len(has) == 0 {
-		add("the `ci.runners` list is gone, so a job can run anywhere")
-	} else if len(had) > 0 {
+	if had, has := before.Runners(), after.Runners(); len(had) > 0 {
+		if len(has) == 0 {
+			add("the `ci.runners` list is gone, so a job can run anywhere")
+		}
 		for _, r := range has {
 			if !anyCase(had, r) {
 				add("`ci.runners` now lets a job run on " + r)

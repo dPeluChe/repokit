@@ -116,7 +116,6 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 
 // rules is every rule on what the branch changes. leaked is true when the guard already stopped something.
 func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string, leaked bool) (ok bool, err error) {
-	ok = true
 	if !leaked {
 		h.ok("secrets", "env-files")
 	}
@@ -127,9 +126,7 @@ func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string,
 	if ignored := rules.NewlyIgnored(diff); len(ignored) > 0 {
 		h.note("secrets", "this branch adds these lines to .gitleaksignore: check that none is a real secret", ignored)
 	}
-	if !h.bar(cfg, fork, diff) {
-		ok = false
-	}
+	h.bar(cfg, fork, diff)
 	if cfg.Enabled("file-size") {
 		long, err := rules.Grown(h.Root, fork, rules.WorkTree, files, cfg.FileLines())
 		if err != nil {
@@ -150,7 +147,7 @@ func (h Hook) rules(cfg *config.Config, fork string, files, loose, env []string,
 	if err := h.whole(cfg, fork, files); err != nil {
 		return false, err
 	}
-	return ok && !h.report.stopped, nil
+	return !h.report.blocked(), nil
 }
 
 // fileNotes are the rules that read files and block only when the repo asks for it, on what is new since fork.
@@ -210,10 +207,10 @@ func (h Hook) ok(rules ...string) {
 	fmt.Fprintf(h.Out, "ok   %s\n", strings.Join(rules, ", "))
 }
 
-func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
+func (h Hook) bar(cfg *config.Config, fork, diff string) {
 	found, on := rules.Weaker(h.Root, h.Version, cfg, fork, diff)
 	if !on {
-		return true
+		return
 	}
 	strict, reasoned, allowed := rules.Judge(cfg, found)
 	if idle := rules.Useless(cfg); len(idle) > 0 {
@@ -231,10 +228,9 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) bool {
 	if len(strict) > 0 {
 		h.block("lowered-bar", "this branch makes a check weaker", strict)
 		fmt.Fprintf(h.Out, "Fix it, or add an `allow` entry with a reason and an end date to %s\n", config.File)
-		return false
+		return
 	}
 	h.ok("lowered-bar")
-	return true
 }
 
 func (h Hook) uncommitted() ([]string, error) {

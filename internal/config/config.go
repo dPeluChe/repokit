@@ -25,7 +25,7 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout", "ci-hardening", "data-files"}
+var optional = append([]string{"env-files", "agent-signature", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "agent-notes"}, notes...)
 
 // notes are the rules of the gate that only say something, and that `block` turns into a failure.
 var notes = []string{"file-size", "doc-links", "orphans", "swallowed-errors", "stop-by-name", "ci-timeout", "ci-hardening", "data-files"}

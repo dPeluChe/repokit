@@ -198,7 +198,7 @@ func (w flow) borrowed(us string) map[string]int {
 
 // lends is a job that runs a pull request on a machine of the owner.
 func (w flow) lends(j job) bool {
-	return words(w.On, "pull_request", "pull_request_target") && words(j.RunsOn, "self-hosted")
+	return words(w.On, "pull_request", "pull_request_target") && slices.Contains(labels(&j.RunsOn), "self-hosted")
 }
 
 func (w flow) lent() bool {
