@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `repokit turn -- <command>` runs any command when no other heavy one is running on this machine, in line with the checks that have `heavy: true`: a build by hand, in a Makefile or in a script. It keeps the output and the exit code, and the guard reads the command inside
+- A `heavy` check also waits for its turn in a self-hosted runner of GitHub Actions: it shares the machine with other builds. In the other CI nobody waits, as before
+- The guard reads the command that `taskpolicy` launches
 - `block: [swallowed-errors, ci-timeout]` in `.repokit.yml` makes those notes fail `repokit gate`. `limits.enforce` is the same for `file-size`
 - `ci.runners: [label]` notes a new CI job on any other runner
 - `repokit orphans` puts the markdown of `docs/` apart from the code, one line for each folder

@@ -81,7 +81,28 @@ it: checks that already use every core gain little. A `heavy` one still waits fo
 Two or more builds at the same time take longer than one after the other: with four, a `cargo` build
 went from 44 to 172 seconds. A check with `heavy: true` waits while another heavy one runs for the same person on
 the machine, in any repo or session, and says which one it waits for. The turn ends when repokit does, also when
-somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
+somebody stops it, and nobody waits more than 30 minutes. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
+
+In CI nobody waits, because the machine is only for that job. A self-hosted runner of GitHub Actions does wait
+(`RUNNER_ENVIRONMENT=self-hosted`): it is a machine where other builds run. Give its job more minutes for that.
+
+A command that is not a check waits in the same line with `repokit turn`:
+
+```sh
+repokit turn -- make build
+repokit turn -- taskpolicy -c utility xcodebuild test   # also with low priority, on macOS
+```
+
+It keeps the input, the output and the exit code (128 and the number of the signal, as a shell says it). To stop it, send
+`TERM` or `HUP` to repokit, which passes the signal to the command and to everything still running below it. The turn lasts as long as
+the command does, also when it takes its time to stop or ignores the signal. Once it ends, the turn waits ten seconds at most
+for the others that got the signal.
+
+So the next one can start with work still running when one of those others ignores the signal, when the signal went to the command and not to
+repokit, after a `kill -9` to repokit, and when the command leaves something in the background.
+
+Inside a turn nobody waits again, so a target of a Makefile can use
+it and be a `heavy` check too.
 
 ## A root with several projects
 
