@@ -86,10 +86,10 @@ func gitSub(sub string, args []string) verdict {
 	values := map[string]string{"config": "f", "commit": "mFCct", "push": "o", "branch": "u", "checkout": "bB", "switch": "cC", "clean": "e", "log": "SGLn", "grep": "efABCm"}
 	attached := map[string]string{"commit": "uS"}
 	long, short, rest := flags(args, values[sub], attached[sub])
-	is := func(name string) bool { // git accepts a long option cut short: --forc, --no-veri
+	is := func(name string) bool { // git accepts a long option cut short: --no-veri, --mirr
 		return slices.ContainsFunc(long, func(l string) bool {
 			l, _, _ = strings.Cut(l, "=")
-			return l == name || len(l) > 6 && strings.HasPrefix(name, l)
+			return l == name || len(l) > 2 && strings.HasPrefix(name, l)
 		})
 	}
 	has := func(letter string) bool { return strings.Contains(short, letter) }
@@ -102,7 +102,7 @@ func gitSub(sub string, args []string) verdict {
 		return gitConfig(long, rest)
 	case "push":
 		switch {
-		case slices.Contains(long, "--force") || has("f") || slices.Contains(long, "--mirror"):
+		case slices.Contains(long, "--force") || has("f") || is("--mirror"):
 			return stop("git push --force", "Use --force-with-lease if the remote branch really needs a rewrite.")
 		case slices.ContainsFunc(rest, func(r string) bool { return strings.HasPrefix(r, "+") }):
 			return stop("git push +branch forces it", "Use --force-with-lease if the remote branch really needs a rewrite.")

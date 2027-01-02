@@ -2,6 +2,7 @@ package agent
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,12 +10,15 @@ import (
 
 const maxDirs = 64
 
+var allExport = regexp.MustCompile(`^-[a-zA-Z]*a`) // set -a
+
 // state is what running a command can change for the next one.
 type state struct {
 	dirs  []string   // where we may be
 	prev  []string   // where `cd -` goes
 	stack [][]string // of pushd
 	vars  map[string][]string
+	sent  []string   // the variables that the commands it runs get too
 	args  [][]string // of the function we are in
 	funcs map[string][]function
 	over  bool // it left: nothing after it runs
@@ -51,7 +55,7 @@ func join(a, b state) state {
 	if b.over {
 		return a
 	}
-	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), stack: byPlace(a.stack, b.stack), args: byPlace(a.args, b.args),
+	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), sent: either(a.sent, b.sent), stack: byPlace(a.stack, b.stack), args: byPlace(a.args, b.args),
 		vars: map[string][]string{}, funcs: maps.Clone(a.funcs)}
 	if len(out.dirs) > maxDirs {
 		out.dirs = append(out.dirs[:maxDirs], unknown)
@@ -120,9 +124,13 @@ func (p *parser) builtin(k call) {
 			p.vars[a] = []string{unknown}
 			if name == "unset" && a != "HOME" && slices.Contains(elsewhere, a) {
 				delete(p.vars, a)
+				p.sent = slices.DeleteFunc(slices.Clone(p.sent), func(s string) bool { return s == a })
 			}
 		}
 	case "set":
+		if slices.ContainsFunc(k.args[1:], func(a string) bool { return a == "allexport" || allExport.MatchString(a) }) {
+			p.sent = either(p.sent, elsewhere)
+		}
 		if i := slices.Index(k.args, "--"); i > 0 {
 			p.args = k.full[i+1:]
 		} else if len(k.args) > 1 && !strings.HasPrefix(k.args[1], "-") && !strings.HasPrefix(k.args[1], "+") {

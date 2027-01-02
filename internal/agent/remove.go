@@ -102,12 +102,18 @@ func (p Place) find(c call) verdict {
 
 // deletes is true for rm, and for a shell that has one in its text.
 func deletes(k call) bool {
+	text := ""
 	if i := slices.IndexFunc(k.args, inline.MatchString); i > 0 && i+1 < len(k.args) && isShell(k.name()) {
-		return slices.ContainsFunc(split(k.args[i+1]), func(words []string) bool {
+		text = k.args[i+1]
+	} else if k.name() == "eval" {
+		text = strings.Join(k.args[1:], " ")
+	}
+	if text != "" {
+		return slices.ContainsFunc(split(text), func(words []string) bool {
 			for len(words) > 1 && slices.Contains(opens, words[0]) {
 				words = words[1:]
 			}
-			return fromFields(words).name() == "rm"
+			return deletes(fromFields(words))
 		})
 	}
 	return k.name() == "rm"

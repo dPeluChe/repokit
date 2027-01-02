@@ -5,6 +5,7 @@
 - The guard reads a command up to where it has a syntax error, as a shell does: a lost `)` at the end hid an `rm -r`, a variable or a function that came before
 - The guard stops a commit or a push with another `HOME`, `XDG_CONFIG_HOME` or `GIT_CONFIG_SYSTEM`, or with `env -i`: no hook runs there. Also `git config -f <file> core.hooksPath` and `include.path`
 - It asks before an `rm -r` whose path starts outside the repo and ends in `$(...)` or in something it cannot read, goes through a link that the same command makes, or is written as `$'\x2f'`. The folder where a command happens to run is no longer yours when it is outside the workspace and is not a repo
+- It reads zsh-only commands, such as `print ${(f)x}`, with a zsh parser: a `bash -c` or an `eval` after one of them was not seen. It also knows git options cut short (`git push --mirr`)
 - It asks before `find ... -delete` and `find ... -exec rm` outside the repo or workspace
 - It asks the person before `repokit trust` and `repokit clean --machine --apply`. `repokit prompt` told agents to approve the commands that they wrote, and nobody saw them
 - It stops `kill` with the PID `-1`, and `docker prune` with a filter that is not a label. It looks behind `setsid`, `flock`, `busybox` and `arch`

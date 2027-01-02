@@ -31,6 +31,12 @@ func command(src, dir string, place Place) (blocked verdict, asked, let []verdic
 	p := parser{place: place, state: nowhere(), broke: nowhere(), back: nowhere(), local: map[string]bool{}, running: map[*syntax.Stmt]bool{}}
 	p.over, p.dirs = false, []string{cmp.Or(dir, unknown)}
 	p.vars["HOME"], p.vars["TMPDIR"] = []string{place.Home}, []string{os.TempDir()}
+	p.sent = []string{"HOME"}
+	for _, name := range elsewhere {
+		if _, ok := os.LookupEnv(name); ok {
+			p.sent = append(p.sent, name)
+		}
+	}
 	p.parse(src)
 	if p.lost {
 		asked = append(asked, verdict{What: "the command nests or repeats too much to read it all", Instead: "Split it into simpler commands.", Ask: true})

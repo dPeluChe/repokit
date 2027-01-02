@@ -232,7 +232,10 @@ func (p *parser) expand(w *syntax.Word) []string {
 
 // param is what a variable holds, with the few operators that appear in everyday paths.
 func (p *parser) param(e *syntax.ParamExp) []string {
-	if e.Param == nil || e.Length || e.Width || e.Excl || e.Index != nil || e.Slice != nil || e.Repl != nil || e.Names != 0 {
+	if e.Flags != nil || e.NestedParam != nil || len(e.Modifiers) > 0 { // zsh: ${(f)x}, ${${x}}, ${x:h}
+		return []string{unread}
+	}
+	if e.Param == nil || e.IsSet || e.Length || e.Width || e.Excl || e.Index != nil || e.Slice != nil || e.Repl != nil || e.Names != 0 {
 		return []string{unknown}
 	}
 	name := e.Param.Value

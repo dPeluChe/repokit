@@ -15,7 +15,7 @@ var wrappers = map[string]string{
 }
 
 var (
-	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--input", "--output", "--error"}
+	wrapperValues = []string{"--user", "--group", "--host", "--chdir", "--unset", "--signal", "--kill-after", "--max-args", "--max-procs", "--max-chars", "--process-slot-var", "--delimiter", "--arg-file", "--input", "--output", "--error", "--format", "--adjustment"}
 	flockValues   = []string{"--timeout", "--wait", "--conflict-exit-code"} // setsid has a --wait with no value
 	launchers     = []string{"err", "proxy", "run", "raw", "diff", "benchmark"}
 )

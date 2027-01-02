@@ -2,7 +2,6 @@ package agent
 
 import (
 	"maps"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -89,7 +88,7 @@ func (p *parser) add(k call) {
 	k.dirs = p.dirs
 	k.off = p.off || slices.Contains(k.env, Off)
 	for _, name := range elsewhere { // set by an earlier command
-		if v := p.vars[name]; len(v) > 0 && !slices.ContainsFunc(k.env, func(e string) bool { return strings.HasPrefix(e, name+"=") }) {
+		if v := p.vars[name]; len(v) > 0 && slices.Contains(p.sent, name) && !slices.ContainsFunc(k.env, func(e string) bool { return strings.HasPrefix(e, name+"=") }) {
 			i := slices.IndexFunc(v, func(v string) bool { return v != p.place.Home })
 			k.env = append(k.env, name+"="+v[max(i, 0)])
 		}
@@ -104,64 +103,53 @@ func (p *parser) parse(src string) {
 		return
 	}
 	p.depth++
-	file, rest := &syntax.File{}, ""
-	for s, err := range syntax.NewParser(syntax.Variant(syntax.LangBash)).StmtsSeq(strings.NewReader(src)) {
-		if err != nil { // a shell runs what comes before the error
-			if rest = src; len(file.Stmts) > 0 {
-				rest = src[file.Stmts[len(file.Stmts)-1].End().Offset():]
-			}
-			break
-		}
-		file.Stmts = append(file.Stmts, s)
+	found := map[string]bool{}
+	for _, lang := range []syntax.LangVariant{syntax.LangBash, syntax.LangZsh} { // macOS agents write for both
+		file, rest := read(src, lang)
+		maps.Copy(found, listed(file, src))
+		p.within(&script{src, found}, file)
+		src = rest
 	}
-	p.within(&script{src, listed(file, src)}, file)
-	p.byHand(rest)
+	p.byHand(src)
 	p.depth--
 }
 
-var (
-	opens      = []string{"{", "!", "if", "then", "elif", "else", "while", "until", "do"}
-	assignment = regexp.MustCompile(`^(\w+)=(.*)$`)
-)
+// read is what a shell runs of a text with an error in it: the commands before it. The rest starts at the error.
+func read(src string, lang syntax.LangVariant) (file *syntax.File, rest string) {
+	file = &syntax.File{}
+	for s, err := range syntax.NewParser(syntax.Variant(lang)).StmtsSeq(strings.NewReader(src)) {
+		if err != nil {
+			end := uint(0)
+			for i, s := range file.Stmts {
+				cut := false // its heredoc comes after the error
+				stop := end
+				syntax.Walk(s, func(n syntax.Node) bool {
+					if r, ok := n.(*syntax.Redirect); ok && r.Hdoc == nil && (r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc) {
+						cut = true
+					}
+					if n != nil { // a heredoc ends after the command that it is for
+						stop = max(stop, n.End().Offset())
+					}
+					return true
+				})
+				if cut {
+					file.Stmts = file.Stmts[:i]
+					break
+				}
+				end = stop
+			}
+			return file, src[min(int(end), len(src)):]
+		}
+		file.Stmts = append(file.Stmts, s)
+	}
+	return file, ""
+}
 
-// byHand reads what is not bash, such as zsh-only syntax, rather than let it through.
-func (p *parser) byHand(src string) {
-	value := func(w string) string {
-		if w == "~" || strings.HasPrefix(w, "~/") {
-			w = "$HOME" + w[1:]
-		}
-		w = os.Expand(w, func(name string) string {
-			if v := p.vars[name]; len(v) > 0 {
-				return v[0]
-			}
-			return unread
-		})
-		if i := strings.IndexAny(w, "$`{"); i >= 0 {
-			w = w[:i] + unread
-		}
-		return w
-	}
-	for _, words := range split(src) {
-		for len(words) > 1 && slices.Contains(opens, words[0]) {
-			words = words[1:]
-		}
-		k := fromFields(words)
-		sets := k.env // in front of a command they are only for it
-		if slices.Contains([]string{"export", "declare", "typeset", "local", "readonly"}, k.name()) {
-			sets = k.args[1:]
-		} else if len(k.args) > 0 {
-			sets = nil
-		}
-		for _, w := range sets {
-			if m := assignment.FindStringSubmatch(w); m != nil {
-				p.vars[m[1]] = []string{value(m[2])}
-			}
-		}
-		for _, w := range k.args {
-			k.full = append(k.full, []string{value(w)})
-		}
-		p.add(k)
-	}
+// exports is true for what gives a variable to the commands that run later: without it they do not see it.
+func exports(name string, options []string) bool {
+	return name == "export" || slices.ContainsFunc(options, func(o string) bool {
+		return strings.HasPrefix(o, "-") && strings.Contains(o, "x")
+	})
 }
 
 // within walks a node that comes from another source than the current one.
@@ -247,9 +235,19 @@ func (p *parser) visit(n syntax.Node) bool {
 		p.turns(n)
 		return false
 	case *syntax.DeclClause:
+		var options []string
+		for _, a := range n.Args {
+			if a.Name == nil {
+				options = append(options, p.text(a.Value))
+			}
+		}
+		sends := exports(n.Variant.Value, options)
 		for _, a := range n.Args {
 			if a.Name == nil {
 				continue
+			}
+			if sends {
+				p.sent = either(p.sent, []string{a.Name.Value})
 			}
 			scoped := n.Variant.Value != "export" && n.Variant.Value != "readonly"
 			if scoped {
@@ -389,20 +387,37 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 		}
 		return
 	}
-	k = p.calls[len(p.calls)-1]
+	var texts []string
+	for _, r := range n.Redirs {
+		if r.Hdoc != nil {
+			texts = append(texts, p.text(r.Hdoc))
+		} else if r.Op == syntax.WordHdoc {
+			texts = append(texts, p.text(r.Word))
+		}
+	}
+	p.launch(p.calls[len(p.calls)-1], texts, func(i int, e string) {
+		if i < len(c.Assigns) {
+			p.set(c.Assigns[i])
+		} else { // of `env D=x`
+			name, value, _ := strings.Cut(e, "=")
+			p.vars[name] = []string{value}
+		}
+	})
+}
+
+// launch follows a command into what it runs here: the text of a shell, or a function. The texts are its input.
+func (p *parser) launch(k call, texts []string, set func(i int, e string)) {
 	off := p.off
 	p.off = k.off
 	before := p.fork()
 	var scoped []string // D=x in front counts for this command only
 	for i, e := range k.env {
-		name, value, _ := strings.Cut(e, "=")
+		name, _, _ := strings.Cut(e, "=")
 		scoped = append(scoped, name)
-		if i < len(c.Assigns) {
-			p.set(c.Assigns[i])
-		} else { // of `env D=x`
-			p.vars[name] = []string{value}
-		}
+		set(i, e)
 	}
+	sent := p.sent
+	p.sent = either(sent, scoped)
 	switch name := k.name(); {
 	case name == "eval":
 		p.parse(strings.Join(k.args[1:], " "))
@@ -412,18 +427,17 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 				p.args = k.full[min(i+3, len(k.full)):] // the word after the script is its $0
 				p.parse(k.args[i+1])
 			}
-			for _, r := range n.Redirs {
-				if r.Hdoc != nil {
-					p.parse(p.text(r.Hdoc))
-				} else if r.Op == syntax.WordHdoc {
-					p.parse(p.text(r.Word))
-				}
+			for _, text := range texts {
+				p.parse(text)
 			}
 		})
 	default:
 		p.run(p.funcs[name], k.full[1:])
 	}
 	p.restore(scoped, before)
+	p.sent = slices.DeleteFunc(slices.Clone(p.sent), func(name string) bool {
+		return slices.Contains(scoped, name) && !slices.Contains(sent, name)
+	})
 	p.off = off
 }
 

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -96,4 +97,61 @@ func split(src string) (cmds [][]string) {
 		cmds = append(cmds, words)
 	}
 	return cmds
+}
+
+var (
+	opens      = []string{"{", "!", "if", "then", "elif", "else", "while", "until", "do"}
+	assignment = regexp.MustCompile(`^(\w+)=(.*)$`)
+)
+
+// byHand reads what neither bash nor zsh can, rather than let it through.
+func (p *parser) byHand(src string) {
+	value := func(w string) string {
+		if w == "~" || strings.HasPrefix(w, "~/") {
+			w = "$HOME" + w[1:]
+		}
+		w = os.Expand(w, func(name string) string {
+			if v := p.vars[name]; len(v) > 0 {
+				return v[0]
+			}
+			return unread
+		})
+		if i := strings.IndexAny(w, "$`{"); i >= 0 {
+			w = w[:i] + unread
+		}
+		return w
+	}
+	for _, words := range split(src) {
+		for len(words) > 1 && slices.Contains(opens, words[0]) {
+			words = words[1:]
+		}
+		k := fromFields(words)
+		set := func(w string) (name string) {
+			m := assignment.FindStringSubmatch(w)
+			if m == nil {
+				return w
+			}
+			p.vars[m[1]] = []string{value(m[2])}
+			return m[1]
+		}
+		if name := k.name(); slices.Contains([]string{"export", "declare", "typeset", "local", "readonly"}, name) {
+			sends := exports(name, k.args[1:])
+			for _, w := range k.args[1:] {
+				if name := set(w); sends {
+					p.sent = either(p.sent, []string{name})
+				}
+			}
+		}
+		for _, w := range k.args {
+			k.full = append(k.full, []string{value(w)})
+		}
+		p.add(k)
+		if len(k.args) == 0 {
+			for _, e := range k.env {
+				set(e)
+			}
+			continue
+		}
+		p.launch(p.calls[len(p.calls)-1], nil, func(_ int, e string) { set(e) })
+	}
 }
