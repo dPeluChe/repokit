@@ -215,7 +215,8 @@ script, the `stop-by-name` note names them.
 It reads the tools that run a command or write a file: `Bash`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`
 in Claude Code, `Bash` and `apply_patch` in Codex. A command sent through another tool, such as an MCP server, is not seen.
 
-It cannot know what another command prints or reads, so an `rm` passes when its path starts with any of these: a
+A shell that reads a pipe, as in `echo git push -f | sh`, runs what the command before it says with `echo`, `printf`
+or `cat <<EOF`. It cannot know what any other command prints or reads, so an `rm` passes when its path starts with any of these: a
 variable set somewhere else or with `read` or `printf -v`, the output of `$(...)`, names that reach `xargs`
 through a pipe. Nor does it follow `break 2`, another `IFS`, arrays, `${x/a/b}`, `$0`, `set -`, or
 a `pushd` without a folder or inside a condition. It takes it that a `cd` works unless an `||`

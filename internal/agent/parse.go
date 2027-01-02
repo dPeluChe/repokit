@@ -57,6 +57,7 @@ type parser struct {
 	calls   []call
 	in      *script
 	running map[*syntax.Stmt]bool // a function that calls itself is read once
+	piped   string                // what the command before the pipe prints, when it is written here
 	off     bool                  // everything here was launched with the way out in front
 	depth   int
 	steps   int
@@ -250,7 +251,10 @@ func (p *parser) stmt(n *syntax.Stmt) bool {
 	case *syntax.BinaryCmd:
 		if c.Op != syntax.AndStmt && c.Op != syntax.OrStmt {
 			p.aside(c.X)
+			piped := p.piped
+			p.piped += p.printed(c.X)
 			p.aside(c.Y)
+			p.piped = piped
 			return false
 		}
 		for _, f := range p.try(n) {
@@ -313,6 +317,9 @@ func (p *parser) call(c *syntax.CallExpr, n *syntax.Stmt) {
 			texts = append(texts, p.text(r.Word))
 		}
 	}
+	if run := p.calls[len(p.calls)-1]; p.piped != "" && isShell(run.name()) && readsInput(run.args[1:]) {
+		texts = append(texts, p.piped)
+	}
 	p.launch(p.calls[len(p.calls)-1], texts, func(i int, e string) {
 		if i < len(c.Assigns) {
 			p.set(c.Assigns[i])
@@ -336,6 +343,8 @@ func (p *parser) launch(k call, texts []string, set func(i int, e string)) {
 	}
 	sent := p.sent
 	p.sent = either(sent, scoped)
+	piped := p.piped
+	p.piped = ""
 	switch name := k.name(); {
 	case name == "eval":
 		p.parse(strings.Join(k.args[1:], " "))
@@ -352,6 +361,7 @@ func (p *parser) launch(k call, texts []string, set func(i int, e string)) {
 	default:
 		p.run(p.funcs[name], k.full[1:])
 	}
+	p.piped = piped
 	p.restore(scoped, before)
 	p.sent = slices.DeleteFunc(slices.Clone(p.sent), func(name string) bool {
 		return slices.Contains(scoped, name) && !slices.Contains(sent, name)
