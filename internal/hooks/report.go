@@ -17,6 +17,9 @@ type Report struct {
 	Result  string          `json:"result"` // pass, fail, rules-only, nothing-reviewed or audit
 	Rules   []Finding       `json:"rules"`
 	Checks  []runner.Result `json:"checks"`
+
+	blocking []string // the notes that fail this gate
+	stopped  bool     // one of them did
 }
 
 // Finding is what one rule said.

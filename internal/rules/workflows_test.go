@@ -45,7 +45,32 @@ func TestExposed(t *testing.T) {
 	}
 }
 
+func TestStrange(t *testing.T) {
+	const file, head = ".github/workflows/ci.yml", "on: push\njobs:\n"
+	for _, c := range []struct{ name, before, after, want string }{
+		{"a new job", "", "  a:\n    runs-on: ubuntu-latest\n", ":4  a  runs on ubuntu-latest,"},
+		{"one of ours", "", "  a: {runs-on: Team-Small}\n", ""},
+		{"one of ours, with the labels of its machine", "", "  a: {runs-on: [self-hosted, team-small]}\n", ""},
+		{"a group", "", "  a: {runs-on: {group: big, labels: [x]}}\n", ":3  a  runs on big, x,"},
+		{"an expression", "", "  a: {runs-on: \"${{ matrix.os }}\"}\n", ""},
+		{"another workflow", "", "  a: {uses: us/x/.github/workflows/y.yml@main}\n", ""},
+		{"it was there", "  a: {runs-on: x}\n", "  a: {runs-on: x, timeout-minutes: 5}\n", ""},
+		{"it moves", "  a: {runs-on: team-small}\n", "  a: {runs-on: x}\n", ":3  a  runs on x,"},
+	} {
+		fs := flows(t, map[string]string{file: head + c.before}, map[string]string{file: head + c.after})
+		got := strings.Join(fs.Strange([]string{"team-small"}), "|")
+		if c.want == "" && got != "" || !strings.HasPrefix(got, file+c.want) && c.want != "" || fs.Strange(nil) != nil {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
 func workflows(t *testing.T, before, after map[string]string) []string {
+	t.Helper()
+	return flows(t, before, after).Exposed("us")
+}
+
+func flows(t *testing.T, before, after map[string]string) Flows {
 	t.Helper()
 	root, git := repoWith(t, before)
 	git("remote", "add", "origin", "https://github.com/us/app.git")
@@ -61,5 +86,5 @@ func workflows(t *testing.T, before, after map[string]string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fs.Exposed("us")
+	return fs
 }

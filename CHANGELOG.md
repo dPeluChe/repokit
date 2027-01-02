@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `block: [swallowed-errors, ci-timeout]` in `.repokit.yml` makes those notes fail `repokit gate`. `limits.enforce` is the same for `file-size`
+- `ci.runners: [label]` notes a new CI job on any other runner
+- `repokit orphans` puts the markdown of `docs/` apart from the code, one line for each folder
+
 ## 0.2.14 (2027-01-01)
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing

@@ -121,6 +121,49 @@ func (fs Flows) Exposed(us string) (out []string) {
 	return out
 }
 
+// Strange lists the jobs that a change puts on a runner outside of these labels.
+func (fs Flows) Strange(runners []string) (out []string) {
+	if len(runners) == 0 {
+		return nil
+	}
+	ours := func(l string) bool {
+		return strings.Contains(l, "${{") || slices.ContainsFunc(runners, func(r string) bool { return strings.EqualFold(r, l) })
+	}
+	for _, f := range fs.files {
+		for _, name := range slices.Sorted(maps.Keys(fs.now[f].Jobs)) {
+			j := fs.now[f].Jobs[name]
+			on := labels(&j.RunsOn)
+			was := slices.ContainsFunc(fs.before(f), func(w flow) bool {
+				b := w.Jobs[name]
+				return slices.Equal(labels(&b.RunsOn), on)
+			})
+			if len(on) > 0 && !was && !slices.ContainsFunc(on, ours) { // a runner has all the labels of the list: one is enough
+				out = append(out, fmt.Sprintf("%s:%d  %s  runs on %s, which is not in `ci.runners`", f, j.RunsOn.Line, name, strings.Join(on, ", ")))
+			}
+		}
+	}
+	return out
+}
+
+// labels are the values of a runs-on: a word, a list, or a map with group and labels.
+func labels(n *yaml.Node) (out []string) {
+	switch n.Kind {
+	case yaml.AliasNode:
+		return labels(n.Alias)
+	case yaml.ScalarNode:
+		return []string{n.Value}
+	case yaml.SequenceNode:
+		for _, c := range n.Content {
+			out = append(out, labels(c)...)
+		}
+	case yaml.MappingNode:
+		for i := 1; i < len(n.Content); i += 2 {
+			out = append(out, labels(n.Content[i])...)
+		}
+	}
+	return out
+}
+
 // borrowed are the actions of a third party that are not fixed to a commit, and the line of each.
 // GitHub's own run with the same trust as the runner.
 func (w flow) borrowed(us string) map[string]int {

@@ -144,6 +144,13 @@ func orphans(root string, all bool) error {
 		fmt.Println("ok    somebody names every file")
 		return nil
 	}
+	var pages []tree.Orphan
+	r.Orphans = slices.DeleteFunc(r.Orphans, func(o tree.Orphan) bool {
+		if o.IsPage() {
+			pages = append(pages, o)
+		}
+		return o.IsPage()
+	})
 	var files []string
 	for _, o := range r.Orphans {
 		files = append(files, o.File)
@@ -155,8 +162,33 @@ func orphans(root string, all bool) error {
 			group(title, len(found), describe(found, days, all), all)
 		}
 	}
+	if len(pages) > 0 {
+		group("Docs that no other doc links: people may read them by folder, so this is not about dead code", len(pages), byFolder(pages, all), all)
+	}
+	if len(r.Orphans) == 0 {
+		fmt.Println("\nok    somebody names every other file")
+		return nil
+	}
 	fmt.Print(howToDecide)
 	return nil
+}
+
+// byFolder is one line for each folder, or for each file with all.
+func byFolder(found []tree.Orphan, all bool) (lines []string) {
+	in := map[string]int{}
+	for _, o := range found {
+		in[path.Dir(o.File)]++
+		if all {
+			lines = append(lines, o.File)
+		}
+	}
+	if all {
+		return lines
+	}
+	for _, dir := range slices.Sorted(maps.Keys(in)) {
+		lines = append(lines, fmt.Sprintf("%s/  %d", dir, in[dir]))
+	}
+	return lines
 }
 
 const together = 6
