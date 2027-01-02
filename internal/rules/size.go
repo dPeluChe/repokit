@@ -188,7 +188,11 @@ func Grown(root, before, after string, files []string, limit int) ([]string, err
 			out = append(out, fmt.Sprintf("%s  %d lines of code, limit %d (+%d here)", f, now, limit, now-was))
 		}
 	}
-	made, _ := gitx.Generated(root, "", names)
+	said := ""
+	if after == WorkTree {
+		said = "HEAD" // what .gitattributes says only here is in no PR
+	}
+	made, _ := gitx.Generated(root, said, names)
 	kept := out[:0]
 	for i, line := range out {
 		if !made[names[i]] {
