@@ -37,7 +37,7 @@ func command(src, dir string, place Place) (blocked verdict, asked, let []verdic
 			p.sent = append(p.sent, name)
 		}
 	}
-	p.parse(src)
+	p.whole(src)
 	if p.lost {
 		asked = append(asked, verdict{What: "the command nests or repeats too much to read it all", Instead: "Split it into simpler commands.", Ask: true})
 	}

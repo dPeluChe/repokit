@@ -125,6 +125,9 @@ func (p *parser) byHand(src string) {
 		for len(words) > 1 && slices.Contains(opens, words[0]) {
 			words = words[1:]
 		}
+		if i := slices.Index(words, "]]"); words[0] == "[[" && i >= 0 && i+1 < len(words) { // `if [[ x ]] git push`, of zsh
+			words = words[i+1:]
+		}
 		k := fromFields(words)
 		set := func(w string) (name string) {
 			m := assignment.FindStringSubmatch(w)

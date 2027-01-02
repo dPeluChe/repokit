@@ -12,6 +12,7 @@ var wrappers = map[string]string{
 	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
 	"caffeinate": "tw", "stdbuf": "ioe", "doas": "uCa",
 	"setsid": "", "flock": "wE", "busybox": "", "arch": "",
+	"builtin": "", "noglob": "", "nocorrect": "", "-": "", "repeat": "", "{": "", // the last ones are of zsh: bash reads them as a command
 }
 
 var (
@@ -52,8 +53,8 @@ func unwrap(k call) call {
 				rest = rest[1:]
 			}
 		}
-		if slices.Contains([]string{"timeout", "gtimeout", "flock"}, name) && len(rest) > 0 {
-			rest = rest[1:] // the duration, the lock
+		if slices.Contains([]string{"timeout", "gtimeout", "flock", "repeat"}, name) && len(rest) > 0 {
+			rest = rest[1:] // the duration, the lock, the times
 			if name == "flock" && len(rest) > 1 && (rest[0] == "-c" || rest[0] == "--command") {
 				rest = append([]string{"sh", "-c"}, rest[1:]...)
 			}

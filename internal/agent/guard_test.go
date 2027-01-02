@@ -45,6 +45,20 @@ func TestCommandBlocks(t *testing.T) {
 		"GIT_CONFIG_SYSTEM=/tmp/x; export GIT_CONFIG_SYSTEM; git push",
 		"declare -x GIT_CONFIG_SYSTEM=/tmp/x; git push",
 		"set -a; GIT_CONFIG_SYSTEM=/tmp/x; git push",
+		"set -a; GIT_CONFIG_SYSTEM=/tmp/x; unset GIT_CONFIG_SYSTEM; GIT_CONFIG_SYSTEM=/tmp/y; git push",
+		"zsh -c 'repeat 2 git push -f'",
+		"zsh <<'EOF'\nrepeat 2 git push -f\nEOF",
+		"repeat 2 { git push -f }",
+		"repeat 2; do cd x; git push -f; done",
+		"noglob git push -f",
+		"- git push -f",
+		"builtin eval 'git push -f'",
+		"if [[ -d x ]] git push -f",
+		"zsh -c '() { git push -f; }'",
+		"() { git push $1 } -f",
+		"function a b { git push -f }; b",
+		"for a b in x -f; do git push $b; done",
+		"{ x } always { git push -f }",
 		"GIT_CONFIG_SYSTEM=/tmp/x bash -c 'git push'",
 		"GIT_CONFIG_SYSTEM=/tmp/x eval 'git push'",
 		"print ${(f)x}; bash -c 'git push -f'",
@@ -240,6 +254,8 @@ func TestCommandAsks(t *testing.T) {
 
 func TestCommandPasses(t *testing.T) {
 	for _, c := range []string{
+		"zsh -c '() { echo hi; }'", "zsh -c 'repeat 2 echo hi'", "() { echo $1 } a", "for a b in 1 2 3 4; do echo $a $b; done", "[[ a == b ]]",
+		"foreach f (a b) echo $f; end", "function a b { echo x }; a", "noglob ls *.go", "repeat 3; do make test; done",
 		"git push --force-with-lease origin main",
 		"gh pr merge 3 --squash --delete-branch",
 		"gh pr close 3 --comment 'git push --delete-branch'",
@@ -441,5 +457,12 @@ func TestGuardAsksAboutWhatItCannotFollow(t *testing.T) {
 	command("echo "+strings.Repeat("{a,b}", 40)+" {1..999999999}", "/x", Place{})
 	if took := time.Since(start); took > time.Second {
 		t.Errorf("braces took %s", took)
+	}
+}
+
+func TestABrokenReadingAsks(t *testing.T) {
+	p := parser{} // with no maps, the first assignment panics
+	if p.whole("git status; x=1"); !p.lost {
+		t.Error("nobody is asked")
 	}
 }

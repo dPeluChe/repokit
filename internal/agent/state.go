@@ -19,6 +19,7 @@ type state struct {
 	stack [][]string // of pushd
 	vars  map[string][]string
 	sent  []string   // the variables that the commands it runs get too
+	every bool       // and every new one: set -a
 	args  [][]string // of the function we are in
 	funcs map[string][]function
 	over  bool // it left: nothing after it runs
@@ -55,7 +56,7 @@ func join(a, b state) state {
 	if b.over {
 		return a
 	}
-	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), sent: either(a.sent, b.sent), stack: byPlace(a.stack, b.stack), args: byPlace(a.args, b.args),
+	out := state{dirs: either(a.dirs, b.dirs), prev: either(a.prev, b.prev), sent: either(a.sent, b.sent), every: a.every || b.every, stack: byPlace(a.stack, b.stack), args: byPlace(a.args, b.args),
 		vars: map[string][]string{}, funcs: maps.Clone(a.funcs)}
 	if len(out.dirs) > maxDirs {
 		out.dirs = append(out.dirs[:maxDirs], unknown)
@@ -124,12 +125,12 @@ func (p *parser) builtin(k call) {
 			p.vars[a] = []string{unknown}
 			if name == "unset" && a != "HOME" && slices.Contains(elsewhere, a) {
 				delete(p.vars, a)
-				p.sent = slices.DeleteFunc(slices.Clone(p.sent), func(s string) bool { return s == a })
+				p.sent = slices.DeleteFunc(slices.Clone(p.sent), func(s string) bool { return s == a && !p.every })
 			}
 		}
 	case "set":
 		if slices.ContainsFunc(k.args[1:], func(a string) bool { return a == "allexport" || allExport.MatchString(a) }) {
-			p.sent = either(p.sent, elsewhere)
+			p.sent, p.every = either(p.sent, elsewhere), true
 		}
 		if i := slices.Index(k.args, "--"); i > 0 {
 			p.args = k.full[i+1:]

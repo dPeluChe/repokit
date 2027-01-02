@@ -2,7 +2,6 @@ package agent
 
 import (
 	"maps"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,7 +37,9 @@ func listed(file *syntax.File, src string) map[string]bool {
 			}
 		case *syntax.WordIter:
 			if slices.ContainsFunc(n.Items, finds) {
-				vars[n.Name.Value] = true
+				for _, name := range names(n.Name, n.Names) {
+					vars[name] = true
+				}
 			}
 		}
 		return true
@@ -95,6 +96,12 @@ func (p *parser) add(k call) {
 	}
 	p.calls = append(p.calls, k)
 	p.builtin(k)
+}
+
+// whole reads the command. One that breaks the reading is asked about: a guard that ends in a panic stops nothing.
+func (p *parser) whole(src string) {
+	defer func() { p.lost = recover() != nil || p.lost }()
+	p.parse(src)
 }
 
 func (p *parser) parse(src string) {
@@ -195,11 +202,22 @@ func (p *parser) visit(n syntax.Node) bool {
 			}
 			rest, body = append(rest, b), b.X
 		}
-		p.funcs[n.Name.Value] = []function{{body, p.in}}
-		p.apart(func() {
-			p.dirs, p.args = []string{unknown}, nil
-			p.walk(body)
-		})
+		called := names(n.Name, n.Names)
+		for _, name := range called {
+			p.funcs[name] = []function{{body, p.in}}
+		}
+		if len(called) == 0 { // one of zsh with no name runs here
+			var args [][]string
+			for _, w := range n.Args {
+				args = append(args, p.words(w)...)
+			}
+			p.run([]function{{body, p.in}}, args)
+		} else {
+			p.apart(func() {
+				p.dirs, p.args = []string{unknown}, nil
+				p.walk(body)
+			})
+		}
 		for _, b := range slices.Backward(rest) {
 			if b.Op == syntax.AndStmt {
 				p.walk(b.Y)
@@ -234,6 +252,9 @@ func (p *parser) visit(n syntax.Node) bool {
 	case *syntax.ForClause:
 		p.turns(n)
 		return false
+	case *syntax.RepeatClause:
+		p.loop(nil, n.Do)
+		return false
 	case *syntax.DeclClause:
 		var options []string
 		for _, a := range n.Args {
@@ -264,55 +285,6 @@ func (p *parser) visit(n syntax.Node) bool {
 		return p.stmt(n)
 	}
 	return true
-}
-
-// turns follows a `for`: turn by turn when it is short and its words are known.
-func (p *parser) turns(n *syntax.ForClause) {
-	it, ok := n.Loop.(*syntax.WordIter)
-	if !ok {
-		p.loop(nil, n.Do)
-		return
-	}
-	var turns [][]string
-	for _, w := range it.Items {
-		p.walk(w)
-		turns = append(turns, p.words(w)...)
-	}
-	all := slices.Concat(turns...)
-	if len(turns) == 0 || len(turns) > maxExact || slices.ContainsFunc(all, func(v string) bool { return strings.Contains(v, unknown) }) {
-		p.vars[it.Name.Value] = append(all, unknown)
-		p.loop(nil, n.Do)
-		return
-	}
-	outer := p.broke
-	p.broke = nowhere()
-	for _, values := range turns {
-		p.vars[it.Name.Value] = values
-		p.stmts(n.Do)
-		p.state = join(p.state, p.broke)
-	}
-	p.broke = outer
-}
-
-// loop reads a body until another turn brings nothing new; past a few turns the folder is unknown.
-func (p *parser) loop(cond, do []*syntax.Stmt) {
-	outer := p.broke
-	p.broke = nowhere()
-	after := p.fork()
-	settled := false
-	for turn := 0; turn < 3 && !settled; turn++ {
-		p.stmts(cond)
-		tested := p.fork()
-		p.stmts(do)
-		next := join(join(after, tested), join(p.state, p.broke))
-		settled = reflect.DeepEqual(next, after)
-		after = next
-		p.state = after.fork()
-	}
-	if !settled {
-		p.dirs = append(slices.Clip(p.dirs), unknown)
-	}
-	p.broke = outer
 }
 
 func (p *parser) stmt(n *syntax.Stmt) bool {
