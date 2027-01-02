@@ -125,8 +125,14 @@ func ConfigWeakened(before, after *config.Config) (out []Lowered) {
 			add(r + " no longer fails the gate")
 		}
 	}
-	if len(before.Runners()) > 0 && len(after.Runners()) == 0 {
+	if had, has := before.Runners(), after.Runners(); len(had) > 0 && len(has) == 0 {
 		add("the `ci.runners` list is gone, so a job can run anywhere")
+	} else if len(had) > 0 {
+		for _, r := range has {
+			if !anyCase(had, r) {
+				add("`ci.runners` now lets a job run on " + r)
+			}
+		}
 	}
 	return out // a raised limit is already a threshold finding
 }
@@ -157,6 +163,10 @@ func either(when string) []string {
 		return []string{when}
 	}
 	return strings.Split(inside, ",")
+}
+
+func anyCase(list []string, s string) bool {
+	return slices.ContainsFunc(list, func(l string) bool { return strings.EqualFold(l, s) })
 }
 
 func missing(from, in []string) (out []string) {

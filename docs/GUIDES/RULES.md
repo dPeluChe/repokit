@@ -68,7 +68,7 @@ for the ways that happens:
 | `threshold` | Coverage or complexity, in any config; a `max` or a `limit` only in a file that configures checks, not in a `compose.yml`. Never the version of a dependency |
 | `rule-weakened`, `loosened` | A lint rule from `error` to `warn` or `off`; `strict: false` |
 | `gate-softened` | `continue-on-error: true`, `npm test \|\| true`, `--max-warnings 0` removed, hooks skipped in a script |
-| `config` | A check removed, changed or no longer run, a rule turned off or an `only` list gone, in `.repokit.yml` itself |
+| `config` | A check removed, changed or no longer run, a rule turned off, an `only` list gone or a label added to `ci.runners`, in `.repokit.yml` itself |
 
 What only moves to another file, as when a long one is split, does not count: a line that leaves one file has to be
 new in another, once for each time. When there are fewer copies than losses, the file that lost most is the one

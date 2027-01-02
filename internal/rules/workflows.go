@@ -127,7 +127,7 @@ func (fs Flows) Strange(runners []string) (out []string) {
 		return nil
 	}
 	ours := func(l string) bool {
-		return strings.Contains(l, "${{") || slices.ContainsFunc(runners, func(r string) bool { return strings.EqualFold(r, l) })
+		return strings.Contains(l, "${{") || anyCase(runners, l)
 	}
 	for _, f := range fs.files {
 		for _, name := range slices.Sorted(maps.Keys(fs.now[f].Jobs)) {
@@ -147,20 +147,29 @@ func (fs Flows) Strange(runners []string) (out []string) {
 
 // labels are the values of a runs-on: a word, a list, or a map with group and labels.
 func labels(n *yaml.Node) (out []string) {
-	switch n.Kind {
-	case yaml.AliasNode:
-		return labels(n.Alias)
-	case yaml.ScalarNode:
-		return []string{n.Value}
-	case yaml.SequenceNode:
-		for _, c := range n.Content {
-			out = append(out, labels(c)...)
+	seen := map[*yaml.Node]bool{} // an alias can hold itself
+	var visit func(*yaml.Node)
+	visit = func(n *yaml.Node) {
+		if seen[n] {
+			return
 		}
-	case yaml.MappingNode:
-		for i := 1; i < len(n.Content); i += 2 {
-			out = append(out, labels(n.Content[i])...)
+		seen[n] = true
+		switch n.Kind {
+		case yaml.AliasNode:
+			visit(n.Alias)
+		case yaml.ScalarNode:
+			out = append(out, n.Value)
+		case yaml.SequenceNode:
+			for _, c := range n.Content {
+				visit(c)
+			}
+		case yaml.MappingNode:
+			for i := 1; i < len(n.Content); i += 2 {
+				visit(n.Content[i])
+			}
 		}
 	}
+	visit(n)
 	return out
 }
 

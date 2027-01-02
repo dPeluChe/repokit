@@ -304,4 +304,6 @@ func TestANoteThatTheRepoWantsToBlock(t *testing.T) {
 	b.must("git", "fetch", "-q")
 	b.write(".repokit.yml", "off: [orphans]\nci: {runners: [team-small]}\n")
 	b.fails([]string{"swallowed-errors no longer fails the gate"}, "repokit", "gate")
+	b.write(".repokit.yml", "off: [orphans]\nblock: [swallowed-errors]\nci: {runners: [team-small, ubuntu-latest]}\n")
+	b.fails([]string{"now lets a job run on ubuntu-latest"}, "repokit", "gate", "--rules")
 }

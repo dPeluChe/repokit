@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestExposed(t *testing.T) {
@@ -87,4 +89,16 @@ func flows(t *testing.T, before, after map[string]string) Flows {
 		t.Fatal(err)
 	}
 	return fs
+}
+
+func TestLabelsOfAnAliasThatHoldsItself(t *testing.T) {
+	for text, want := range map[string]string{"&x [*x]": "", "[&x a, *x, b]": "a b", "&x {labels: [*x, a]}": "a"} {
+		var n yaml.Node
+		if err := yaml.Unmarshal([]byte(text), &n); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(labels(n.Content[0]), " "); got != want {
+			t.Errorf("%s: %q", text, got)
+		}
+	}
 }

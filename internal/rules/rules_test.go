@@ -253,7 +253,14 @@ func TestConfigBlocksLess(t *testing.T) {
 	if strings.Contains(got, "fails the gate") || !strings.Contains(got, "rule orphans turned off") || !strings.Contains(got, "`ci.runners` list is gone") {
 		t.Error(got)
 	}
-	if got := fmt.Sprint(ConfigWeakened(strict, &config.Config{Block: []string{"orphans"}, CI: config.CI{Runners: []string{"y"}}})); !strings.Contains(got, "file-size no longer fails the gate") || strings.Contains(got, "runners") {
+	if got := fmt.Sprint(ConfigWeakened(strict, &config.Config{Block: []string{"orphans"}, CI: config.CI{Runners: []string{"y"}}})); !strings.Contains(got, "file-size no longer fails the gate") || !strings.Contains(got, "now lets a job run on y") {
+		t.Error(got)
+	}
+	on := func(l ...string) *config.Config { return &config.Config{CI: config.CI{Runners: l}} }
+	if got := ConfigWeakened(on("x", "z"), on("X")); len(got) > 0 {
+		t.Error("fewer runners is stricter", got)
+	}
+	if got := ConfigWeakened(on("x"), on("x", "ubuntu-latest")); len(got) != 1 || len(ConfigWeakened(on(), on("x"))) > 0 {
 		t.Error(got)
 	}
 }
