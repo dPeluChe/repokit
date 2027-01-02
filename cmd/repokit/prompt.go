@@ -44,7 +44,7 @@ Limits of this job:
 const steps = `
 What to do:
   1. %s
-  2. repokit run              every command has to pass here; fix the command, not the rule
+  2. repokit run --yes        every command has to pass here; fix the command, not the rule
      Too many old errors to fix now? The linter can fail on new ones only. Do not leave the lint out:
        ESLint 9.24 or later   ` + "`npx eslint . --suppress-all`" + ` once; commit the eslint-suppressions.json it writes
        golangci-lint          ` + "`--new-from-merge-base=<main branch>`" + ` in the command

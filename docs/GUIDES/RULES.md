@@ -3,9 +3,9 @@
 | Rule | When | What it does | `off` |
 |---|---|---|---|
 | `secrets` | commit, push, gate, agent writes | Blocks | Never |
-| `env-files` | commit, push, gate, agent writes | Blocks `.env` and `.env.*`, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
+| `env-files` | commit, push, gate, agent writes | Blocks `.env` and `.env.*`, in any case, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
 | `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml`. On push and in the gate, only if the file is still there at the end of the branch | Remove the list |
-| `trust` | commit: note. Push: blocks | The commands of `.repokit.yml` this change needs were not approved in this clone, or they changed. Read them, then `repokit trust` | Never |
+| `trust` | commit: note. Push, gate, `run`: blocks | The commands of `.repokit.yml` this change needs were not approved in this clone, or they changed. Read them, then `repokit trust`, or `--yes` to run them once. Not in CI | Never |
 | `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
 | `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
 | `file-size` | commit, gate | Note: this change made a file longer than `limits.file_lines` | Yes |
@@ -22,7 +22,7 @@
 | `data-files` | commit, gate | Note: a new archive, database file or backup. See below | Yes |
 | `agent-notes` | agent session | Note: which checks there are, and which ones a turn left without passing | Yes |
 
-A note never stops anything. During a merge there are no notes.
+A note never stops anything, unless the repo lists its rule in [`block`](CONFIG.md): then it fails the gate, and is still a note on commit. During a merge there are no notes.
 
 Every rule of the gate looks at what the branch changes, except `doc-links` and `orphans`, which read the whole repo and
 name only what the branch broke. So in the main branch there is nothing to review: the gate says `skip every rule`,
@@ -43,8 +43,24 @@ already out, and only a new one in its place helps. With no answer from the serv
 The secret scan opens `.zip`, `.tar`, `.gz`, `.bz2`, `.xz` and `.zst`, also an archive inside another one, and
 names what it finds as `export.zip!/users/a.txt`. A note says when it could not read all of one: it is broken, has a
 password, is a `.7z` or a `.rar`, is over 50 MB, or holds too much (64 MB of text in all the archives of a commit).
-With Git LFS it only sees the pointer, and says nothing. It reads no other binary file and no text in UTF-16, and
-gives no note either: a `.pdf`, a `.docx` or a `.jar` goes by.
+With Git LFS it only sees the pointer, and says nothing. A file with another name, such as a backup with no
+ending, is opened when its first bytes are those of one of them. A text with a stray zero byte, which git takes for a binary,
+is read too. It reads no other binary file and no text in UTF-16, and gives no note either: a `.pdf`, a `.docx` or a `.jar` goes by.
+
+## Files full of hashes
+
+In the files below, the scan looks only for keys with a shape of their own, such as `ghp_...`, `tfp_...` or a private key. It leaves out the rules that go by a word like
+`token` next to a long text, because there a hash looks the same:
+
+- lockfiles of npm, pnpm, yarn, Deno, pip, Poetry, Cargo and Gradle, `go.mod` and `go.sum`
+- `.svg` and the other image and font formats
+- `node_modules/`, `bower_components/`, `vendor/` of Go and Ruby, the packages of a Python environment
+- copies of jQuery, Bootstrap, Angular, Plotly and Swagger UI, `gradlew` and `mvnw`
+
+`.envrc` is not one of the `env-files`, because most only load a tool and the team shares them. The scan reads it, but a password
+in it that looks like a common word goes in: keep those in a `.env` that it loads.
+
+It does not read a `gitleaks.toml`, which lists examples of what to let through.
 
 A secret is not the only thing a backup can hold, and no rule can tell the data of real people from sample data.
 So `data-files` names each new archive, database file (`.sqlite`, `.db`, `.rdb`, `.dump`), `.sql` that
@@ -68,7 +84,7 @@ for the ways that happens:
 | `threshold` | Coverage or complexity, in any config; a `max` or a `limit` only in a file that configures checks, not in a `compose.yml`. Never the version of a dependency |
 | `rule-weakened`, `loosened` | A lint rule from `error` to `warn` or `off`; `strict: false` |
 | `gate-softened` | `continue-on-error: true`, `npm test \|\| true`, `--max-warnings 0` removed, hooks skipped in a script |
-| `config` | A check removed, changed or no longer run, a rule turned off or an `only` list gone, in `.repokit.yml` itself |
+| `config` | A check removed, changed or no longer run, a rule turned off, an `only` list gone or a label added to `ci.runners`, in `.repokit.yml` itself |
 
 What only moves to another file, as when a long one is split, does not count: a line that leaves one file has to be
 new in another, once for each time. When there are fewer copies than losses, the file that lost most is the one
@@ -83,13 +99,14 @@ When it is right, say so in the config with an end date: see `allow` in [CONFIG.
 Its `rule` is one of these kinds, or `lowered-bar` for all of them; the gate names an entry that covers nothing.
 
 A branch cannot turn this rule off for itself: it is still reviewed, and turning it off is one of the
-findings. The gate lists what an `allow` covers, so the reviewer sees what the branch let through. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
+findings. The gate lists each `allow` that the branch adds and what it covers, so the reviewer sees what the branch let through.
+It blocks a new one that is for every file (`**`) or for longer than a year. Attributes such as `*.ts binary` in `.gitattributes` hide nothing from it.
 
 Deleting the config of a linter or a CI workflow does not count: moving to another tool looks the same, and
 no project has lost a check that way yet.
 
-The gate names the lines a branch adds to `.gitleaksignore`, because each one tells the secret scan to look
-away. It also adds up the tests of the whole branch and notes when there are fewer than before, and in
+The commit, the push and the gate name the lines that were added to `.gitleaksignore`, because each one tells the secret scan to look
+away. They do not block: a person has to agree, and no config can say who did. The gate also adds up the tests of the whole branch and notes when there are fewer than before, and in
 which files. That does not block: joining tests is a normal refactor. It counts them in JavaScript,
 TypeScript, Python, Go, Rust, Swift, Java, Kotlin, C# and Bats.
 
@@ -107,7 +124,7 @@ channel that nobody may be listening to, and code that only moved. The comment c
 
 ## ci-hardening
 
-Three things in `.github/workflows/` that a branch can add without anybody seeing them:
+Things in `.github/workflows/` that a branch can add without anybody seeing them:
 
 - **An action of a third party by a tag or a branch**, as in `someone/deploy@v2`. Whoever controls that repo can move the
   name to other code, and it runs with the secrets of the job. Use the commit, and say the version in a comment: `someone/deploy@<sha> # v2`.
@@ -115,6 +132,8 @@ Three things in `.github/workflows/` that a branch can add without anybody seein
 - **A new job with no `permissions:`**, in it or in the workflow. Its token can do what the setting of the repo says, which can
   be to write. Start with `contents: read`.
 - **The first job that runs pull requests on a `self-hosted` machine.** In a public repo anybody can open one.
+- **A job on a runner that is not yours**, only in a repo with `ci.runners`: a new job, or one that moves, whose `runs-on` has
+  none of those labels. An expression such as `${{ matrix.os }}` is not judged.
 
 With actions fixed to a commit, something has to say that there is a newer one: Dependabot and Renovate do.
 
@@ -130,6 +149,9 @@ names built from parts, and the aliases `@/`, `~/` and `$lib/`. What it never re
 | Code that only a test or a doc names | The code is alive only for its test |
 | Only another file of this list names them | It goes when that one goes |
 | Something reads or describes their whole folder | Data or content that may be read without its name |
+
+Markdown in a `docs/` folder goes apart, one line for each folder, because people may read it with no link to it. The gate
+still names one that a branch adds or leaves with no link.
 
 It reads names and does not run the project, so it can be wrong both ways. The list is for a person or
 an agent to decide on, and the command never fails. Go is judged by package, with what it takes in with

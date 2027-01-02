@@ -22,6 +22,7 @@ type Hook struct {
 	Root    string
 	Version string
 	Out     io.Writer
+	Yes     bool    // run the commands of a clone that nobody approved
 	report  *Report // of the gate
 }
 
@@ -80,7 +81,8 @@ func (h Hook) PrePush(url, stdin string) error {
 	if len(pushes) == 0 {
 		return cfgErr
 	}
-	files, err := h.guardCommits(cfg, gitx.ToPush(h.Root, url, pushes), func(files []string) ([]string, error) { return h.pushed(files, pushes) })
+	commits := gitx.ToPush(h.Root, url, pushes)
+	files, err := h.guardCommits(cfg, commits, func(files []string) ([]string, error) { return h.pushed(files, pushes) })
 	if err != nil {
 		return err
 	}
@@ -90,7 +92,7 @@ func (h Hook) PrePush(url, stdin string) error {
 	if len(files) == 0 {
 		return nil
 	}
-	h.pushNotes(cfg, files)
+	h.pushNotes(cfg, commits, files)
 	if cfg == nil || len(cfg.Push) == 0 {
 		return nil
 	}

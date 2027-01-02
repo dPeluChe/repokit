@@ -27,10 +27,13 @@ This repo
   prompt [folder]  start here: the job for an agent, from what this repo has today: what to
                    write, how to prove it, what not to touch and what to report
   init             write .repokit.yml with the commands this repo already has
-  run [check...]   run the checks now (all of them by default)
+  run [check...]   run the checks now (all of them by default). In a clone whose commands nobody approved,
+                   run, gate and doctor --lint show them and stop; --yes runs them this time
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
                    --rules leaves the checks out; --require-checks fails when the repo declares none;
                    --all reads the whole repo and not a branch, and blocks nothing; --json for a program
+  turn -- <command>  run any command when no other heavy one is running on this machine: a build or a
+                   test suite by hand, in a Makefile or in a script. Same output and exit code
   docs             links, commands and paths in the docs that are not there
   orphans [--all]  files nobody names, imports or loads, to decide what to do with each
   janitor [--all]  what this repo leaves on the machine: branches and worktrees, and which ones are already
@@ -94,8 +97,8 @@ func main() {
 	if err == nil {
 		err = run(os.Args[1:])
 	}
-	if errors.Is(err, errGuard) {
-		os.Exit(2) // the code Claude Code and Codex read as "do not run it"
+	if code := exitCode(0); errors.As(err, &code) {
+		os.Exit(int(code))
 	}
 	if err != nil {
 		if !errors.Is(err, hooks.ErrBlocked) {
@@ -111,7 +114,7 @@ func run(args []string) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
-	if i := slices.IndexFunc(args, func(a string) bool { return a == "--help" || a == "-h" }); i == 0 || i > 0 && cmd != "feedback" { // there it can be part of the text
+	if i := slices.IndexFunc(args, func(a string) bool { return a == "--help" || a == "-h" }); i == 0 || i > 0 && cmd != "feedback" && cmd != "turn" { // there it is part of the text or of the command
 		cmd, args = "help", []string{cmd}
 	}
 	flag := func(name string) bool {
@@ -131,6 +134,8 @@ func run(args []string) error {
 		return nil
 	case "agent":
 		return agentHook()
+	case "turn":
+		return turn(args)
 	case secrets.PassCommand:
 		return secrets.RunPass(args)
 	case "install":
@@ -178,8 +183,8 @@ func run(args []string) error {
 		}
 		return noMore(args, func() error { return cleanRepo(apply) })
 	case "doctor":
-		lint, strict := flag("--lint"), flag("--strict")
-		return noMore(args, func() error { return diagnose(lint || strict, strict) })
+		lint, strict, yes := flag("--lint"), flag("--strict"), flag("--yes")
+		return noMore(args, func() error { return diagnose(lint || strict, strict, yes) })
 	}
 	folder := "."
 	if cmd == "setup" { // its name until 0.2.1
@@ -229,9 +234,11 @@ func run(args []string) error {
 		asJSON := flag("--json")
 		return noMore(args, func() error { return status(root, asJSON) })
 	case "run":
-		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args) })
+		yes := flag("--yes")
+		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args, yes) })
 	case "gate":
 		rules, need, all, asJSON := flag("--rules"), flag("--require-checks"), flag("--all"), flag("--json")
+		h.Yes = flag("--yes")
 		if all && (rules || need || len(args) > 0) {
 			return errors.New("--all reads the whole repo: it takes no base, no --rules and no --require-checks")
 		}

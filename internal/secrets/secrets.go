@@ -22,6 +22,8 @@ import (
 	"github.com/zricethezav/gitleaks/v8/config"
 	"github.com/zricethezav/gitleaks/v8/detect"
 	"github.com/zricethezav/gitleaks/v8/logging"
+	"github.com/zricethezav/gitleaks/v8/regexp"
+	"github.com/zricethezav/gitleaks/v8/report"
 
 	"github.com/dPeluChe/repokit/internal/gitx"
 )
@@ -195,7 +197,7 @@ func inRepo(path string) (top, name string) {
 
 func inText(cfg config.Config, path, content string) string {
 	fragment := detect.Fragment{Raw: content, FilePath: path} //nolint:staticcheck // Detect takes no other type until gitleaks v9
-	for _, f := range detector(cfg).Detect(fragment) {
+	for _, f := range likely(cfg, detector(cfg).Detect(fragment)) {
 		return f.RuleID
 	}
 	return ""
@@ -203,7 +205,53 @@ func inText(cfg config.Config, path, content string) string {
 
 // builtin is read once: gitleaks counts config extensions in a global, and a second read in
 // the same process silently loses the default rules.
-var builtin = sync.OnceValues(func() (config.Config, error) { return load(rules) })
+var builtin = sync.OnceValues(func() (config.Config, error) {
+	cfg, err := load(rules)
+	for i, a := range cfg.Allowlists {
+		hashes = append(hashes, a.Paths...)
+		// a new one: the old one keeps its paths in a field of its own too
+		cfg.Allowlists[i] = &config.Allowlist{Description: a.Description, MatchCondition: a.MatchCondition, Commits: a.Commits,
+			RegexTarget: a.RegexTarget, Regexes: a.Regexes, StopWords: a.StopWords}
+		err = errors.Join(err, cfg.Allowlists[i].Validate())
+	}
+	return cfg, err
+})
+
+// hashes are the files that gitleaks does not read, such as lockfiles and node_modules. They are full of text that
+// looks like a secret, and a real one can be there too: see likely.
+var hashes []*regexp.Regexp
+
+// guess is how the rules of gitleaks begin that go by a word next to a text, and value is where that text is.
+const (
+	guess = `[\w.-]{0,50}?`
+	value = `[\x60'"\s=]{0,5}(`
+)
+
+// shape is a value with something of its own in it, where the others are any letters, as in a hash: it begins with a
+// text (`tfp_`), or has one after some letters (Dropbox), or a `:` or a `-` where no hash has it (Telegram, Mailchimp).
+var (
+	shape  = regexp.MustCompile(`^(\(?\w|\[[^\]]+\]\{(\d+\}\(?\w{4}|\d+,\d+\}[:-]|32\}-))`)
+	marked = regexp.MustCompile(`^sq[upa]_`) // the mark of Sonar, which its rule does not ask for
+)
+
+// guessed is true for what a rule found only by the word next to it.
+func guessed(rule string, f report.Finding) bool {
+	_, after, _ := strings.Cut(rule, value)
+	return strings.Contains(rule, guess) && !shape.MatchString(after) && !marked.MatchString(f.Secret) &&
+		!strings.HasPrefix(f.Match, f.Secret) // some rules have another way in, with no word
+}
+
+// likely drops what a rule only guesses in a file full of hashes. A key with a shape of its own counts anywhere.
+func likely(cfg config.Config, found []report.Finding) []report.Finding {
+	return slices.DeleteFunc(found, func(f report.Finding) bool {
+		if strings.HasSuffix(f.File, "gitleaks.toml") { // it lists examples of what to let through
+			return true
+		}
+		r := cfg.Rules[f.RuleID].Regex
+		return r != nil && guessed(r.String(), f) &&
+			slices.ContainsFunc(hashes, func(p *regexp.Regexp) bool { return p.MatchString(f.File) })
+	})
+}
 
 func load(toml []byte) (config.Config, error) {
 	logging.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr, NoColor: true}).Level(zerolog.ErrorLevel)
@@ -239,7 +287,7 @@ func pass(cfg config.Config, root string, diff Diff) ([]Finding, error) {
 		return nil, err
 	}
 	found := []Finding{}
-	for _, h := range hits {
+	for _, h := range likely(cfg, hits) {
 		found = append(found, Finding{h.File, h.RuleID, h.Commit, h.Fingerprint, h.StartLine})
 	}
 	return found, nil

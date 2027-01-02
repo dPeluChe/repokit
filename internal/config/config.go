@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"gopkg.in/yaml.v3"
@@ -25,7 +26,10 @@ const (
 
 // optional are the rules a project may turn off. Secrets is not one of them: a false
 // positive goes in .gitleaksignore, one finding at a time.
-var optional = []string{"env-files", "agent-signature", "file-size", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "doc-links", "orphans", "agent-notes", "swallowed-errors", "stop-by-name", "ci-timeout", "ci-hardening", "data-files"}
+var optional = append([]string{"env-files", "agent-signature", "lowered-bar", "default-branch", "lockfile", "docs", "done-tasks", "agent-notes"}, notes...)
+
+// notes are the rules of the gate that only say something, and that `block` turns into a failure.
+var notes = []string{"file-size", "doc-links", "orphans", "swallowed-errors", "stop-by-name", "ci-timeout", "ci-hardening", "data-files"}
 
 type Check struct {
 	Name string `yaml:"-"`
@@ -49,6 +53,11 @@ type Limits struct {
 	Enforce bool `yaml:"enforce,omitempty"`
 }
 
+type CI struct {
+	// Runners are the labels that a new job may run on
+	Runners []string `yaml:"runners,omitempty,flow"`
+}
+
 type Config struct {
 	MinVersion string   `yaml:"min_version,omitempty"`
 	Checks     Checks   `yaml:"checks,omitempty"`
@@ -57,6 +66,8 @@ type Config struct {
 	Parallel   []string `yaml:"parallel,omitempty,flow"`
 	Limits     Limits   `yaml:"limits,omitempty"`
 	Off        []string `yaml:"off,omitempty,flow"`
+	Block      []string `yaml:"block,omitempty,flow"`
+	CI         CI       `yaml:"ci,omitempty"`
 	Allow      []Allow  `yaml:"allow,omitempty"`
 	Only       []string `yaml:"only,omitempty"`
 	Keep       []string `yaml:"keep,omitempty"`
@@ -158,6 +169,9 @@ func (c *Config) validate() error {
 		if seen[ch.Name] {
 			return fmt.Errorf("check %q appears twice", ch.Name)
 		}
+		if strings.HasPrefix(ch.Name, "-") || strings.ContainsFunc(ch.Name, unicode.IsControl) { // repokit puts it in commands for a person to copy
+			return fmt.Errorf("check %q: a name is one line, with no control characters, and does not begin with -", ch.Name)
+		}
 		seen[ch.Name] = true
 	}
 	for _, name := range slices.Concat(c.Commit, c.Push, c.Parallel) {
@@ -168,6 +182,14 @@ func (c *Config) validate() error {
 	for _, rule := range c.Off {
 		if !slices.Contains(optional, rule) {
 			return fmt.Errorf("%q cannot be turned off; off accepts: %s", rule, strings.Join(optional, ", "))
+		}
+	}
+	for _, rule := range c.Block {
+		if !slices.Contains(notes, rule) {
+			return fmt.Errorf("%q is not a note of the gate; block accepts: %s", rule, strings.Join(notes, ", "))
+		}
+		if slices.Contains(c.Off, rule) {
+			return fmt.Errorf("%q is in off and in block", rule)
 		}
 	}
 	for _, a := range c.Allow {
@@ -239,6 +261,9 @@ var docWhen = regexp.MustCompile(`^\*\*(/\*)?$|[.{,]md\b|(^|[/{,])docs([/,}]|$)`
 // IsLint goes by the name: nothing else says what a command is for.
 func (c Check) IsLint() bool { return c.Name == "lint" || strings.HasPrefix(c.Name, "lint-") }
 
+// IsTypes is the same for a check of types.
+func (c Check) IsTypes() bool { return strings.HasPrefix(c.Name, "typecheck") }
+
 // ReadsDocs is true for a check that also has to run when only docs changed.
 func (c Check) ReadsDocs() bool { return docWhen.MatchString(c.When) }
 
@@ -258,6 +283,25 @@ func OnlyDocs(files []string) bool {
 
 // Enabled is true for every rule in a repo without config.
 func (c *Config) Enabled(rule string) bool { return c == nil || !slices.Contains(c.Off, rule) }
+
+// Blocking are the notes that fail the gate in this repo.
+func (c *Config) Blocking() []string {
+	if c == nil {
+		return nil
+	}
+	if c.Limits.Enforce && !slices.Contains(c.Block, "file-size") {
+		return append(slices.Clone(c.Block), "file-size")
+	}
+	return c.Block
+}
+
+// Runners are the labels that a new CI job may run on. With none, any.
+func (c *Config) Runners() []string {
+	if c == nil {
+		return nil
+	}
+	return c.CI.Runners
+}
 
 func (c *Config) FileLines() int {
 	if c == nil || c.Limits.FileLines <= 0 {

@@ -110,26 +110,25 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 	}
 	in, w := bufio.NewReaderSize(out, 8<<10), walk{scan: scan, text: maxText, flow: maxFlow}
 	for _, f := range files {
-		zipped := IsArchive(f.path)
-		text, whole, err := blob(in, zipped)
+		text, name, whole, err := blob(in, f.path)
 		if errors.Is(err, errMissing) { // not committed yet: git has no copy
 			text, err = os.ReadFile(filepath.Join(s.root, f.path))
-			whole = true
+			name, whole = archiveName(f.path, text), true
 		}
 		if err != nil {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 			return fmt.Errorf("%s: %w", f.path, err)
 		}
-		if zipped {
+		if name != "" {
 			why := "is bigger than 50 MB"
 			if whole && len(text) <= maxArchive {
-				why = w.archive(f, text)
+				why = w.archive(f, name, text)
 			}
 			if why != "" && s.diff.Unread != nil {
 				s.diff.Unread(f.path, why)
 			}
-		} else if !bytes.Contains(text, []byte{0}) {
+		} else if isText(text) {
 			scan(sources.Fragment{CommitSHA: f.commit, FilePath: f.path, Raw: string(text), StartLine: 1})
 		}
 	}
@@ -139,22 +138,23 @@ func (s *source) marked(files []binary, scan func(sources.Fragment)) error {
 var errMissing = errors.New("missing")
 
 // blob reads one answer of cat-file --batch. Real binaries end at the first look, which is
-// where git itself decides, unless they are archives that can be opened.
-func blob(in *bufio.Reader, zipped bool) (text []byte, whole bool, err error) {
+// where git itself decides, unless they are archives that can be opened. name is the one of archiveName.
+func blob(in *bufio.Reader, file string) (text []byte, name string, whole bool, err error) {
 	header, err := in.ReadString('\n')
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	f := strings.Fields(header)
 	if len(f) != 3 {
-		return nil, false, errMissing
+		return nil, "", false, errMissing
 	}
 	size, err := strconv.Atoi(f[2])
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	first, _ := in.Peek(min(size, 8000)) // a short one fails below
-	if whole = zipped && size <= maxArchive || !zipped && !bytes.Contains(first, []byte{0}); whole {
+	name = archiveName(file, first)
+	if whole = name != "" && size <= maxArchive || name == "" && isText(first); whole {
 		text = make([]byte, size)
 		_, err = io.ReadFull(in, text)
 	} else {
@@ -162,10 +162,10 @@ func blob(in *bufio.Reader, zipped bool) (text []byte, whole bool, err error) {
 		_, err = io.CopyN(io.Discard, in, int64(size))
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	_, err = in.ReadByte()
-	return text, whole, err
+	return text, name, whole, err
 }
 
 var (

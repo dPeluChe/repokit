@@ -10,7 +10,7 @@ import (
 var wrappers = map[string]string{
 	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
 	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
-	"caffeinate": "tw", "stdbuf": "ioe", "doas": "uCa",
+	"caffeinate": "tw", "taskpolicy": "dgcptlmjPS", "stdbuf": "ioe", "doas": "uCa",
 	"setsid": "", "flock": "wE", "busybox": "", "arch": "",
 	"builtin": "", "noglob": "", "nocorrect": "", "-": "", "repeat": "", "{": "", // the last ones are of zsh: bash reads them as a command
 }
@@ -32,6 +32,9 @@ func unwrap(k call) call {
 	for len(k.args) > 0 {
 		name := path.Base(k.args[0])
 		values, ok := wrappers[name]
+		if name == "repokit" && len(k.args) > 1 && k.args[1] == "turn" {
+			k.args, ok = k.args[1:], true // its `--` goes with the options below
+		}
 		if !ok {
 			return k
 		}
