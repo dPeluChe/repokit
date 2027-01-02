@@ -109,7 +109,8 @@ func deletes(k call) bool {
 		text = strings.Join(k.args[1:], " ")
 	}
 	if text != "" {
-		return slices.ContainsFunc(split(text), func(words []string) bool {
+		cmds, _ := split(text)
+		return slices.ContainsFunc(cmds, func(words []string) bool {
 			for len(words) > 1 && slices.Contains(opens, words[0]) {
 				words = words[1:]
 			}

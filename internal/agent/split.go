@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-var heredoc = regexp.MustCompile(`^<<-?\s*(['"]?)(\w+)`)
+var (
+	heredoc = regexp.MustCompile(`^<<-?\s*(['"]?)(\w+)`)
+	feeds   = regexp.MustCompile(`(^|[\s;&|({/])(ba|z|da|k)?sh\b[^;&|]*<<`) // a shell runs what it is given
+)
 
 // opened is the delimiter of the heredoc that a line starts, and the quote that it leaves open.
 func opened(line string, quote byte) (end string, open byte) {
@@ -36,8 +39,8 @@ func opened(line string, quote byte) (end string, open byte) {
 }
 
 // split is the fallback for what the bash parser cannot read: commands and their words,
-// with quotes kept together and heredoc bodies left out.
-func split(src string) (cmds [][]string) {
+// with quotes kept together and heredoc bodies left out. fed are the bodies for a shell.
+func split(src string) (cmds [][]string, fed []string) {
 	var kept []string
 	lines := strings.Split(src, "\n")
 	var inside byte
@@ -49,6 +52,9 @@ func split(src string) (cmds [][]string) {
 		}
 		// one that never ends leaves nothing out: better to read text as commands than to miss one
 		if n := slices.IndexFunc(lines[i+1:], func(l string) bool { return strings.TrimSpace(l) == end }); n >= 0 {
+			if feeds.MatchString(lines[i]) {
+				fed = append(fed, strings.Join(lines[i+1:i+1+n], "\n"))
+			}
 			i += n + 1
 		}
 	}
@@ -96,7 +102,7 @@ func split(src string) (cmds [][]string) {
 	if len(words) > 0 {
 		cmds = append(cmds, words)
 	}
-	return cmds
+	return cmds, fed
 }
 
 var (
@@ -121,7 +127,8 @@ func (p *parser) byHand(src string) {
 		}
 		return w
 	}
-	for _, words := range split(src) {
+	cmds, fed := split(src)
+	for _, words := range cmds {
 		for len(words) > 1 && slices.Contains(opens, words[0]) {
 			words = words[1:]
 		}
@@ -155,6 +162,13 @@ func (p *parser) byHand(src string) {
 			}
 			continue
 		}
-		p.launch(p.calls[len(p.calls)-1], nil, func(_ int, e string) { set(e) })
+		var given []string
+		if i := slices.Index(words, "<<<"); i >= 0 && i+1 < len(words) {
+			given = words[i+1 : i+2]
+		}
+		p.launch(p.calls[len(p.calls)-1], given, func(_ int, e string) { set(e) })
+	}
+	for _, text := range fed {
+		p.apart(func() { p.parse(text) })
 	}
 }

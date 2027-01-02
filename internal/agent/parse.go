@@ -111,10 +111,18 @@ func (p *parser) parse(src string) {
 	}
 	p.depth++
 	found := map[string]bool{}
-	for _, lang := range []syntax.LangVariant{syntax.LangBash, syntax.LangZsh} { // macOS agents write for both
-		file, rest := read(src, lang)
+	for src != "" { // macOS agents write for both shells: the one that reads further goes first, each time
+		file, rest := read(src, syntax.LangBash)
+		if rest != "" {
+			if other, left := read(src, syntax.LangZsh); len(left) < len(rest) {
+				file, rest = other, left
+			}
+		}
 		maps.Copy(found, listed(file, src))
 		p.within(&script{src, found}, file)
+		if len(rest) == len(src) {
+			break
+		}
 		src = rest
 	}
 	p.byHand(src)
