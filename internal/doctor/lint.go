@@ -174,6 +174,23 @@ func most(ext string, dirs map[string]int, side bool) plant {
 	return p
 }
 
+var public = regexp.MustCompile(`(?i)(^|/)public/`)
+
+// untried are, by kind, the files in public/ of a kind that gets no probe. Most are copies or builds,
+// but a project can write one by hand there, and silence reads as a pass.
+func untried(files []string, tried []plant) map[string][]string {
+	left := map[string][]string{}
+	for _, f := range files {
+		ext, inside := path.Ext(f), public.ReplaceAllString(f, "$1") // what would be skipped anywhere else is no news here
+		if inside != f && !tree.Borrowed(f) &&
+			slices.ContainsFunc(languages, func(l language) bool { return l.files.MatchString(f) && !l.skip.MatchString(inside) }) &&
+			!slices.ContainsFunc(tried, func(p plant) bool { return p.ext == ext }) {
+			left[ext] = append(left[ext], f)
+		}
+	}
+	return left
+}
+
 // rename: a linter is only known by its name. A formatter or a compiler also complains about a
 // broken file, and proves nothing about a lint.
 const rename = ". If another check lints them, name it `lint-<something>`"
@@ -218,7 +235,14 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 	}
 	var found []probe
 	var ids []string
-	for i, k := range plants(files, whens) {
+	kinds := plants(files, whens)
+	r := &proof{out: out}
+	away := untried(files, kinds)
+	for _, ext := range slices.Sorted(maps.Keys(away)) {
+		some := away[ext]
+		r.note(ext, fmt.Sprintf("not tried: in public/ (%d), such as %s. If somebody writes them by hand, check that a lint reads them", len(some), some[0]))
+	}
+	for i, k := range kinds {
 		ids = append(ids, strconv.Itoa(i))
 		found = append(found, probe{k, fmt.Sprintf("%s_%d%s", probeName, i, k.ext)}) // a log may leave the folder out
 	}
@@ -335,7 +359,6 @@ func Lint(out io.Writer, root, version string, strict bool) error {
 			}
 		}
 	}
-	r := &proof{out: out}
 	for _, k := range found {
 		where := k.dir + "/"
 		if k.dir == "." {

@@ -97,6 +97,29 @@ func TestDoctorLintNamesTheTypecheck(t *testing.T) {
 	}
 }
 
+// Silence about a kind reads as a pass.
+func TestDoctorLintNamesWhatIsOnlyInPublic(t *testing.T) {
+	b := sandbox(t)
+	b.commit("public/widget/v1.js", "let a = 1\n", "x")
+	for _, f := range []string{"lib.min.js", "dist/bundle.js", "generated/client.js", ".hidden/x.js", "types.d.ts", "foo.test.js", "foo.spec.jsx", "tool.config.mjs"} {
+		b.write("public/"+f, "let a = 1\n")
+	}
+	b.must("git", "add", "-f", ".")
+	b.must("git", "commit", "-q", "-m", "x")
+	b.commit(".repokit.yml", "checks: {lint: \"! grep -lE '= ;|debugger' src/*.ts\"}\n", "x")
+	const note = "note  .js        not tried: in public/ (1), such as public/widget/v1.js"
+	out := b.must("repokit", "doctor", "--lint")
+	b.says(out, note, "nothing to prove")
+	if n := strings.Count(out, "not tried"); n != 1 {
+		t.Errorf("%d notes:\n%s", n, out)
+	}
+	b.commit("src/a.ts", "let a = 1\n", "x")
+	b.commit("web/Public/a.vue", "<template></template>\n", "x")
+	b.says(b.must("repokit", "doctor", "--lint"), note, "ok    .ts", "such as web/Public/a.vue")
+	b.commit("src/b.js", "let a = 1\n", "x")
+	b.silent(b.fails([]string{"FAIL  .js"}, "repokit", "doctor", "--lint"), "v1.js")
+}
+
 func TestDoctorLintStrict(t *testing.T) {
 	b := sandbox(t)
 	b.commit("src/a.ts", "let a = 1\n", "x")
