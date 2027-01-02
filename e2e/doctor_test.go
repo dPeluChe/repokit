@@ -43,7 +43,7 @@ func TestChecksWaitForDoctorLint(t *testing.T) {
 	start := func(name, command string) (out chan string) {
 		out = make(chan string, 1)
 		go func() {
-			_, _ = b.run("sh", "-c", "repokit "+command+" > "+at(name)+" 2>&1")
+			_, _ = b.run("sh", "-c", "repokit "+command+" --yes > "+at(name)+" 2>&1")
 			text, _ := os.ReadFile(at(name))
 			out <- string(text)
 		}()

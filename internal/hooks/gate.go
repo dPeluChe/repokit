@@ -27,10 +27,11 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	if err != nil {
 		return err
 	}
-	if base == "" {
-		if base = gitx.DefaultBranch(h.Root); base == "" {
-			return errors.New("no main branch to compare with: `repokit gate <base>`")
-		}
+	again := "repokit gate"
+	if base != "" {
+		again += " " + gitx.Word(base)
+	} else if base = gitx.DefaultBranch(h.Root); base == "" {
+		return errors.New("no main branch to compare with: `repokit gate <base>`")
 	}
 	fork, err := gitx.Run(h.Root, "merge-base", base, "HEAD")
 	if err != nil {
@@ -72,7 +73,7 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 	} else if !ok {
 		failed = true
 	}
-	nothing, ran := len(files) == 0, 0
+	nothing, ran, waits := len(files) == 0, 0, cfg != nil
 	switch {
 	case cfg == nil:
 		h.note("checks", "no "+config.File+": only the rules ran. `repokit prompt` explains how to write it", nil)
@@ -82,11 +83,16 @@ func (h Hook) gate(base string, rulesOnly, needChecks bool) error {
 			h.report.Checks = append(h.report.Checks, runner.Result{Name: c.Name, Status: "skipped", Command: c.Cmd})
 			fmt.Fprintf(h.Out, "skip %s  nothing changed in %s\n", c.Name, c.When)
 		}
+		if !MayRun(h.Out, h.Root, cfg, cs, h.Yes, again) {
+			h.report.add("trust", "blocked", "nobody approved the commands, so no check ran", nil)
+			failed, waits = true, false
+			break
+		}
 		results, ok := runner.Run(h.Out, h.Root, cs, cfg.Parallel, true)
 		h.report.Checks = append(h.report.Checks, results...)
 		ran, failed = len(cs), failed || !ok
 	}
-	if cfg != nil {
+	if waits {
 		if why := Waiting(h.Root, cfg); why != "" {
 			h.note("trust", why, nil)
 		}

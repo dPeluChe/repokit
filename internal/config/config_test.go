@@ -49,6 +49,9 @@ func TestParseRefuses(t *testing.T) {
 		"allow: [{rule: any, files: x}]":                      "needs rule, files, why and until",
 		"allow: [{rule: any, files: x, why: y, until: soon}]": "needs rule, files, why and until",
 		"checks: {lint: {run: a, when: \"[\"}}":               "bad pattern",
+		"checks: {\"a\\n  b\": x}":                            "a name is one line",
+		"checks: {\"\\e[8mb\": x}":                            "a name is one line",
+		"checks: {-b: x}":                                     "a name is one line",
 		"only: [\"[\"]":                                       "bad pattern",
 	} {
 		if _, err := Parse([]byte(text), "1.9.9"); err == nil || !strings.Contains(err.Error(), want) {

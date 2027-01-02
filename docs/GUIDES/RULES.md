@@ -5,7 +5,7 @@
 | `secrets` | commit, push, gate, agent writes | Blocks | Never |
 | `env-files` | commit, push, gate, agent writes | Blocks `.env` and `.env.*`, in any case, except `.example`, `.ejemplo`, `.sample`, `.template` and `.dist` | Yes |
 | `only` | commit, push, gate | Blocks a file outside the list in `.repokit.yml`. On push and in the gate, only if the file is still there at the end of the branch | Remove the list |
-| `trust` | commit: note. Push: blocks | The commands of `.repokit.yml` this change needs were not approved in this clone, or they changed. Read them, then `repokit trust` | Never |
+| `trust` | commit: note. Push, gate, `run`: blocks | The commands of `.repokit.yml` this change needs were not approved in this clone, or they changed. Read them, then `repokit trust`, or `--yes` to run them once. Not in CI | Never |
 | `agent-signature` | commit | Takes "Co-Authored-By: Claude" and the like out of the message | Yes |
 | `lowered-bar` | commit: note. Gate: blocks | See below | Yes, or `allow` |
 | `file-size` | commit, gate | Note: this change made a file longer than `limits.file_lines` | Yes |
