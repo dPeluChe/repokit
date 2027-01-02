@@ -3,7 +3,7 @@ on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
   ci: # every machine installs a release within a day
     uses: ./.github/workflows/ci.yml
@@ -11,8 +11,18 @@ jobs:
     needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: release # who has to approve it is a setting of the repo
+    permissions:
+      contents: write
+      id-token: write # both are for the provenance
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the tag has to be in main
+          persist-credentials: false
+      - name: Only what is in main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not in main" >&2; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -29,6 +39,9 @@ jobs:
             rm dist/repokit
           done
           cd dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
