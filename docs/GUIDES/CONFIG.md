@@ -31,7 +31,7 @@ allow:                        # exceptions to lowered-bar; they always end
     why: typed when the port to v3 lands
 only: [README.md, docs/]      # a workspace root: nothing else may be committed here
 keep: [public/press/**]       # used from outside the repo: `repokit orphans` leaves them alone
-elsewhere: [api/, web/]       # the docs name these paths and they are in another place: not looked up
+elsewhere: [api/, make check] # paths and commands that the docs name and that are in another repo: not looked up
 min_version: 0.2.7            # only if this file uses a key that older versions do not know
 ```
 
@@ -54,10 +54,12 @@ later is a finding of `lowered-bar`, like to turn a rule off.
 
 `file_lines` counts code, not the lines of the file: with the other count, the quickest way under the limit is to
 delete the comments. `repokit size` lists every file over it in the whole repo, and `repokit size 400` the ones
-that are close.
+that are close. A generated file does not count. repokit knows it by its name, by its first lines, or by
+`src/api/schema.ts linguist-generated` in `.gitattributes`, which also folds it in the PRs of GitHub.
 
 `elsewhere` is for the root of a workspace whose repos may not be cloned, and for a tool whose docs talk about the files
-that it makes in the project of its user.
+that it makes in the project of its user. It takes a command as the docs write it, `make check` or `npm run dev`, since 0.2.15;
+an older repokit still gives the note for it.
 
 A push with only `.md` files runs no checks, except the ones that ask for docs in their `when`: `**`, a `docs/` folder,
 or a name with `.md`, as in `"{src/**,README.md}"`. `web/**` alone does not: it is about the code in it.
@@ -165,7 +167,7 @@ It exits with 0, so CI stays green. `repokit gate --require-checks` fails there 
 For a program, `repokit gate --json` and `repokit status --json` print one object, and the exit code is the same. In the
 gate, `result` is `pass`, `fail`, `rules-only`, `nothing-reviewed` or `audit` (with `--all`); each of `rules` has its `rule`, its `status`
 (`ok`, `note`, `blocked` or `skipped`), `why` and every line in `lines`; each of `checks` has its `name`, `status` (`pass`, `fail` or `skipped`),
-`command`, `seconds` and the path of its `log`. New keys can come; these stay.
+`command`, `seconds` and the path of its `log`, and `missing` when it failed because that command is not on the machine. New keys can come; these stay.
 
 ## Environment
 

@@ -139,8 +139,15 @@ func Long(root string, files []string, over int) (out []string) {
 		}
 	}
 	slices.SortStableFunc(all, func(a, b long) int { return b.lines - a.lines })
+	var names []string
 	for _, l := range all {
-		out = append(out, fmt.Sprintf("%5d  %s", l.lines, l.file))
+		names = append(names, l.file)
+	}
+	made, _ := gitx.Generated(root, "", names) // without an answer it is only one more in the list
+	for _, l := range all {
+		if !made[l.file] {
+			out = append(out, fmt.Sprintf("%5d  %s", l.lines, l.file))
+		}
 	}
 	return out
 }
@@ -168,7 +175,7 @@ func Grown(root, before, after string, files []string, limit int) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out, names []string
 	for _, f := range files {
 		text := blobs[after+":"+f]
 		if after == WorkTree {
@@ -177,8 +184,16 @@ func Grown(root, before, after string, files []string, limit int) ([]string, err
 		}
 		now := codeLines(f, text)
 		if was := codeLines(f, blobs[before+":"+f]); now > limit && now > was {
+			names = append(names, f)
 			out = append(out, fmt.Sprintf("%s  %d lines of code, limit %d (+%d here)", f, now, limit, now-was))
 		}
 	}
-	return out, nil
+	made, _ := gitx.Generated(root, "", names)
+	kept := out[:0]
+	for i, line := range out {
+		if !made[names[i]] {
+			kept = append(kept, line)
+		}
+	}
+	return kept, nil
 }
