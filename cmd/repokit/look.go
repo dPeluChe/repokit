@@ -144,19 +144,47 @@ func orphans(root string, all bool) error {
 		fmt.Println("ok    somebody names every file")
 		return nil
 	}
+	var rest, pages []tree.Orphan
 	var files []string
 	for _, o := range r.Orphans {
-		files = append(files, o.File)
+		if o.IsPage() {
+			pages = append(pages, o)
+			continue
+		}
+		rest, files = append(rest, o), append(files, o.File)
 	}
 	days := tree.LastCommits(root, files)
 	for why, title := range whyOrphan {
-		found := slices.DeleteFunc(slices.Clone(r.Orphans), func(o tree.Orphan) bool { return int(o.Why) != why })
+		found := slices.DeleteFunc(slices.Clone(rest), func(o tree.Orphan) bool { return int(o.Why) != why })
 		if len(found) > 0 {
 			group(title, len(found), describe(found, days, all), all)
 		}
 	}
+	if len(pages) > 0 {
+		group("Docs that no other doc links: people may read them by folder, so this is not about dead code", len(pages), byFolder(pages, all), all)
+	}
+	if len(rest) == 0 {
+		fmt.Println("\nok    somebody names every other file")
+		return nil
+	}
 	fmt.Print(howToDecide)
 	return nil
+}
+
+// byFolder is one line for each folder, or for each file with all.
+func byFolder(found []tree.Orphan, all bool) (lines []string) {
+	in := map[string]int{}
+	for _, o := range found {
+		if all {
+			lines = append(lines, o.File)
+		} else {
+			in[path.Dir(o.File)]++
+		}
+	}
+	for _, dir := range slices.Sorted(maps.Keys(in)) {
+		lines = append(lines, fmt.Sprintf("%s/  %d", dir, in[dir]))
+	}
+	return lines
 }
 
 const together = 6

@@ -425,6 +425,8 @@ func TestNothingRunsBeforeAPersonReadsIt(t *testing.T) {
 	b.silent(b.fails([]string{"typecheck: touch ran", "`repokit run typecheck --yes`"}, "repokit", "run", "typecheck"), "lint:")
 	b.fails(append(shown, "ok   secrets", "FAIL", "`repokit gate --yes`"), "repokit", "gate")
 	b.fails([]string{"`repokit gate main --yes`"}, "repokit", "gate", "main")
+	b.must("git", "branch", "a;b", "main")
+	b.fails([]string{"`repokit gate 'a;b' --yes`"}, "repokit", "gate", "a;b")
 	b.fails([]string{`"trust"`, `"blocked"`}, "repokit", "gate", "--json")
 	b.fails(append(shown, "`repokit doctor --lint --yes`"), "repokit", "doctor", "--lint")
 	b.must("repokit", "gate", "--rules")

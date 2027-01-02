@@ -120,9 +120,9 @@ func one(w io.Writer, root string, c config.Check) outcome {
 	cmd.Dir, cmd.Env, cmd.WaitDelay = root, Env(root, c.Cmd), 2*time.Second // for what it leaves running
 	if c.Heavy {
 		asked := time.Now()
-		done = turn(w, root, c.Name)
+		done = Turn(w, root, c.Name)
 		o.waited = time.Since(asked)
-		cmd.Env = append(cmd.Env, inTurn+"=1")
+		cmd.Env = InTurn(cmd.Env)
 	}
 	t := time.Now()
 	out, err := cmd.CombinedOutput()

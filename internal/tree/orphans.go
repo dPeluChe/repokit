@@ -26,6 +26,11 @@ type Orphan struct {
 	Lines    int
 }
 
+// IsPage is a doc in a docs folder: it is there for a person, who may find it by its folder.
+func (o Orphan) IsPage() bool {
+	return strings.HasSuffix(o.File, ".md") && strings.Contains("/"+o.File, "/docs/")
+}
+
 type Result struct {
 	Files   int
 	Orphans []Orphan
