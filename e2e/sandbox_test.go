@@ -20,6 +20,9 @@ var coverDir = os.Getenv("E2E_COVERDIR")
 
 // The hooks of these tests live in the git config, and older versions do not have that.
 func TestMain(m *testing.M) {
+	if coverDir != "" && !filepath.IsAbs(coverDir) { // the binary runs in other folders
+		panic("E2E_COVERDIR has to be an absolute path: " + coverDir)
+	}
 	out, _ := exec.Command("git", "version").Output() // with no git, the version is empty and says so
 	if !hooks.NewEnough(string(out)) {
 		// it fails: `go test` hides what a package that passes prints, and nothing ran
