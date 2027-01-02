@@ -31,13 +31,20 @@ func (h Hook) say(format string, a ...any) { fmt.Fprintf(h.Out, "repokit: "+form
 func (h Hook) note(rule, why string, lines []string) {
 	h.report.add(rule, "note", why, lines)
 	fmt.Fprintf(h.Out, "note %s  %s\n", rule, why)
-	report.List(h.Out, lines, maxListed)
+	h.list(lines)
 }
 
 func (h Hook) block(rule, why string, lines []string) {
 	h.report.add(rule, "blocked", why, lines)
 	fmt.Fprintf(h.Out, "BLOCKED %s  %s\n", rule, why)
+	h.list(lines)
+}
+
+func (h Hook) list(lines []string) {
 	report.List(h.Out, lines, maxListed)
+	if h.report != nil && len(lines) > maxListed {
+		fmt.Fprintln(h.Out, "  the same command with `--json` has all of them")
+	}
 }
 
 const maxListed = 10

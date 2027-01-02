@@ -178,7 +178,7 @@ func (h Hook) fileNotes(cfg *config.Config, fork, diff string, files []string) e
 		h.found("ci-timeout", "a new CI job has no `timeout-minutes`: if it hangs, it runs for up to 6 hours", flows.Endless())
 	}
 	if exposed {
-		h.found("ci-hardening", "a workflow trusts more than it needs", append(flows.Exposed(gitx.Owner(h.Root)), flows.Strange(cfg.Runners())...))
+		h.found("ci-hardening", "a workflow trusts more than it needs", append(flows.Exposed(gitx.Owner(h.Root), h.visibility), flows.Strange(cfg.Runners())...))
 	}
 	return nil
 }
