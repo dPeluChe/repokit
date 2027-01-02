@@ -187,16 +187,23 @@ func (p *plan) allowed(lefthook string) {
 	}
 }
 
-const wrapper = "Chain wrapper (flowkit)"
+// isWrapper goes by the comment that flowkit starts its hooks with: another one can name it further down.
+func isWrapper(hook string) bool {
+	lines := strings.SplitN(hook, "\n", 3)
+	return len(lines) > 1 && strings.HasPrefix(lines[1], "# Chain wrapper (flowkit)")
+}
 
 // advice is about what lefthook prints when it finds flowkit's global hooks.
 func (p *plan) advice() {
-	if dir := globalHooks(); dir != "" && strings.Contains(detect.Read(dir, "pre-commit"), wrapper) {
+	if dir := globalHooks(); dir != "" && isWrapper(detect.Read(dir, "pre-commit")) {
 		p.notes = append(p.notes, "until this is merged, lefthook may say to run `git config --unset-all --global core.hooksPath`. Do not: it turns off the hooks of every repo that is still on flowkit. `repokit clean --machine` does it, when none is left")
 	}
 }
 
 func globalHooks() string {
 	dir, _ := gitx.Run("", "config", "--global", "--type=path", "--get", "core.hooksPath")
+	if !filepath.IsAbs(dir) { // git reads it from each repo, and flowkit never wrote one of those
+		return ""
+	}
 	return dir
 }

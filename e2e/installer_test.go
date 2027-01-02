@@ -34,3 +34,21 @@ func TestInstaller(t *testing.T) {
 		t.Errorf("it left %v (%v)", left, err)
 	}
 }
+
+// What `curl | sh` runs when the download stops half way.
+func TestHalfAnInstallerDoesNothing(t *testing.T) {
+	b := sandbox(t)
+	whole, err := os.ReadFile("../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.env = append(b.env, "REPOKIT_BIN="+filepath.Join(b.home, "bin"), "REPOKIT_RELEASES=http://127.0.0.1:1")
+	for _, n := range []int{len(whole) / 3, len(whole) * 2 / 3, len(whole) - len("main\n")} {
+		b.write("half.sh", string(whole[:n]))
+		if out, _ := b.run("sh", "half.sh"); strings.Contains(out, "could not download") {
+			t.Errorf("%d bytes of it ran:\n%s", n, out)
+		}
+	}
+	b.write("whole.sh", string(whole))
+	b.fails([]string{"could not download"}, "sh", "whole.sh")
+}

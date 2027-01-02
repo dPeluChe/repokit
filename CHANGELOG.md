@@ -5,6 +5,10 @@
 - `repokit init`, `clean` and `prompt` mark with `heavy: true` the commands that compile, also behind a target of a Makefile or a script of `package.json`, and leave them out of `push`. `repokit status` names the ones that are not marked
 - They read the targets `lint`, `l10n`, `typecheck`, `test` and `build` of a Makefile: an app of Xcode had no command that repokit knew
 - Two lines of a `ship config` with the same command give one check, not two
+- Each release carries a provenance signed by GitHub: `gh attestation verify <file> -R dPeluChe/repokit` says which workflow and commit made it. A tag that is not in `main` is not published
+- `install.sh` and `repokit update` only follow https, and a download cut short runs nothing. `update` compares the whole line of the checksum
+- `repokit init` does not write through a link named `.repokit.yml`, and `repokit skills` stops reading a `SKILL.md` at 1 MB
+- `repokit clean --machine` takes for a wrapper of flowkit only a hook that starts as one, and not any that names it
 
 ## 0.2.14 (2027-01-01)
 
