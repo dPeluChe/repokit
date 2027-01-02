@@ -141,6 +141,7 @@ func TestScriptOfAnotherFolder(t *testing.T) {
 	for f, text := range map[string]string{
 		"package.json":        `{"workspaces": ["web"], "scripts": {"build": "echo root", "app": "xcodebuild build", "test": "xcodebuild test", "deploy": "xcodebuild archive"}}`,
 		"web/package.json":    `{"name": "web", "scripts": {"build": "xcodebuild build", "app": "echo web"}}`,
+		"api/package.json":    `{"scripts": {"install": "xcodebuild build", "ci": "echo ci", "rebuild": "echo r"}}`,
 		"pnpm-workspace.yaml": "packages:\n  - web\n",
 	} {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o700), os.WriteFile(filepath.Join(root, f), []byte(text), 0o600)); err != nil {
@@ -153,13 +154,22 @@ func TestScriptOfAnotherFolder(t *testing.T) {
 		"npm run app -w @x/web": false, "npm run app -w web -w api": false, "npm run app --workspaces": false, "npm run app -- -w web": true,
 		"yarn run build --prefix web": false, "yarn run app --prefix web": true, "yarn --cwd web build": true, "yarn app --cwd web": true,
 		"pnpm -C web build": true, "pnpm run app -C web": true, "pnpm --filter web app": false, "pnpm app --filter web": true,
-		"bun --cwd web run build": true, "bun run app --cwd web": true, "bun run --filter web app": false,
+		"bun --cwd=web run build": true, "bun run --cwd web build": true, "bun run app --cwd web": true, "bun run --filter web app": false,
 		"pnpm -w app": true, "cd web && pnpm --workspace-root app": true, "cd web && pnpm -w run build": false, "pnpm -C web -w app": true, "cd / && pnpm -w app": false,
 		"bun test": false, "bun run test": true, "bun app": true, "cd web && bun build": false, "cd web && bun run build": true,
 		"npm app": false, "npm test": true, "pnpm test": true, "pnpm deploy": false, "pnpm run deploy": true, "yarn deploy": true,
 	} {
 		if Heavy(root, cmd) != want {
 			t.Errorf("%q: %v", cmd, !want)
+		}
+	}
+	for cmd, want := range map[string]bool{
+		"npm ci": true, "npm i": true, "npm clean-install --no-audit": true, "npm cit": true, "npm t": false, "npm run ci": false, "npm run rebuild": false,
+		"bun ci": true, "bun i": true, "bun run ci": false, "bun rebuild": false, "pnpm i": true, "pnpm rebuild": true, "pnpm ci": false, "pnpm run rebuild": false,
+		"yarn": true, "yarn --frozen-lockfile": true, "yarn install": true, "yarn ci": false, "yarn rebuild": false,
+	} {
+		if Heavy(root, "cd api && "+cmd) != want {
+			t.Errorf("api %q: %v", cmd, !want)
 		}
 	}
 	for cmd, want := range map[string]bool{

@@ -12,8 +12,26 @@ var (
 	nodeOthers = map[string][]string{"npm": {"-ws", "--workspaces"}, "pnpm": {"-r", "--recursive", "-F", "--filter"}, "bun": {"-F", "--filter"}}
 	// without `run`, npm takes only these scripts, and the others keep these names for commands of their own
 	npmShort = []string{"test", "start", "stop", "restart", "install"}
-	nodeOwn  = map[string][]string{"pnpm": {"audit", "ci", "deploy", "doctor", "pack", "publish", "rebuild", "setup"}, "bun": {"audit", "build", "ci", "publish", "test"}}
+	nodeOwn  = map[string][]string{"pnpm": {"audit", "ci", "deploy", "doctor", "pack", "publish", "setup"}, "bun": {"audit", "build", "publish", "test"}}
+	// the commands that run the script of another name: `npm ci` runs the one that is called install, and yarn alone too
+	nodeAlias = map[string]map[string]string{
+		"npm":  aliases("ci i in add ic clean-install install-clean", "t tst", "it cit install-test install-ci-test clean-install-test"),
+		"pnpm": aliases("i add update up prune dedupe rebuild rb", "t", "it install-test"),
+		"yarn": {"": "install", "add": "install"},
+		"bun":  aliases("i ci add a update", "", ""),
+	}
 )
+
+// aliases by what they run: the script install, the script test, or both.
+func aliases(install, test, both string) map[string]string {
+	all := map[string]string{}
+	for runs, names := range map[string]string{"install": install, "test": test, "install test": both} {
+		for _, name := range strings.Fields(names) {
+			all[name] = runs
+		}
+	}
+	return all
+}
 
 // nodeScript is the folder and the text of the script that `npm --prefix web run build` runs; w is what follows npm. npm
 // reads its flags up to a `--`, and the other programs give the script all that comes after its name.
@@ -45,7 +63,9 @@ func (c call) nodeScript(w []string) (dir, text string) {
 			script = w[i]
 		}
 	}
-	if !run && (program == "npm" && !slices.Contains(npmShort, script) || slices.Contains(nodeOwn[program], script)) {
+	if other, ok := nodeAlias[program][script]; ok && !run {
+		script = other
+	} else if !run && (program == "npm" && !slices.Contains(npmShort, script) || slices.Contains(nodeOwn[program], script)) {
 		return dir, ""
 	}
 	for up := dir; top; up = filepath.Dir(up) {
@@ -57,7 +77,9 @@ func (c call) nodeScript(w []string) (dir, text string) {
 	}
 	dir = at(dir, member) // a workspace by its name is not a folder, and leads nowhere
 	if pkg := readPackage(dir); pkg != nil {
-		text = pkg.Scripts[script]
+		for _, s := range strings.Fields(script) {
+			text += pkg.Scripts[s] + "\n"
+		}
 	}
-	return dir, text
+	return dir, strings.TrimSpace(text)
 }
