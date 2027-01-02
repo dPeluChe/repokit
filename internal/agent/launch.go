@@ -10,7 +10,7 @@ import (
 var wrappers = map[string]string{
 	"sudo": "ugpCDhrTU", "env": "uSC", "command": "", "exec": "a", "nohup": "", "time": "fo", "nice": "n",
 	"timeout": "sk", "gtimeout": "sk", "xargs": "InPLsdEaJR", "trs": "", "rtk": "",
-	"caffeinate": "tw", "taskpolicy": "cdgtlp", "stdbuf": "ioe", "doas": "uCa",
+	"caffeinate": "tw", "taskpolicy": "dgcptlmjPS", "stdbuf": "ioe", "doas": "uCa",
 }
 
 var (

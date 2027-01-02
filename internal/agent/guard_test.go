@@ -33,6 +33,8 @@ func TestCommandBlocks(t *testing.T) {
 		"repokit turn -- git push -f",
 		"repokit turn git push -f",
 		"~/.local/bin/repokit turn -- taskpolicy -c utility git push -f",
+		"repokit turn -- taskpolicy -m 100 git push -f",
+		"taskpolicy -b -j 1 -P throttle -S x git push -f",
 		"sudo -u me env A=1 git push -f",
 		"nice -n 5 git push -f",
 		"xargs -n 1 git branch -D < x",

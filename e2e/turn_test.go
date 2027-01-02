@@ -135,20 +135,23 @@ func TestTurnRunsACommand(t *testing.T) {
 	b.fails([]string{"turn needs a command"}, "repokit", "turn", "--")
 }
 
-// Who stops repokit stops the command, and only then is the turn free.
+// make does not pass the signal on: what it started has to end too, and before the turn is free.
 func TestTurnPassesTheSignal(t *testing.T) {
 	b := sandbox(t)
 	b.env = append(b.env, "CI=")
 	log := filepath.Join(b.home, "log")
-	cmd := exec.Command(filepath.Join(binDir, "repokit"), "turn", "sh", "-c", "trap 'echo told >> "+log+"; exit 3' TERM; echo in >> "+log+"; while :; do sleep 0.1; done")
+	b.write("build.sh", "trap 'sleep 1; echo told >> "+log+"; exit 3' TERM\necho in >> "+log+"\nwhile :; do sleep 0.1; done\n")
+	b.write("Makefile", "app:\n\t@sh build.sh; true\n")
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "turn", "--", "make", "app")
 	cmd.Dir, cmd.Env = b.dir, b.env
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, log, "in")
 	_ = cmd.Process.Signal(syscall.SIGTERM)
+	b.says(b.must("repokit", "turn", "--", "sh", "-c", "echo next >> "+log), "wait sh")
 	_ = cmd.Wait()
-	if got, _ := os.ReadFile(log); string(got) != "in\ntold\n" || cmd.ProcessState.ExitCode() != 3 {
+	if got, _ := os.ReadFile(log); string(got) != "in\ntold\nnext\n" || cmd.ProcessState.ExitCode() == 0 {
 		t.Errorf("exit %d:\n%s", cmd.ProcessState.ExitCode(), got)
 	}
 }

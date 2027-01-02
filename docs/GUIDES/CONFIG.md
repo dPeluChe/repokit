@@ -86,7 +86,10 @@ repokit turn -- make build
 repokit turn -- taskpolicy -c utility xcodebuild test   # also with low priority, on macOS
 ```
 
-It keeps the input, the output and the exit code. Inside a turn nobody waits again, so a target of a Makefile can use
+It keeps the input, the output and the exit code (128 and the number of the signal, as a shell says it). Who stops it with
+`TERM` or `HUP` stops the command and what the command started, and the next one waits for that, ten seconds at most. Two
+things end the turn with work still running: `kill -9` to repokit, and a command that leaves something in the background.
+Inside a turn nobody waits again, so a target of a Makefile can use
 it and be a `heavy` check too.
 
 ## A root with several projects
