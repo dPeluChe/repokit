@@ -14,8 +14,8 @@ import (
 
 var binDir string
 
-// with it, the binary writes there what the tests reach: `go tool covdata percent -i=<folder>`
-var coverDir = os.Getenv("GOCOVERDIR")
+// with it, each sandbox leaves there a folder with what the binary ran. Not GOCOVERDIR: `go test -cover` changes it
+var coverDir = os.Getenv("E2E_COVERDIR")
 
 // The hooks of these tests live in the git config, and older versions do not have that.
 func TestMain(m *testing.M) {
@@ -41,11 +41,6 @@ func TestMain(m *testing.M) {
 	docker := "#!/bin/sh\n[ -d \"$HOME/docker\" ] || exit 1\necho \"$*\" >> \"$HOME/docker/log\"\ncat \"$HOME/docker/$1-$2\" 2>/dev/null\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o755); err != nil {
 		panic(err)
-	}
-	if coverDir != "" { // the first run writes what all share: two first runs at once fight over that file
-		if out, err := exec.Command(filepath.Join(dir, "repokit"), "version").CombinedOutput(); err != nil {
-			panic(string(out))
-		}
 	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
@@ -83,8 +78,14 @@ func sandbox(t *testing.T) *box {
 		t.Fatal(err)
 	}
 	b := &box{t: t, home: home, dir: filepath.Join(home, "repo")}
+	cover := ""
+	if coverDir != "" { // one for each: every run writes the same file again, and two at once fight over it
+		if cover, err = os.MkdirTemp(coverDir, "box-"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	b.env = []string{"HOME=" + home, "GIT_CONFIG_GLOBAL=" + filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
-		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir(), "CLAUDE_CODE_TMPDIR=" + filepath.Join(home, "tmp"), "GOCOVERDIR=" + coverDir}
+		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"), "REPOKIT_NO_UPDATE=1", "TMPDIR=" + t.TempDir(), "CLAUDE_CODE_TMPDIR=" + filepath.Join(home, "tmp"), "GOCOVERDIR=" + cover}
 	b.must("git", "config", "--global", "user.name", "t")
 	b.must("git", "config", "--global", "user.email", "t@example.org")
 	b.must("git", "config", "--global", "init.defaultBranch", "main")

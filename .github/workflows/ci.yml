@@ -36,9 +36,9 @@ jobs:
       - name: Tests, with what the unit ones reach by package
         run: |
           mkdir -p "$RUNNER_TEMP/cover"
-          GOCOVERDIR="$RUNNER_TEMP/cover" go test -cover ./...
+          E2E_COVERDIR="$RUNNER_TEMP/cover" go test -cover ./...
       - name: What the real binary ran in the e2e tests
-        run: go tool covdata percent -i="$RUNNER_TEMP/cover"
+        run: go tool covdata percent -i="$(find "$RUNNER_TEMP/cover" -name 'box-*' | paste -sd, -)"
       - if: matrix.os == 'ubuntu-latest'
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
