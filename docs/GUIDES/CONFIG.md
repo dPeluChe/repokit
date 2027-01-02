@@ -78,7 +78,8 @@ somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. Th
 
 `repokit init` marks the commands that compile (`cargo`, `swift`, `xcodebuild`, `gradle`, `docker build`), also behind a
 target of a Makefile or a script of `package.json`, and leaves them out of `push`. `repokit status` names the ones that are
-not marked. A linter is not one of them: it runs on push, and there nobody should wait for the build of another repo.
+not marked. So a Swift package with no linter gets an empty `push`, and only the gate builds it: to build it on each push too,
+add `push: [typecheck]`. A linter is not one of them: it runs on push, and there nobody should wait for the build of another repo.
 
 ## A root with several projects
 

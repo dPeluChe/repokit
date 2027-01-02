@@ -132,12 +132,8 @@ func prompt(root string) error {
 
 // unlisted are the projects in folders that no check mentions.
 func unlisted(root string, cfg *config.Config) []string {
-	all := ""
-	for _, c := range cfg.Checks {
-		all += detect.Reach(root, c.Cmd) + "\n"
-	}
 	return slices.DeleteFunc(detect.Projects(root), func(dir string) bool {
-		return detect.Member(root, dir) || strings.Contains(all, dir)
+		return detect.Member(root, dir) || slices.ContainsFunc(cfg.Checks, func(c config.Check) bool { return detect.Reaches(root, c.Cmd, dir) })
 	})
 }
 

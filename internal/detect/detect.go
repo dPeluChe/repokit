@@ -33,7 +33,8 @@ func Checks(root string) (checks []config.Check, source string) {
 		return checks, source
 	}
 	var from []string
-	for _, dir := range Projects(root) {
+	dirs := Projects(root)
+	for _, dir := range dirs {
 		found, stack := stacks(filepath.Join(root, dir))
 		for _, c := range found {
 			name := c.Name + "-" + strings.ReplaceAll(dir, "/", "-")
@@ -50,7 +51,14 @@ func Checks(root string) (checks []config.Check, source string) {
 		}
 	}
 	if len(checks) > 0 {
-		return checks, strings.Join(from, ", ")
+		// the root can be an app that only its Makefile knows, or a Makefile that calls the folders again
+		own := slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool {
+			return slices.ContainsFunc(dirs, func(d string) bool { return Reaches(root, c.Cmd, d) })
+		})
+		if len(own) > 0 {
+			from = append(from, "make")
+		}
+		return append(own, checks...), strings.Join(from, ", ")
 	}
 	if checks = makeTargets(root, true); len(checks) > 0 {
 		return checks, "make"
@@ -110,32 +118,31 @@ func quote(s string) string {
 }
 
 func stacks(root string) (checks []config.Check, source string) {
-	all := []struct {
-		name string
-		find func(string) []config.Check
-	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}, {"make", nil}, {"shell", shell}}
 	var from []string
 	taken := map[string]bool{}
-	for _, s := range all {
-		if s.name == "shell" && len(checks) > 0 {
-			continue
-		}
-		var found []config.Check
-		if s.name == "make" { // only what nobody else gave, and its build when it is the only one that knows
-			found = slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool { return taken[c.Name] || c.Name == "build" && len(checks) > 0 })
-		} else {
-			found = s.find(root)
-		}
+	add := func(name string, found []config.Check) {
 		if len(found) > 0 {
-			from = append(from, s.name)
+			from = append(from, name)
 		}
 		for _, c := range found {
 			if taken[c.Name] {
-				c.Name += "-" + s.name
+				c.Name += "-" + name
 			}
 			taken[c.Name] = true
 			checks = append(checks, c)
 		}
+	}
+	for _, s := range []struct {
+		name string
+		find func(string) []config.Check
+	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}} {
+		add(s.name, s.find(root))
+	}
+	if len(checks) == 0 {
+		add("shell", shell(root))
+	}
+	if len(checks) > 0 { // only what nobody else gave: its build is one of theirs
+		add("make", slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool { return taken[c.Name] || c.Name == "build" }))
 	}
 	return checks, strings.Join(from, ", ")
 }

@@ -33,6 +33,9 @@ func initRepo(root string) error {
 		return err
 	}
 	fmt.Printf("Wrote %s from %s:\n\n%s\nThese come from the files here and nobody ran them yet: `repokit run`\n", config.File, source, text)
+	if len(cfg.Push) == 0 && slices.ContainsFunc(cfg.Checks, func(c config.Check) bool { return c.Heavy }) {
+		fmt.Println("note  a push runs no check: the ones here compile, and `repokit gate` runs them. To have one on push, name it in `push`")
+	}
 	if rule, is := migrate.Ignored(root); is {
 		fmt.Printf("note  git ignores %s (%s): add `!%s` to .gitignore, or nobody else gets it\n", config.File, rule, config.File)
 	}

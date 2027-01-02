@@ -344,6 +344,10 @@ func TestInitMarksWhatCompiles(t *testing.T) {
 	}
 	b.silent(b.must("repokit", "status"), "heavy")
 	b.says(b.must("repokit", "status", "--json"), `"heavy": true`)
+	b.silent(out, "a push runs no check")
+	swift := sandbox2(b, "swift")
+	swift.commit("Package.swift", "", "x")
+	swift.says(swift.must("repokit", "init"), "push: []", "note  a push runs no check")
 	b.write(".repokit.yml", "checks: {lint: make lint, build: make build, test: make test}\n")
 	b.says(b.must("repokit", "status"), "heavy    build, test: it compiles and does not wait for its turn")
 }
