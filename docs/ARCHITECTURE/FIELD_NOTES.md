@@ -147,4 +147,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Issue 105 | `ok ci-hardening` read as "every action is pinned" in a repo with `actions/checkout` by a tag | The guide says that it leaves those out, and how to list them |
 | Issue 106 | A Convex module that only an e2e script calls, as `"module:function"`, was an orphan | 0.2.15 reads that form |
 | Issue 107 | A folder of backups went into `.gitignore` and its files stayed in git. The note did not say why it came back | 0.2.15 says it in the line of the file |
+| Note 66 | A list in the `files` of an `allow` failed with a type of Go in the message, and nothing on the machine showed the shape of an entry | 0.2.15 says it in the words of the file, and the gate shows one |
+| Note 67 | An API described with schemas had one called `any`, and each `detail: any` blocked the gate | 0.2.15 looks whether the file has its own `any` |
+| Note 68 | `file-size` asked to split two long tests. Their setup went to one shared file, and the second copy counted as 5 assertions lost in each | 0.2.15 takes one copy in each test as moved there |
 | Issues 74, 78, 79, 80 | A review of the install, the update and the deletes, with no case in a real repo | 0.2.15: provenance in each release, https only, no tag from outside `main`, no write through a link. Left as it was: `janitor --apply` and its window of milliseconds, because git does not delete a branch that somebody has open, which is where a new commit would land |

@@ -2,6 +2,8 @@ package rules
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +42,7 @@ func TestCodeLines(t *testing.T) {
 
 func kinds(diff string) string {
 	var ks []string
-	for _, l := range Bar(diff) {
+	for _, l := range Bar("", diff) {
 		ks = append(ks, l.Kind)
 	}
 	return strings.Join(ks, " ")
@@ -137,7 +139,7 @@ func TestBar(t *testing.T) {
 			t.Errorf("%s %v: %q, want %q", c.file, c.lines, got, c.want)
 		}
 	}
-	if got := Bar(goneOf("tests/b.test.ts", "-test()")); len(got) != 1 || got[0].Kind != "test-deleted" || got[0].File != "tests/b.test.ts" {
+	if got := Bar("", goneOf("tests/b.test.ts", "-test()")); len(got) != 1 || got[0].Kind != "test-deleted" || got[0].File != "tests/b.test.ts" {
 		t.Errorf("deleted test: %v", got)
 	}
 	// the same key in another block is another setting
@@ -145,7 +147,7 @@ func TestBar(t *testing.T) {
 	if got := kinds(two); got != "" {
 		t.Errorf("across blocks: %q", got)
 	}
-	if got := Bar(diffOf("src/a.ts", "+a", "+let x: any")); got[0].Line != 2 {
+	if got := Bar("", diffOf("src/a.ts", "+a", "+let x: any")); got[0].Line != 2 {
 		t.Errorf("line: %v", got)
 	}
 }
@@ -177,7 +179,7 @@ func TestMoved(t *testing.T) {
 		"skipped on the way":       {diffOf("a.test.ts", `-it("x", f)`) + diffOf("b.test.ts", `+it.skip("x", f)`), "test-skipped b.test.ts"},
 	} {
 		var got []string
-		for _, l := range Bar(c.diff) {
+		for _, l := range Bar("", c.diff) {
 			got = append(got, l.Kind+" "+l.File)
 		}
 		if strings.Join(got, ", ") != c.want {
@@ -295,5 +297,65 @@ func TestRenamedOutOfTheSuite(t *testing.T) {
 	}
 	if got := kinds(move("src/a.test.ts", "tests/a.test.ts") + move("src/a.ts", "src/b.ts")); got != "" {
 		t.Errorf("moved: %q", got)
+	}
+}
+
+// An API described with schemas had one called `any`, and each use of it blocked the gate.
+func TestAnyOfTheFile(t *testing.T) {
+	root := t.TempDir()
+	lines := []string{"+  detail: any,", "+  payload: any", "+  any: () => schema,", "+  f: any()", "+  x: any) {", "+  const y: any = 1", "+  z(a as any, { b: any })"}
+	for head, want := range map[string]int{
+		"import {\n  str,\n  any,\n} from './schema'\n": 3,
+		"export const any: Schema = {}\n":               3,
+		"import type { Many } from 'x'\n":               6,
+	} {
+		if err := os.WriteFile(filepath.Join(root, "a.ts"), []byte(head), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := Weaker(root, "", nil, "HEAD", diffOf("a.ts", lines...)); len(got) != want {
+			t.Errorf("%q: %v", head, got)
+		}
+	}
+}
+
+// Two long tests were split, and the setup that each one repeated went to one file.
+func TestSharedSetup(t *testing.T) {
+	root := t.TempDir()
+	move := func(signs, file string) string {
+		return diffOf(file, signs+"assert.ok(1)", signs+"assert.ok(2)", signs+"assert.ok(3)")
+	}
+	two := move("-", "a.test.ts") + move("-", "b.test.ts")
+	for _, c := range []struct{ file, text, diff, want string }{
+		{"test/people.ts", "// it (the space) has users as `${name}@test.dev`\nexport const join = () => re.test(x)", two, ""},
+		{"test/people.ts", "export const join = 1", move("-", "a.test.ts") + two, "a.test.ts"},
+		{"test/people.ts", "it('joins', () => {})", two, "b.test.ts"},
+		{"test/people.ts", "it.each([1])('joins', () => {})", two, "b.test.ts"},
+		{"test/people.ts", "it.each`a|b`('joins', () => {})", two, "b.test.ts"},
+		{"src/people.ts", "export const join = 1", two, "a.test.ts b.test.ts"},
+		{"tests/common/mod.rs", "pub fn join() {}", two, ""},
+		{"tests/common/mod.rs", "#[tokio::test]\nasync fn joins() {}", two, "b.test.ts"},
+		{"tests/api.rs", "mod common;", two, "b.test.ts"}, // Cargo runs it
+		{"tests/conftest.py", "def join(): pass", two, ""},
+		{"tests/people.py", "class PeopleTest(TestCase):", two, "b.test.ts"},
+		{"test/help.go", "func join(t *testing.T) {}", two, ""},
+		{"fuzz_test.go", "func FuzzJoin(f *testing.F) {}", two, "b.test.ts"},
+		{"help.test.js", "runner('joins', () => {})", two, "b.test.ts"}, // the name is enough
+		{"test/people.js", "QUnit.test('joins', (assert) => {})", two, "b.test.ts"},
+		{"tests/people.zig", "fn join() {}", two, "b.test.ts"}, // no way to know
+	} {
+		file := filepath.Join(root, c.file)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(c.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range Bar(root, c.diff+move("+", c.file)) {
+			got = append(got, l.File)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s, %s: %q, want %q", c.file, c.text, got, c.want)
+		}
 	}
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `lowered-bar` no longer counts as lost the assertions of a setup that several tests repeated and now share from one file
+- `lowered-bar` tells the type `any` from a value of the file with that name, as `detail: any` in a schema
+- A mistake in an `allow` entry says what it is and what goes there. The gate shows the shape of an entry, and `repokit help` where every key of `.repokit.yml` is
 - In Codex, and in Claude Code without permission prompts, `REPOKIT_GUARD=off` in front of a command no longer goes past the guard: nobody saw it, so the agent approved itself. There the person runs the command in a terminal of their own
 - The guard reads a command up to where it has a syntax error, as a shell does: a lost `)` at the end hid an `rm -r`, a variable or a function that came before
 - The guard stops a commit or a push with another `HOME`, `XDG_CONFIG_HOME` or `GIT_CONFIG_SYSTEM`, or with `env -i`: no hook runs there. Also `git config -f <file> core.hooksPath` and `include.path`

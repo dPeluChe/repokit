@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -68,9 +70,16 @@ var (
 
 const lostAssertions = 3 // fewer is a refactor
 
-// Bar reads a -U0 diff for the quiet ways a check gets weaker.
-func Bar(diff string) []Lowered {
+// Bar reads a -U0 diff of root for the quiet ways a check gets weaker.
+func Bar(root, diff string) []Lowered {
 	b := bar{was: map[string]int{}, asserts: newTally()}
+	known := map[string]bool{}
+	b.asserts.shared = func(f string) bool {
+		if _, ok := known[f]; !ok {
+			known[f] = sharedByTests(root, f)
+		}
+		return known[f]
+	}
 	b.endHunk()
 	old, from := "", ""
 	for l := range diffLines(diff) {
@@ -231,9 +240,28 @@ func (b *bar) added(s string) {
 type tally struct {
 	lines map[string]map[string]int
 	gone  map[string]bool // the deleted files
+	// shared is true for a file with what several tests use and no test of its own
+	shared func(file string) bool
 }
 
-func newTally() tally { return tally{map[string]map[string]int{}, map[string]bool{}} }
+func newTally() tally {
+	return tally{map[string]map[string]int{}, map[string]bool{}, func(string) bool { return false }}
+}
+
+// A file that may have a test is not one that the others share: neither by the names that the runners look for, nor by
+// what it holds.
+var (
+	anyTest   = regexp.MustCompile("(?m)(?:^|[^.\\w])(?:it|test|describe|suite|context|specify|[A-Z]\\w*\\.(?:test|module))(?:\\.\\w+)*(?:\\(|\\.each`)|#\\[[\\w:]*test|\\brstest\\b|\\bproptest!|\\bdef test|\\bclass \\w*Test|\\bfunc (?:\\(\\w+ \\*?\\w+\\) )?(?:[Tt]est|Fuzz|Example)|@(?:\\w*Test\\b|test )|\\[(?:Fact|Theory|Test)")
+	namedTest = regexp.MustCompile(`(^|/)__tests__/|[._-](test|spec)\.\w+$|(^|/)test_[^/]*\.py$|Tests?\.(swift|kt|java|cs)$|(^|/)tests/[^/]+\.rs$|\.bats$`)
+)
+
+func sharedByTests(root, file string) bool {
+	if !testPath.MatchString(file) || namedTest.MatchString(file) || testCase[path.Ext(file)] == nil && !jsPath.MatchString(file) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(root, file))
+	return err == nil && !anyTest.Match(b)
+}
 
 func (t tally) add(file, line string, fewer int) {
 	line = strings.TrimSpace(line)
@@ -245,7 +273,7 @@ func (t tally) add(file, line string, fewer int) {
 
 // perFile leaves out the lines that only moved to another file: file-size asks for that split.
 // With fewer copies than losses, the files that are gone take them first and the one that lost most
-// takes them last: that is the one to name.
+// takes them last: that is the one to name. A copy that goes to what the tests share stands for one in each of them.
 func (t tally) perFile() map[string]int {
 	lost := t.sum()
 	for f := range t.gone {
@@ -254,7 +282,15 @@ func (t tally) perFile() map[string]int {
 	order := func(x, y string) int { return cmp.Or(cmp.Compare(lost[x], lost[y]), cmp.Compare(x, y)) }
 	for _, in := range t.lines {
 		files := slices.SortedFunc(maps.Keys(in), order)
+		shared := 0 // copies in what the tests share
+		for f, n := range in {
+			if n < 0 && len(in) > 1 && t.shared(f) {
+				shared -= n
+				in[f] = 0
+			}
+		}
 		for _, from := range files {
+			in[from] -= max(0, min(in[from], shared))
 			for _, to := range files {
 				if n := min(in[from], -in[to]); n > 0 {
 					in[from] -= n

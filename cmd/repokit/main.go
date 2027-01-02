@@ -68,7 +68,8 @@ Leaving flowkit
   clean --machine [--apply]  the global hooks, once no repo needs them
 
 Secrets, .env files and agent signatures are checked in every repo. Lint, types and
-tests come from .repokit.yml.
+tests come from .repokit.yml: https://github.com/dPeluChe/repokit/blob/main/docs/GUIDES/CONFIG.md
+has an example with every key.
 
 Exit codes: 0 it passed or there is nothing to say, 1 something failed or was blocked, 2 only from the
 guard of the agents: do not run that command.

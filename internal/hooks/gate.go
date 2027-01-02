@@ -235,7 +235,7 @@ func (h Hook) bar(cfg *config.Config, fork, diff string) {
 	}
 	if len(strict) > 0 {
 		h.block("lowered-bar", "this branch makes a check weaker", strict)
-		fmt.Fprintf(h.Out, "Fix it, or add an `allow` entry with a reason and an end date to %s\n", config.File)
+		fmt.Fprintf(h.Out, "Fix it, or write an exception in %s, for a person to agree to:\n  allow: [{rule: <kind>, files: \"<one glob>\", until: YYYY-MM-DD, why: \"...\"}]\n", config.File)
 	}
 	if len(blanket) > 0 {
 		h.block("lowered-bar", "this branch adds an `allow` that covers too much", blanket)
