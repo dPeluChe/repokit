@@ -53,7 +53,7 @@ func Weaker(root, version string, cfg *config.Config, fork, diff string) (found 
 	if !on {
 		return nil, false
 	}
-	return append(notTypes(root, Bar(diff)), ConfigWeakened(old, cfg)...), true
+	return append(notTypes(root, Bar(root, diff)), ConfigWeakened(old, cfg)...), true
 }
 
 var (

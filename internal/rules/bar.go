@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,8 +40,6 @@ var (
 	limitPath = regexp.MustCompile(checkFile + `|pre-commit|gitlab-ci|circleci|buildkite|-pipelines|lefthook|coverage|golangci|swiftlint|clippy|ruff|rubocop|detekt|tarpaulin|repokit|(^|/)\.github/`)
 	docPath   = regexp.MustCompile(`\.(md|mdx|markdown|rst|adoc|txt)$`)
 	gatePath  = regexp.MustCompile(checkFile + `|\.ya?ml$|\.toml$`)
-	// a file with its tests by its name; any other in a folder of tests may be what they share
-	namedTest = regexp.MustCompile(`(^|/)__tests__/|\.(test|spec)\.[a-z]+$|_test\.(go|py|rs)$|(^|/)test_[^/]*\.py$|Tests?\.(swift|kt|java|cs)$`)
 	shPath    = regexp.MustCompile(`\.(sh|bash)$`)
 	tsPath    = regexp.MustCompile(`\.tsx?$`)
 
@@ -70,9 +70,16 @@ var (
 
 const lostAssertions = 3 // fewer is a refactor
 
-// Bar reads a -U0 diff for the quiet ways a check gets weaker.
-func Bar(diff string) []Lowered {
+// Bar reads a -U0 diff of root for the quiet ways a check gets weaker.
+func Bar(root, diff string) []Lowered {
 	b := bar{was: map[string]int{}, asserts: newTally()}
+	known := map[string]bool{}
+	b.asserts.shared = func(f string) bool {
+		if _, ok := known[f]; !ok {
+			known[f] = sharedByTests(root, f)
+		}
+		return known[f]
+	}
 	b.endHunk()
 	old, from := "", ""
 	for l := range diffLines(diff) {
@@ -211,9 +218,6 @@ func (b *bar) added(s string) {
 	if b.test && assertion.MatchString(s) {
 		b.asserts.add(b.file, s, -1)
 	}
-	if start := testStart(b.file); start != nil && start.MatchString(s) {
-		b.asserts.tests[b.file] = true
-	}
 	if b.gate {
 		if k, v, higher := threshold(s); k != "" {
 			if was, ok := b.numbers[k]; ok && (higher && v < was || !higher && v > was) {
@@ -236,11 +240,26 @@ func (b *bar) added(s string) {
 type tally struct {
 	lines map[string]map[string]int
 	gone  map[string]bool // the deleted files
-	tests map[string]bool // the ones that got a test
+	// shared is true for a file with what several tests use and no test of its own
+	shared func(file string) bool
 }
 
 func newTally() tally {
-	return tally{map[string]map[string]int{}, map[string]bool{}, map[string]bool{}}
+	return tally{map[string]map[string]int{}, map[string]bool{}, func(string) bool { return false }}
+}
+
+// anyTest is loose on purpose: a file that may have a test is not one that the others share.
+var (
+	anyTest   = regexp.MustCompile("(?m)(?:^|[^.\\w])(?:it|test|describe|suite|context|specify|Deno\\.test)(?:\\.\\w+)*(?:\\(|\\.each`)|#\\[[\\w:]*test|\\brstest\\b|\\bproptest!|\\bdef test|\\bclass \\w*Test|\\bfunc (?:\\(\\w+ \\*?\\w+\\) )?[Tt]est|@(?:\\w*Test\\b|test )|\\[(?:Fact|Theory|Test)")
+	rustTests = regexp.MustCompile(`(^|/)tests/[^/]+\.rs$`) // Cargo runs each one
+)
+
+func sharedByTests(root, file string) bool {
+	if !testPath.MatchString(file) || rustTests.MatchString(file) || testCase[path.Ext(file)] == nil && !jsPath.MatchString(file) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(root, file))
+	return err == nil && !anyTest.Match(b)
 }
 
 func (t tally) add(file, line string, fewer int) {
@@ -262,9 +281,9 @@ func (t tally) perFile() map[string]int {
 	order := func(x, y string) int { return cmp.Or(cmp.Compare(lost[x], lost[y]), cmp.Compare(x, y)) }
 	for _, in := range t.lines {
 		files := slices.SortedFunc(maps.Keys(in), order)
-		shared := 0
+		shared := 0 // copies in what the tests share
 		for f, n := range in {
-			if n < 0 && testPath.MatchString(f) && !namedTest.MatchString(f) && !t.tests[f] {
+			if n < 0 && len(in) > 1 && t.shared(f) {
 				shared -= n
 				in[f] = 0
 			}
@@ -400,7 +419,6 @@ func FewerTests(diff string) (gone int, where []string) {
 			starts.add(file, l.Text, 1)
 		case l.Sign == '+':
 			starts.add(file, l.Text, -1)
-			starts.tests[file] = true
 		}
 	}
 	for f, n := range starts.perFile() {

@@ -42,7 +42,7 @@ func TestCodeLines(t *testing.T) {
 
 func kinds(diff string) string {
 	var ks []string
-	for _, l := range Bar(diff) {
+	for _, l := range Bar("", diff) {
 		ks = append(ks, l.Kind)
 	}
 	return strings.Join(ks, " ")
@@ -139,7 +139,7 @@ func TestBar(t *testing.T) {
 			t.Errorf("%s %v: %q, want %q", c.file, c.lines, got, c.want)
 		}
 	}
-	if got := Bar(goneOf("tests/b.test.ts", "-test()")); len(got) != 1 || got[0].Kind != "test-deleted" || got[0].File != "tests/b.test.ts" {
+	if got := Bar("", goneOf("tests/b.test.ts", "-test()")); len(got) != 1 || got[0].Kind != "test-deleted" || got[0].File != "tests/b.test.ts" {
 		t.Errorf("deleted test: %v", got)
 	}
 	// the same key in another block is another setting
@@ -147,7 +147,7 @@ func TestBar(t *testing.T) {
 	if got := kinds(two); got != "" {
 		t.Errorf("across blocks: %q", got)
 	}
-	if got := Bar(diffOf("src/a.ts", "+a", "+let x: any")); got[0].Line != 2 {
+	if got := Bar("", diffOf("src/a.ts", "+a", "+let x: any")); got[0].Line != 2 {
 		t.Errorf("line: %v", got)
 	}
 }
@@ -158,7 +158,6 @@ func TestMoved(t *testing.T) {
 	all := func(sign, file string) string { return diffOf(file, sign+one, sign+two, sign+three) }
 	left := all("-", "a_test.go")
 	gone := goneOf("a_test.go", "-func TestA(t *testing.T) {", "-"+one)
-	setup := func(file string) string { return diffOf(file, "-assert.ok(1)", "-assert.ok(2)", "-assert.ok(3)") }
 	each := goneOf("a.test.ts", "-test.each([[1], [2]])('adds', (n) => {", "-  expect(add(n)).toBe(n + 1)")
 	for name, c := range map[string]struct{ diff, want string }{
 		"to two files":             {left + diffOf("b_test.go", "+"+one, "+"+two) + diffOf("c_test.go", "+\t"+three), ""},
@@ -174,16 +173,13 @@ func TestMoved(t *testing.T) {
 		"gone with a skipped test": {goneOf("a_test.go", "-\tt.Skip(1)") + diffOf("b_test.go", "+\tt.Skip(1)"), "test-deleted a_test.go"},
 		"gone with two cases":      {each + diffOf("b.test.ts", "+  const n = 1", "+  expect(add(n)).toBe(n + 1)"), "test-deleted a.test.ts"},
 		"any and nolint":           {diffOf("b.ts", "+let x: any") + goneOf("a.ts", "-  let x: any") + diffOf("a.go", "-x() //nolint") + diffOf("b.go", "+x() //nolint"), ""},
-		"to what they share":       {setup("a.test.ts") + setup("b.test.ts") + diffOf("test/people.ts", "+assert.ok(1)", "+assert.ok(2)", "+assert.ok(3)"), ""},
-		"shared, and all the rest": {setup("a.test.ts") + setup("a.test.ts") + diffOf("test/people.ts", "+assert.ok(1)", "+assert.ok(2)", "+assert.ok(3)"), "assertions-lost a.test.ts"},
-		"to one file with tests":   {setup("a.test.ts") + setup("b.test.ts") + diffOf("test/people.ts", "+it('x', () => {", "+assert.ok(1)", "+assert.ok(2)", "+assert.ok(3)"), "assertions-lost b.test.ts"},
 		"a skipped test":           {diffOf("a_test.go", "-\tt.Skip(1)") + diffOf("b_test.go", "+\tt.Skip(1)"), ""},
 		"any, and one more":        {diffOf("a.ts", "-let x: any") + diffOf("b.ts", "+let x: any", "+let x: any"), "any b.ts"},
 		"any that a doc named":     {diffOf("a.md", "-let x: any") + diffOf("b.ts", "+let x: any"), "any b.ts"},
 		"skipped on the way":       {diffOf("a.test.ts", `-it("x", f)`) + diffOf("b.test.ts", `+it.skip("x", f)`), "test-skipped b.test.ts"},
 	} {
 		var got []string
-		for _, l := range Bar(c.diff) {
+		for _, l := range Bar("", c.diff) {
 			got = append(got, l.Kind+" "+l.File)
 		}
 		if strings.Join(got, ", ") != c.want {
@@ -318,6 +314,46 @@ func TestAnyOfTheFile(t *testing.T) {
 		}
 		if got, _ := Weaker(root, "", nil, "HEAD", diffOf("a.ts", lines...)); len(got) != want {
 			t.Errorf("%q: %v", head, got)
+		}
+	}
+}
+
+// Two long tests were split, and the setup that each one repeated went to one file.
+func TestSharedSetup(t *testing.T) {
+	root := t.TempDir()
+	move := func(signs, file string) string {
+		return diffOf(file, signs+"assert.ok(1)", signs+"assert.ok(2)", signs+"assert.ok(3)")
+	}
+	two := move("-", "a.test.ts") + move("-", "b.test.ts")
+	for _, c := range []struct{ file, text, diff, want string }{
+		{"test/people.ts", "// it (the space) has users as `${name}@test.dev`\nexport const join = () => re.test(x)", two, ""},
+		{"test/people.ts", "export const join = 1", move("-", "a.test.ts") + two, "a.test.ts"},
+		{"test/people.ts", "it('joins', () => {})", two, "b.test.ts"},
+		{"test/people.ts", "it.each([1])('joins', () => {})", two, "b.test.ts"},
+		{"test/people.ts", "it.each`a|b`('joins', () => {})", two, "b.test.ts"},
+		{"src/people.ts", "export const join = 1", two, "a.test.ts b.test.ts"},
+		{"tests/common/mod.rs", "pub fn join() {}", two, ""},
+		{"tests/common/mod.rs", "#[tokio::test]\nasync fn joins() {}", two, "b.test.ts"},
+		{"tests/api.rs", "mod common;", two, "b.test.ts"}, // Cargo runs it
+		{"tests/conftest.py", "def join(): pass", two, ""},
+		{"tests/people.py", "class PeopleTest(TestCase):", two, "b.test.ts"},
+		{"help_test.go", "func join(t *testing.T) {}", two, ""},
+		{"help_test.go", "func TestJoin(t *testing.T) {}", two, "b.test.ts"},
+		{"tests/people.zig", "fn join() {}", two, "b.test.ts"}, // no way to know
+	} {
+		file := filepath.Join(root, c.file)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(c.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range Bar(root, c.diff+move("+", c.file)) {
+			got = append(got, l.File)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s, %s: %q, want %q", c.file, c.text, got, c.want)
 		}
 	}
 }
