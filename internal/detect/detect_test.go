@@ -60,8 +60,14 @@ func TestMakefile(t *testing.T) {
 		"an app of Xcode with a package": {map[string]string{"Makefile": ios, "Packages/Core/Package.swift": ""},
 			"lint: make lint l10n: make l10n test: make test* build: make build* typecheck-Packages-Core: cd Packages/Core && swift build* test-Packages-Core: cd Packages/Core && swift test*"},
 		"scripts, and a lint that does nothing": {map[string]string{"Makefile": "lint:\n\ttrue\ntest:\n\t./t.sh\n", "run.sh": "x\n"}, "lint: git ls-files -z '*.sh' | xargs -0 shellcheck test: make test"},
-		"no lint, and nothing else":             {map[string]string{"Makefile": "test:\n\tdocker compose -f x.yml build\n"}, "test: make test*"},
-		"a variable and a pattern are no rule":  {map[string]string{"Makefile": "lint := x\ntest ::= y\n%.o: %.c\n\tcc\n"}, ""},
+		"scripts, and their own shellcheck":     {map[string]string{"Makefile": "lint:\n\tshellcheck -x -S error scripts/*.sh\n", "scripts/x.sh": "x\n"}, "lint: make lint"},
+		"scripts, and another lint":             {map[string]string{"Makefile": "lint:\n\tnpx markdownlint .\n", "scripts/x.sh": "x\n"}, "lint: git ls-files -z '*.sh' | xargs -0 shellcheck lint-make: make lint"},
+		"a root with work of its own, and a folder": {map[string]string{"Makefile": "lint:\n\tpython scripts/check.py\n\tcd web && npm run lint\ntest:\n\tmkdir -p out\n\tcd web && npm test\n\tnpm --prefix web test\n", "web/package.json": `{"scripts": {"lint": "x"}}`},
+			"lint: make lint lint-web: cd web && npm run lint"},
+		"a linter for the folders and something else": {map[string]string{"Makefile": "lint:\n\tswift-format lint App Packages/Core\n", "Packages/Core/Package.swift": ""},
+			"lint: make lint typecheck-Packages-Core: cd Packages/Core && swift build* test-Packages-Core: cd Packages/Core && swift test*"},
+		"no lint, and nothing else":            {map[string]string{"Makefile": "test:\n\tdocker compose -f x.yml build\n"}, "test: make test*"},
+		"a variable and a pattern are no rule": {map[string]string{"Makefile": "lint := x\ntest ::= y\n%.o: %.c\n\tcc\n"}, ""},
 	} {
 		root := t.TempDir()
 		for _, f := range slices.Sorted(maps.Keys(c.files)) {
@@ -91,7 +97,8 @@ func TestMakefile(t *testing.T) {
 func TestHeavy(t *testing.T) {
 	root := t.TempDir()
 	if err := errors.Join(os.MkdirAll(filepath.Join(root, "my app"), 0o700), os.Symlink(".", filepath.Join(root, "again")),
-		os.WriteFile(filepath.Join(root, "my app", "Makefile"), []byte("typecheck:\n\txcodebuild build\n"), 0o600)); err != nil {
+		os.WriteFile(filepath.Join(root, "my app", "Makefile"), []byte("typecheck:\n\txcodebuild build\n"), 0o600),
+		os.WriteFile(filepath.Join(root, "build.mk"), []byte("build:\n\txcodebuild build\n"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	copies := func(s string) string { return strings.Repeat("npm run "+s+"; ", 400) + "true" }
@@ -107,6 +114,9 @@ func TestHeavy(t *testing.T) {
 		"npm run build": true, "make app": true, "make": true, "make -j4 V=1 app": true, "cd native && make -C .. app": true, "cargo +nightly test": true,
 		"docker buildx build .": true, "docker build -t x .": true, "scripts/throttle.sh xcodebuild": true,
 		"cd 'my app' && make typecheck": true, "(cd 'my app' && make typecheck)": true, "make more": true, "bash -lc 'make app'": true, "docker compose -p x build web": true,
+		"make -f build.mk build": true, "make --file=build.mk": true, "make -sfbuild.mk build": true, "make -j 4": true, "make --directory 'my app' typecheck": true,
+		"x=$(cd 'my app' && echo x); make typecheck": false, "x=$(cd 'my app' && make typecheck)": true, "(cd 'my app'; make typecheck)": true,
+		"cd 'my app' | cat; make typecheck": false, "cd 'my app' & make typecheck": false, "make -f none.mk app": false,
 		"make says": false, "grep xcodebuild build.log": false, "docker compose up build": false, "npm test # cargo build": false, "make link": false, "npm run a": false,
 		"(cd 'my app'); make typecheck": false, "xcodebuild -version": false, "repokit turn -- make app": false, "command -v xcodebuild": false,
 		"cargo clippy --all-targets": false, "npm run lint": false, "npm run loop": false, "make self": false, "make turn": false, "make nothing": false,

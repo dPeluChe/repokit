@@ -53,7 +53,7 @@ func Checks(root string) (checks []config.Check, source string) {
 	if len(checks) > 0 {
 		// the root can be an app that only its Makefile knows, or a Makefile that calls the folders again
 		own := slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool {
-			return slices.ContainsFunc(dirs, func(d string) bool { return Reaches(root, c.Cmd, d) })
+			return delegates(root, c.Cmd, dirs)
 		})
 		if len(own) > 0 {
 			from = append(from, "make")
@@ -138,11 +138,15 @@ func stacks(root string) (checks []config.Check, source string) {
 	}{{"node", node}, {"go", golang}, {"rust", rust}, {"python", python}, {"swift", swift}} {
 		add(s.name, s.find(root))
 	}
-	if len(checks) == 0 {
+	lint := calls(root, "make lint")
+	scripts := len(checks) == 0
+	if scripts && !slices.ContainsFunc(lint, func(c call) bool { _, ok := c.after("shellcheck"); return ok }) {
 		add("shell", shell(root))
 	}
 	if len(checks) > 0 { // only what nobody else gave: its build is one of theirs
-		add("make", slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool { return taken[c.Name] || c.Name == "build" }))
+		add("make", slices.DeleteFunc(makeTargets(root, false), func(c config.Check) bool {
+			return c.Name == "build" || taken[c.Name] && (!scripts || !slices.ContainsFunc(lint, call.works))
+		}))
 	}
 	return checks, strings.Join(from, ", ")
 }

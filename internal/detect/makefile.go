@@ -20,11 +20,15 @@ var (
 	makeUse  = regexp.MustCompile(`\$[({]([\w.-]+)[)}]`)
 )
 
-func readMakefile(root string) *makefile {
+// readMakefile reads these files, or the one that make would take.
+func readMakefile(root string, files ...string) *makefile {
 	text := ""
+	for _, f := range files {
+		text += Read(root, f) + "\n"
+	}
 	for _, f := range []string{"GNUmakefile", "makefile", "Makefile"} { // the order of make
-		if text = Read(root, f); text != "" {
-			break
+		if len(files) == 0 && text == "" {
+			text = Read(root, f)
 		}
 	}
 	m := &makefile{needs: map[string]string{}, does: map[string]string{}, vars: map[string]string{"MAKE": "make"}}
