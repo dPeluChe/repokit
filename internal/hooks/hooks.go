@@ -22,6 +22,7 @@ type Hook struct {
 	Root    string
 	Version string
 	Out     io.Writer
+	Yes     bool    // run the commands of a clone that nobody approved
 	report  *Report // of the gate
 }
 

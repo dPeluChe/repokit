@@ -27,7 +27,8 @@ This repo
   prompt [folder]  start here: the job for an agent, from what this repo has today: what to
                    write, how to prove it, what not to touch and what to report
   init             write .repokit.yml with the commands this repo already has
-  run [check...]   run the checks now (all of them by default)
+  run [check...]   run the checks now (all of them by default). In a clone whose commands nobody approved,
+                   run, gate and doctor --lint show them and stop; --yes runs them this time
   gate [base]      review the whole branch: every rule and every check; for a PR and for CI
                    --rules leaves the checks out; --require-checks fails when the repo declares none;
                    --all reads the whole repo and not a branch, and blocks nothing; --json for a program
@@ -178,8 +179,8 @@ func run(args []string) error {
 		}
 		return noMore(args, func() error { return cleanRepo(apply) })
 	case "doctor":
-		lint, strict := flag("--lint"), flag("--strict")
-		return noMore(args, func() error { return diagnose(lint || strict, strict) })
+		lint, strict, yes := flag("--lint"), flag("--strict"), flag("--yes")
+		return noMore(args, func() error { return diagnose(lint || strict, strict, yes) })
 	}
 	folder := "."
 	if cmd == "setup" { // its name until 0.2.1
@@ -229,9 +230,11 @@ func run(args []string) error {
 		asJSON := flag("--json")
 		return noMore(args, func() error { return status(root, asJSON) })
 	case "run":
-		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args) })
+		yes := flag("--yes")
+		return remember(root, os.Stdout, strings.Join(append([]string{"repokit run"}, args...), " "), func(w io.Writer) error { return runChecks(w, root, args, yes) })
 	case "gate":
 		rules, need, all, asJSON := flag("--rules"), flag("--require-checks"), flag("--all"), flag("--json")
+		h.Yes = flag("--yes")
 		if all && (rules || need || len(args) > 0) {
 			return errors.New("--all reads the whole repo: it takes no base, no --rules and no --require-checks")
 		}

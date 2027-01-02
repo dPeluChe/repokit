@@ -239,6 +239,9 @@ var docWhen = regexp.MustCompile(`^\*\*(/\*)?$|[.{,]md\b|(^|[/{,])docs([/,}]|$)`
 // IsLint goes by the name: nothing else says what a command is for.
 func (c Check) IsLint() bool { return c.Name == "lint" || strings.HasPrefix(c.Name, "lint-") }
 
+// IsTypes is the same for a check of types.
+func (c Check) IsTypes() bool { return strings.HasPrefix(c.Name, "typecheck") }
+
 // ReadsDocs is true for a check that also has to run when only docs changed.
 func (c Check) ReadsDocs() bool { return docWhen.MatchString(c.When) }
 

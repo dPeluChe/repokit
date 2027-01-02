@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `repokit run`, `repokit gate` and `repokit doctor --lint` do not run the commands of a clone that nobody approved: they show them and stop, and `--yes` runs them that time. Reviewing the branch of somebody else ran their code. CI works as before
+
 ## 0.2.14 (2027-01-01)
 
 - `repokit prompt` asks the agent to read `repokit janitor` and to tell the person how much space the repo takes and what could go. It deletes nothing

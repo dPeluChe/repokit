@@ -410,3 +410,36 @@ func TestPushOfOnlyDocs(t *testing.T) {
 		t.Errorf("ran %q", got)
 	}
 }
+
+// To run the commands of a clone is to run the code of whoever wrote it.
+func TestNothingRunsBeforeAPersonReadsIt(t *testing.T) {
+	b := sandbox(t)
+	b.asks = true
+	b.env = append(b.env, "CI=")
+	b.commit(".repokit.yml", "checks:\n  lint: touch ran; false\n  typecheck: touch ran\n  \"\\e[8mtest\": touch ran\npush: [lint]\n", "x")
+	b.must("git", "switch", "-qc", "feat")
+	b.write("a.ts", "let a = 1\n")
+	b.must("git", "add", ".")
+	shown := []string{"BLOCKED trust  nobody approved the commands", "lint: touch ran; false"}
+	b.says(b.fails(append(shown, "`repokit run --yes`", `"\x1b[8mtest": touch ran`), "repokit", "run"), "Nothing ran")
+	b.silent(b.fails([]string{"typecheck: touch ran", "`repokit run typecheck --yes`"}, "repokit", "run", "typecheck"), "lint:")
+	b.fails(append(shown, "ok   secrets", "FAIL", "`repokit gate --yes`"), "repokit", "gate")
+	b.fails([]string{"`repokit gate main --yes`"}, "repokit", "gate", "main")
+	b.fails([]string{`"trust"`, `"blocked"`}, "repokit", "gate", "--json")
+	b.fails(append(shown, "`repokit doctor --lint --yes`"), "repokit", "doctor", "--lint")
+	b.must("repokit", "gate", "--rules")
+	if b.has("ran") {
+		t.Error("a command ran")
+	}
+	b.must("repokit", "run", "typecheck", "--yes")
+	if !b.has("ran") {
+		t.Error("--yes did not run it")
+	}
+	b.fails(shown, "repokit", "run") // this time, not for good
+	b.env = append(b.env, "CI=true")
+	b.must("repokit", "run", "typecheck")
+	b.env = append(b.env, "CI=")
+	b.must("repokit", "trust")
+	b.must("repokit", "run", "typecheck")
+	b.fails([]string{"FAIL lint"}, "repokit", "gate")
+}

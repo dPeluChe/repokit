@@ -62,7 +62,7 @@ func TestATurnEndsWithItsProcess(t *testing.T) {
 	b.env = append(b.env, "CI=")
 	log := filepath.Join(b.home, "log")
 	b.write(".repokit.yml", "checks:\n  long: {run: echo in >> "+log+"; exec sleep 5, heavy: true}\n  next: {run: \"true\", heavy: true}\npush: []\n")
-	cmd := exec.Command(filepath.Join(binDir, "repokit"), "run", "long")
+	cmd := exec.Command(filepath.Join(binDir, "repokit"), "run", "long", "--yes")
 	cmd.Dir, cmd.Env = b.dir, b.env
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

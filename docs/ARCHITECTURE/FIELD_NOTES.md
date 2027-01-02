@@ -47,6 +47,7 @@ of `repokit feedback show <number>`, on the machine that keeps the whole thread.
 | Review | A new workflow with somebody else's action by its tag, no `permissions:` and pull requests on an own machine gave one note, about the time limit | 0.2.12 has `ci-hardening`. In 239 local repos, 114 had at least one of them |
 | Review | `swallowed-errors` missed the ways around it, such as `catch { return }` and `.catch(() => undefined)` | 0.2.12 sees them. `.catch(() => null)` counts only when nobody takes the result: as a value it is an answer |
 | Review | The message of a commit with no files was not read for secrets | 0.2.12 reads it in the push and in the gate |
+| Issue 68 | `run` and `gate` ran the commands of a clone that nobody had approved, and said so after | 0.2.15 shows them and stops; `--yes` runs them once |
 
 ## docs
 

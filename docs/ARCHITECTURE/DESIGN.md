@@ -39,7 +39,9 @@ has can still be new to a public one.
 repo: without `repokit trust`, cloning a repo and committing in it would run its author's
 commands. The mark lives in the clone's own git config, which a repo cannot ship, and it is a hash
 of the commands: if a pull changes them, they wait for a new `repokit trust`. Meanwhile a push stops:
-it used to go out with a warning, and nobody saw that the lint had not run. `trust --repos` approves many at once
+it used to go out with a warning, and nobody saw that the lint had not run. `run`, `gate` and `doctor --lint` stop too:
+to review the branch of somebody else with the gate was to run their code. `--yes` runs them once, and there is no question on
+the terminal, because an agent can have one and never answer. CI runs them: it is there for that, in a machine of its own. `trust --repos` approves many at once
 only with the code of the list that it printed, so what a person read is what is approved. It does not see a
 change inside what they call, such as a script in `package.json`.
 
