@@ -50,6 +50,13 @@ func TestCommandBlocks(t *testing.T) {
 		"zsh <<'EOF'\nrepeat 2 git push -f\nEOF",
 		"repeat 2 { git push -f }",
 		"repeat 2; do cd x; git push -f; done",
+		"zsh -c 'repeat 2; do zsh <<< \"git push -f\"; done'",
+		"zsh -c 'repeat 2; do zsh <<EOF\ngit push -f\nEOF\ndone'",
+		"repeat 2; do zsh <<< 'git push -f'; done",
+		"repeat 2; do eval 'git push -f'; done",
+		"ls; foreach x (a b); bash <<< 'git push -f'; end",
+		"ls; ) bash <<< 'git push -f'",
+		") bash <<EOF\ngit push -f\nEOF",
 		"noglob git push -f",
 		"- git push -f",
 		"builtin eval 'git push -f'",
@@ -259,6 +266,7 @@ func TestCommandAsks(t *testing.T) {
 
 func TestCommandPasses(t *testing.T) {
 	for _, c := range []string{
+		"zsh -c 'repeat 2; do zsh <<< \"echo hi\"; done'", ") cat <<EOF\ngit push -f\nEOF", "repeat 2; do cat <<< 'git push -f'; done",
 		"zsh -c '() { echo hi; }'", "zsh -c 'repeat 2 echo hi'", "() { echo $1 } a", "for a b in 1 2 3 4; do echo $a $b; done", "[[ a == b ]]",
 		"foreach f (a b) echo $f; end", "function a b { echo x }; a", "noglob ls *.go", "repeat 3; do make test; done",
 		"git push --force-with-lease origin main",
