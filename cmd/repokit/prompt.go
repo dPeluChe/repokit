@@ -49,8 +49,9 @@ What to do:
        ESLint 9.24 or later   ` + "`npx eslint . --suppress-all`" + ` once; commit the eslint-suppressions.json it writes
        golangci-lint          ` + "`--new-from-merge-base=<main branch>`" + ` in the command
        Another linter         stop and ask the person
-     Did you write or change a command by hand? A push stops until the person reads it and runs ` + "`repokit trust`" + `.
-     Run it for the commands you wrote in this job; if somebody else changed them, ask the person first
+     Did you write or change a command by hand? A push stops until ` + "`repokit trust`" + `.
+     For the commands you wrote in this job, show them and run it: the person gets a question, or you are told to ask them.
+     If somebody else changed them, ask the person first
   3. repokit doctor --lint    proves that the lint sees the JS, TS, Python, Go, Swift and shell files
   4. repokit docs             links, paths and commands in the docs that are not there
   5. repokit orphans          files nobody uses, for the person to decide

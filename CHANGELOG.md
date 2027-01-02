@@ -6,7 +6,7 @@
 - The guard stops a commit or a push with another `HOME` or `XDG_CONFIG_HOME`, or with `env -i`: no hook runs there. Also `git config -f <file> core.hooksPath` and `include.path`
 - It asks before an `rm -r` whose path starts outside the repo and ends in `$(...)` or in something it cannot read, goes through a link that the same command makes, or is written as `$'\x2f'`. The folder where a command happens to run is no longer yours when it is outside the workspace and is not a repo
 - It asks before `find ... -delete` and `find ... -exec rm` outside the repo or workspace
-- It asks the person before `repokit trust` and `repokit clean --machine --apply`. Agents were approving the commands of a repo by themselves
+- It asks the person before `repokit trust` and `repokit clean --machine --apply`. `repokit prompt` told agents to approve the commands that they wrote, and nobody saw them
 - It stops `kill` with the PID `-1`, and `docker prune` with a filter that is not a label. It looks behind `setsid`, `flock`, `busybox` and `arch`
 
 ## 0.2.14 (2027-01-01)
