@@ -121,6 +121,58 @@ func (fs Flows) Exposed(us string) (out []string) {
 	return out
 }
 
+// Strange lists the jobs that a change puts on a runner outside of these labels.
+func (fs Flows) Strange(runners []string) (out []string) {
+	if len(runners) == 0 {
+		return nil
+	}
+	ours := func(l string) bool {
+		return strings.Contains(l, "${{") || anyCase(runners, l)
+	}
+	for _, f := range fs.files {
+		for _, name := range slices.Sorted(maps.Keys(fs.now[f].Jobs)) {
+			j := fs.now[f].Jobs[name]
+			on := labels(&j.RunsOn)
+			was := slices.ContainsFunc(fs.before(f), func(w flow) bool {
+				b := w.Jobs[name]
+				return slices.Equal(labels(&b.RunsOn), on)
+			})
+			if len(on) > 0 && !was && !slices.ContainsFunc(on, ours) { // a runner has all the labels of the list: one is enough
+				out = append(out, fmt.Sprintf("%s:%d  %s  runs on %s, which is not in `ci.runners`", f, j.RunsOn.Line, name, strings.Join(on, ", ")))
+			}
+		}
+	}
+	return out
+}
+
+// labels are the values of a runs-on: a word, a list, or a map with group and labels.
+func labels(n *yaml.Node) (out []string) {
+	seen := map[*yaml.Node]bool{} // an alias can hold itself
+	var visit func(*yaml.Node)
+	visit = func(n *yaml.Node) {
+		if seen[n] {
+			return
+		}
+		seen[n] = true
+		switch n.Kind {
+		case yaml.AliasNode:
+			visit(n.Alias)
+		case yaml.ScalarNode:
+			out = append(out, n.Value)
+		case yaml.SequenceNode:
+			for _, c := range n.Content {
+				visit(c)
+			}
+		case yaml.MappingNode:
+			for i := 1; i < len(n.Content); i += 2 {
+				visit(n.Content[i])
+			}
+		}
+	}
+	visit(n)
+	return out
+}
+
 // borrowed are the actions of a third party that are not fixed to a commit, and the line of each.
 // GitHub's own run with the same trust as the runner.
 func (w flow) borrowed(us string) map[string]int {
@@ -146,7 +198,7 @@ func (w flow) borrowed(us string) map[string]int {
 
 // lends is a job that runs a pull request on a machine of the owner.
 func (w flow) lends(j job) bool {
-	return words(w.On, "pull_request", "pull_request_target") && words(j.RunsOn, "self-hosted")
+	return words(w.On, "pull_request", "pull_request_target") && slices.Contains(labels(&j.RunsOn), "self-hosted")
 }
 
 func (w flow) lent() bool {

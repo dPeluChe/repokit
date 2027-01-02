@@ -21,6 +21,9 @@ limits:
   file_lines: 500             # lines of code per file: comments and blank lines are not counted
   enforce: true               # the gate fails for a file over it that the branch made longer; without this, a note
 off: [docs]                   # rules this repo does not want
+block: [swallowed-errors]     # notes of the gate that fail it in this repo
+ci:
+  runners: [team-small]       # a new CI job on any other label is a note of `ci-hardening`
 allow:                        # exceptions to lowered-bar; they always end
   - rule: any
     files: "src/legacy/**"
@@ -42,8 +45,12 @@ and `lowered-bar` stops it like any other: it goes with an `allow`.
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
 either, and `docs/` is everything below it.
 
-`keep` is new in 0.2.0, and `elsewhere` and `limits.enforce` in 0.2.12: write that `min_version` with them, so an
+`keep` is new in 0.2.0, `elsewhere` and `limits.enforce` in 0.2.12, and `block` and `ci` in 0.2.15: write that `min_version` with them, so an
 older repokit asks for the update and does not report an unknown key.
+
+`block` takes the rules of the gate that are notes: `file-size`, `doc-links`, `orphans`, `swallowed-errors`, `stop-by-name`,
+`ci-timeout`, `ci-hardening` and `data-files`. `limits.enforce` is the same as `block: [file-size]`. To take one out of the list
+later is a finding of `lowered-bar`, like to turn a rule off.
 
 `file_lines` counts code, not the lines of the file: with the other count, the quickest way under the limit is to
 delete the comments. `repokit size` lists every file over it in the whole repo, and `repokit size 400` the ones
@@ -74,7 +81,28 @@ it: checks that already use every core gain little. A `heavy` one still waits fo
 Two or more builds at the same time take longer than one after the other: with four, a `cargo` build
 went from 44 to 172 seconds. A check with `heavy: true` waits while another heavy one runs for the same person on
 the machine, in any repo or session, and says which one it waits for. The turn ends when repokit does, also when
-somebody stops it, and nobody waits more than 30 minutes. In CI nobody waits. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
+somebody stops it, and nobody waits more than 30 minutes. The key is new in 0.2.6: write `min_version: 0.2.6` with it.
+
+In CI nobody waits, because the machine is only for that job. A self-hosted runner of GitHub Actions does wait
+(`RUNNER_ENVIRONMENT=self-hosted`): it is a machine where other builds run. Give its job more minutes for that.
+
+A command that is not a check waits in the same line with `repokit turn`:
+
+```sh
+repokit turn -- make build
+repokit turn -- taskpolicy -c utility xcodebuild test   # also with low priority, on macOS
+```
+
+It keeps the input, the output and the exit code (128 and the number of the signal, as a shell says it). To stop it, send
+`TERM` or `HUP` to repokit, which passes the signal to the command and to everything still running below it. The turn lasts as long as
+the command does, also when it takes its time to stop or ignores the signal. Once it ends, the turn waits ten seconds at most
+for the others that got the signal.
+
+So the next one can start with work still running when one of those others ignores the signal, when the signal went to the command and not to
+repokit, after a `kill -9` to repokit, and when the command leaves something in the background.
+
+Inside a turn nobody waits again, so a target of a Makefile can use
+it and be a `heavy` check too.
 
 `repokit init` marks the commands that compile (`cargo`, `swift`, `xcodebuild`, `gradle`, `docker build`), also behind a
 target of a Makefile or a script of `package.json`, and leaves them out of `push`. `repokit status` names the ones that are
