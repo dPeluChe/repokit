@@ -21,6 +21,9 @@ limits:
   file_lines: 500             # lines of code per file: comments and blank lines are not counted
   enforce: true               # the gate fails for a file over it that the branch made longer; without this, a note
 off: [docs]                   # rules this repo does not want
+block: [swallowed-errors]     # notes of the gate that fail it in this repo
+ci:
+  runners: [team-small]       # a new CI job on any other label is a note of `ci-hardening`
 allow:                        # exceptions to lowered-bar; they always end
   - rule: any
     files: "src/legacy/**"
@@ -42,8 +45,12 @@ and `lowered-bar` stops it like any other: it goes with an `allow`.
 `when`, `files`, `only` and `keep` are globs: `*` stays in one folder, `**` crosses them, `{a,b}` is
 either, and `docs/` is everything below it.
 
-`keep` is new in 0.2.0, and `elsewhere` and `limits.enforce` in 0.2.12: write that `min_version` with them, so an
+`keep` is new in 0.2.0, `elsewhere` and `limits.enforce` in 0.2.12, and `block` and `ci` in 0.2.15: write that `min_version` with them, so an
 older repokit asks for the update and does not report an unknown key.
+
+`block` takes the rules of the gate that are notes: `file-size`, `doc-links`, `orphans`, `swallowed-errors`, `stop-by-name`,
+`ci-timeout`, `ci-hardening` and `data-files`. `limits.enforce` is the same as `block: [file-size]`. To take one out of the list
+later is a finding of `lowered-bar`, like to turn a rule off.
 
 `file_lines` counts code, not the lines of the file: with the other count, the quickest way under the limit is to
 delete the comments. `repokit size` lists every file over it in the whole repo, and `repokit size 400` the ones
