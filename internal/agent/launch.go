@@ -2,7 +2,6 @@ package agent
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -74,9 +73,9 @@ func unwrap(k call) call {
 					k.env = append(k.env, "HOME=") // without the home folder, where the global config of git is
 				}
 				if option == 'S' { // more arguments of env, in one text
-					value = envEscape.ReplaceAllStringFunc(value, envUnescape)
+					value = envText(value)
 					for _, w := range rest {
-						value += " " + gitx.Word(w)
+						value += gitx.Word(w) + " "
 					}
 					rest = []string{"sh", "-c", "env " + value}
 				}
@@ -99,17 +98,54 @@ func unwrap(k call) call {
 	return k
 }
 
-// The text of `env -S` is not of a shell: \_ and \t part two arguments, and \c ends it.
-var envEscape = regexp.MustCompile(`(?s)\\c.*|\\.`)
-
-func envUnescape(s string) string {
-	switch s[1] {
-	case 'c':
-		return ""
-	case '_', 't', 'n', 'r', 'f', 'v':
-		return " "
+// envText writes the text of `env -S` as the words of a shell: env has no operators, \_ parts two arguments and \n is a
+// character of one.
+func envText(s string) string {
+	var out strings.Builder
+	var word []byte
+	var quote byte
+	open := false // there is a word, maybe an empty one
+	flush := func() {
+		if open {
+			out.WriteString(gitx.Word(string(word)) + " ")
+		}
+		word, open = word[:0], false
 	}
-	return s
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s) && (quote != '\'' || s[i+1] == '\\' || s[i+1] == '\''):
+			i++
+			c = s[i]
+			if c == 'c' {
+				flush()
+				return out.String()
+			}
+			if c == '_' && quote == 0 {
+				flush()
+				continue
+			}
+			if at := strings.IndexByte("_tnrfv", c); at >= 0 {
+				c = " \t\n\r\f\v"[at]
+			}
+		case c == quote, quote == 0 && (c == '"' || c == '\''):
+			quote, open = c-quote, true // the same one closes it
+			continue
+		case quote == 0 && strings.IndexByte(" \t\n\r\f\v", c) >= 0:
+			flush()
+			continue
+		case quote != '\'' && c == '$' && strings.Contains(s[i:], "}"): // only as ${NAME}
+			end := i + strings.IndexByte(s[i:], '}')
+			out.WriteString(gitx.Quote(string(word)) + `"` + s[i:end+1] + `"`)
+			word, open, i = word[:0], true, end
+			continue
+		case quote == 0 && c == '#' && !open:
+			return out.String()
+		}
+		word, open = append(word, c), true
+	}
+	flush()
+	return out.String()
 }
 
 // envOption tells what matters in an option of env: i (no variables at all), u (without one) or S (more arguments in a
