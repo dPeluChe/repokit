@@ -136,7 +136,14 @@ func TestDoctor(t *testing.T) {
 	b.must("git", "config", "--global", "protocol.file.allow", "never") // it is about real remotes, not about this probe
 	b.says(b.must("repokit", "doctor"), "failing check was stopped")
 	b.must("git", "config", "hook.repokit-pre-push.enabled", "false")
-	b.fails([]string{"does not run repokit on pre-push"}, "repokit", "doctor")
+	b.fails([]string{"FAIL  hooks      git does not run repokit on pre-push"}, "repokit", "doctor")
+	b.write(".repokit.yml", "checks: {lint: echo}\npush: [lint]\n")
+	out := b.fails([]string{"FAIL  trust"}, "repokit", "doctor")
+	repo, clone, _ := strings.Cut(out, "This clone,")
+	_, repo, _ = strings.Cut(repo, "The repo,")
+	b.says(repo, "ok    config")
+	b.silent(repo, "FAIL")
+	b.says(clone, "FAIL  trust", "FAIL  hooks")
 	b.must("repokit", "uninstall")
 	b.fails([]string{"not registered"}, "repokit", "doctor")
 }

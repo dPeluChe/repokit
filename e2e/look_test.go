@@ -157,11 +157,13 @@ func TestDocsNameWhatIsElsewhere(t *testing.T) {
 	b.write("Makefile", "up:\n\techo\n")
 	b.write("src/a.ts", "a\n")
 	b.write("docs/robots.txt", "x\n")
-	b.write("README.md", "[api](api/AGENTS.md) [lost](web/AGENTS.md) `src/made.ts` `make -C api go`\n")
+	b.write("README.md", "[api](api/AGENTS.md) [lost](web/AGENTS.md) `src/made.ts` `make -C api go` `make check`\n")
 	b.fails([]string{"FAIL docs  2 links"}, "repokit", "docs")
 	b.write(".repokit.yml", "elsewhere: [api/, src/made.ts]\n")
-	out := b.fails([]string{"FAIL docs  1 links", "web/AGENTS.md"}, "repokit", "docs")
+	out := b.fails([]string{"FAIL docs  1 links", "web/AGENTS.md", "make check  no Makefile has that target"}, "repokit", "docs")
 	b.silent(out, "api/AGENTS.md", "made.ts", "make -C")
+	b.write(".repokit.yml", "elsewhere: [api/, src/made.ts, make check]\n")
+	b.silent(b.fails([]string{"FAIL docs  1 links"}, "repokit", "docs"), "make check")
 	b.silent(b.must("repokit", "orphans"), "robots.txt")
 }
 
