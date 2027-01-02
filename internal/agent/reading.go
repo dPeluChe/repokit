@@ -2,7 +2,7 @@ package agent
 
 import (
 	"maps"
-	"regexp"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -23,7 +23,7 @@ func (p *parser) parse(src string) {
 	found := map[string]bool{}
 	for src != "" { // macOS agents write for both shells: the one that reads further goes first, each time
 		file, rest := read(src, syntax.LangBash)
-		if zsh := always.MatchString(src); zsh || rest != "" {
+		if zsh := braceWord(file); zsh || rest != "" {
 			if other, left := read(src, syntax.LangZsh); len(left) < len(rest) || zsh && len(left) == len(rest) {
 				file, rest = other, left
 			}
@@ -70,5 +70,13 @@ func read(src string, lang syntax.LangVariant) (file *syntax.File, rest string) 
 	return file, ""
 }
 
-// always is of zsh, and bash can read all of it as the arguments of the command before it.
-var always = regexp.MustCompile(`\}\s*always\s*\{`)
+// braceWord: bash took a lone } for an argument. In zsh it closes the block, so `{ true } always { ... }` is two blocks.
+func braceWord(file *syntax.File) (found bool) {
+	syntax.Walk(file, func(n syntax.Node) bool {
+		if c, ok := n.(*syntax.CallExpr); ok {
+			found = found || slices.ContainsFunc(c.Args, func(w *syntax.Word) bool { return w.Lit() == "}" })
+		}
+		return !found
+	})
+	return found
+}
