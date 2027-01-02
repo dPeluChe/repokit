@@ -10,7 +10,14 @@
 - It asks before `find ... -delete` and `find ... -exec rm` outside the repo or workspace
 - It asks the person before `repokit trust` and `repokit clean --machine --apply`. `repokit prompt` told agents to approve the commands that they wrote, and nobody saw them
 - It stops `kill` with the PID `-1`, and `docker prune` with a filter that is not a label. It looks behind `setsid`, `flock`, `busybox` and `arch`
+- `repokit init`, `clean` and `prompt` mark with `heavy: true` the commands that compile, also behind a target of a Makefile or a script of `package.json`, and leave them out of `push`. `repokit status` names the ones that are not marked
+- They read the targets `lint`, `l10n`, `typecheck`, `test` and `build` of a Makefile: an app of Xcode had no command that repokit knew
+- Two lines of a `ship config` with the same command give one check, not two
 - `file-size` and `repokit size` leave out generated files by their name (`*.gen.ts`, `*.pb.go`, `*.g.dart`) and by what their first lines say, such as `This file was automatically generated`
+- `file-size` and `repokit size` also leave out what `.gitattributes` calls `linguist-generated`
+- `elsewhere` takes commands too, as in `make check`: the docs of a workspace name the ones of its other repos
+- A check that fails because its tool is not installed names the tool, also behind `make`, which ends with 2 and not with 127. `repokit gate --json` has it in `missing`
+- `repokit doctor` prints apart what it found in the machine, in the repo and in this clone: in a fresh clone nothing fails in the repo
 - `repokit run`, `repokit gate` and `repokit doctor --lint` do not run the commands of a clone that nobody approved: they show them and stop, and `--yes` runs them that time. Reviewing the branch of somebody else ran their code. CI works as before
 - The secret scan also reads lockfiles, `go.sum`, `.svg` and `node_modules`, which gitleaks skips, for keys with a shape of their own. It gave no false alarm in 13,697 of those files, from 534 repos
 - It opens an archive by its first bytes too, as a `notes.dat` that is a gzip, and reads a text that has a stray zero byte

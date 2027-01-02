@@ -337,3 +337,25 @@ func TestHelpSaysHowItEnds(t *testing.T) {
 	b.says(b.must("repokit", "feedback", "-h"), "write down what repokit got wrong")
 	b.silent(b.fails(nil, "repokit", "feedback", "what does", "-h", "do"), "write down what repokit got wrong")
 }
+
+// Nobody marks a build as heavy by hand, and a push that builds the whole app is one that people go around.
+func TestInitMarksWhatCompiles(t *testing.T) {
+	b := sandbox(t)
+	b.write("Makefile", "build:\n\txcodebuild build\ntest:\n\tcd Packages/Core && swift test\nlint:\n\ttrue\n")
+	b.commit("Packages/Core/Package.swift", "", "x")
+	b.write("CLAUDE.md", "## ship config\n\n```yaml\nlint: make lint\ntypecheck: make build\nbuild: make build\ntest: make test\n```\n")
+	b.silent(b.must("repokit", "prompt"), "No linter found", "Other projects in folders")
+	out := b.must("repokit", "init")
+	b.says(out, "min_version: 0.2.6", "typecheck:\n    run: make build\n    heavy: true\n  test:\n    run: make test\n    heavy: true\npush: [lint]")
+	if strings.Count(out, "run: make build") != 1 {
+		t.Errorf("the same command twice:\n%s", out)
+	}
+	b.silent(b.must("repokit", "status"), "heavy")
+	b.says(b.must("repokit", "status", "--json"), `"heavy": true`)
+	b.silent(out, "a push runs no check")
+	swift := sandbox2(b, "swift")
+	swift.commit("Package.swift", "", "x")
+	swift.says(swift.must("repokit", "init"), "push: []", "note  a push runs no check")
+	b.write(".repokit.yml", "checks: {lint: make lint, build: make build, test: make test}\n")
+	b.says(b.must("repokit", "status"), "heavy    build, test: it compiles and does not wait for its turn")
+}

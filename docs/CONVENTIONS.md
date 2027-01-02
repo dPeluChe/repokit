@@ -14,7 +14,7 @@ The rules for the code of repokit. What belongs here and what does not is in [AG
 - The guard and the secret scan say what they blocked and what to do instead, and never print
   the secret.
 - Files under 500 lines of code, and split one by responsibility before it passes 400: `repokit size 400` lists them.
-- What the e2e tests reach: `GOCOVERDIR=<folder> go test ./e2e`, then `go tool covdata percent -i=<folder>`. The numbers of
+- What the e2e tests reach: `E2E_COVERDIR=<absolute path of a folder> go test -count=1 ./e2e`, then `go tool covdata percent -i=<its box-* folders, with commas>`. The numbers of
   `go test -cover ./internal/...` leave out what the real binary runs.
 - Comments say why, at most three lines. English everywhere
   except `docs/TASK_TODO.md` and `docs/TASK_COMPLETED/`, in the owner's language. No em dashes.
